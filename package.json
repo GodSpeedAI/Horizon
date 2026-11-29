@@ -19,7 +19,7 @@
     "@godspeed/identity": "file:./.cognate/vendor/godspeed-identity-0.1.0.tgz",
     "@godspeedai/cognate-cli": "0.10.0",
     "@godspeedai/cognate-client": "0.10.0",
-    "@godspeedai/cognate-domainforge": "0.10.0",
+    "@godspeedai/cognate-domainforge": "0.11.0",
     "@godspeedai/cognate-events": "0.10.0",
     "@godspeedai/cognate-kernel-api": "0.10.0",
     "@godspeedai/cognate-profile-harness": "0.10.0",
