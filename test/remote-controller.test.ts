@@ -84,7 +84,7 @@ function secretOf(link: string): string {
 }
 
 async function startFromCockpit(): Promise<string> {
-  await fetch(`${cockpitBase}/workspace/remote/start`, { method: "POST", redirect: "manual" });
+  await fetch(`${cockpitBase}/desk/remote/start`, { method: "POST", redirect: "manual" });
   phone = { origin: application.remote.origin };
   const link = application.remote.pairingLink();
   if (link === null) throw new Error("no pairing link after start");
@@ -137,12 +137,12 @@ describe("remote control: off by default, started only from the cockpit", () => 
   });
 
   test("the desktop panel reports Off with a start action and no link", async () => {
-    const markup = await (await fetch(`${cockpitBase}/workspace/remote`)).text();
+    const markup = await (await fetch(`${cockpitBase}/desk/remote`)).text();
     expect(markup).toContain("Remote control is off.");
     expect(markup).toContain("Start remote control");
     expect(markup).not.toContain("pair#p=");
     expect(markup).toContain("Control from your phone");
-    const panelCsp = (await fetch(`${cockpitBase}/workspace/remote`)).headers.get("content-security-policy") ?? "";
+    const panelCsp = (await fetch(`${cockpitBase}/desk/remote`)).headers.get("content-security-policy") ?? "";
     expect(panelCsp).toContain("form-action 'self'");
   });
 
@@ -157,7 +157,7 @@ describe("remote control: off by default, started only from the cockpit", () => 
     const html = renderToStaticMarkup(createElement(RemotePanel, { remote: { load: async () => null, act: async () => undefined } }));
     expect(html).toContain("Phone remote");
     // The legacy panel page is kept, and still says it is off.
-    expect(await (await fetch(`${cockpitBase}/workspace/remote`)).text()).toContain("Remote control is off.");
+    expect(await (await fetch(`${cockpitBase}/desk/remote`)).text()).toContain("Remote control is off.");
   });
 });
 
@@ -166,7 +166,7 @@ describe("pairing: the link authorizes one passkey registration and nothing else
     const link = await startFromCockpit();
     expect(application.remote.listening).toBe(true);
     expect(link).toMatch(/\/m\/pair#p=[A-Za-z0-9_-]{43}$/);
-    const markup = await (await fetch(`${cockpitBase}/workspace/remote`)).text();
+    const markup = await (await fetch(`${cockpitBase}/desk/remote`)).text();
     expect(markup).toContain("<svg");
     expect(markup).toContain("Scanning opens a page that asks your phone to create a passkey for Horizon.");
     expect(markup).toContain("Copy link");
@@ -196,7 +196,7 @@ describe("pairing: the link authorizes one passkey registration and nothing else
     const hostless = await fetch(`${phoneBase()}/m/health`, { headers: { host: "evil.example" } });
     expect(hostless.status).toBe(403);
     // DNS rebinding against the cockpit: the panel's GET carries the pairing link, so Host is checked on reads too.
-    const rebound = await fetch(`${cockpitBase}/workspace/remote`, { headers: { host: "evil.example:4319" } });
+    const rebound = await fetch(`${cockpitBase}/desk/remote`, { headers: { host: "evil.example:4319" } });
     expect(rebound.status).toBe(403);
     expect(await rebound.text()).not.toContain("/m/pair#p=");
     const cross = await postJson("/m/api/pair/redeem", { secret: "x" }, { origin: "https://evil.example" });
@@ -231,7 +231,7 @@ describe("pairing: the link authorizes one passkey registration and nothing else
   });
 
   test("the desktop panel now shows a connected phone and no QR", async () => {
-    const markup = await (await fetch(`${cockpitBase}/workspace/remote`)).text();
+    const markup = await (await fetch(`${cockpitBase}/desk/remote`)).text();
     expect(markup).toContain("Phone connected.");
     expect(markup).not.toContain("pair#p=");
   });
@@ -273,7 +273,7 @@ describe("sign-in with the passkey, and the phone's live views", () => {
       return text;
     };
     expect(await read("retry:")).toContain("retry:");
-    await fetch(`${cockpitBase}/workspace/case`, {
+    await fetch(`${cockpitBase}/desk/case`, {
       method: "POST",
       redirect: "manual",
       headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -361,7 +361,7 @@ describe("commands: one command id, one outcome; claims stay distinct", () => {
 describe("revocation: refresh and replacement", () => {
   test("Refresh QR revokes the phone at once: its next call fails and the old link no longer works", async () => {
     const oldLink = application.remote.pairingLink() ?? phoneLink;
-    await fetch(`${cockpitBase}/workspace/remote/refresh`, { method: "POST", redirect: "manual" });
+    await fetch(`${cockpitBase}/desk/remote/refresh`, { method: "POST", redirect: "manual" });
     const next = await phoneRequest("/m/api/state");
     expect(next.status).toBe(401);
     expect((await postJson("/m/api/pair/redeem", { secret: secretOf(oldLink) })).status).toBe(401);
@@ -393,7 +393,7 @@ describe("revocation: refresh and replacement", () => {
 
   test("Stop closes the listener and the phone can no longer reach it", async () => {
     const origin = phoneBase();
-    await fetch(`${cockpitBase}/workspace/remote/stop`, { method: "POST", redirect: "manual" });
+    await fetch(`${cockpitBase}/desk/remote/stop`, { method: "POST", redirect: "manual" });
     expect(application.remote.listening).toBe(false);
     await expect(fetch(`${origin}/m/health`)).rejects.toThrow();
   });

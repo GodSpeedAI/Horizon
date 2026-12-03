@@ -49,7 +49,7 @@ async function post(path: string, fields: Record<string, string>, headers: Recor
 }
 
 /** The page the operator sees: the desk drawn from the state the address asks for (`?receipt=`, `?case_error=`). */
-async function page(path = "/workspace"): Promise<string> {
+async function page(path = "/desk"): Promise<string> {
   const query = new URL(path, base).searchParams.toString();
   const data = await (await fetch(`${base}/desk/state.json?${query}`)).json();
   return renderToStaticMarkup(createElement(Desk, { ui: { ...START, data }, dispatch: () => undefined, io: quietIo() }));
@@ -77,13 +77,13 @@ describe("first-run cockpit: request guard and redirect", () => {
   test("GET / redirects to the workspace", async () => {
     const response = await fetch(`${base}/`, { redirect: "manual" });
     expect(response.status).toBe(303);
-    expect(response.headers.get("location")).toBe("/workspace");
+    expect(response.headers.get("location")).toBe("/desk");
   });
 
   test("a cross-site POST is refused with 403 and commits nothing", async () => {
     const fields = await liveAction();
     const before = await storedCount();
-    const response = await post("/workspace/intent", fields, { origin: "http://evil.example", "sec-fetch-site": "cross-site" });
+    const response = await post("/desk/intent", fields, { origin: "http://evil.example", "sec-fetch-site": "cross-site" });
     expect(response.status).toBe(403);
     expect(await storedCount()).toBe(before);
   });
@@ -91,39 +91,39 @@ describe("first-run cockpit: request guard and redirect", () => {
   test("a POST whose Host is not this cockpit is refused with 403 and commits nothing", async () => {
     const fields = await liveAction();
     const before = await storedCount();
-    const response = await post("/workspace/intent", fields, { host: "evil.example:80" });
+    const response = await post("/desk/intent", fields, { host: "evil.example:80" });
     expect(response.status).toBe(403);
     expect(await storedCount()).toBe(before);
   });
 
   test("a same-origin POST is still accepted by the guard", async () => {
-    const response = await post("/workspace/onboarding/resume", {}, {
+    const response = await post("/desk/onboarding/resume", {}, {
       origin: `http://127.0.0.1:${server.port}`,
       "sec-fetch-site": "same-origin",
     });
     expect(response.status).toBe(303);
-    expect(response.headers.get("location")).toBe("/workspace#getting-started");
+    expect(response.headers.get("location")).toBe("/desk#getting-started");
   });
 });
 
 describe("first-run cockpit: case and onboarding", () => {
   test("an empty case is refused inline with a fixed message, not a crash", async () => {
-    const response = await post("/workspace/case", { purpose: "   " });
+    const response = await post("/desk/case", { purpose: "   " });
     expect(response.status).toBe(303);
-    expect(response.headers.get("location")).toBe("/workspace?case_error=empty#getting-started");
-    const markup = await page("/workspace?case_error=empty");
+    expect(response.headers.get("location")).toBe("/desk?case_error=empty#getting-started");
+    const markup = await page("/desk?case_error=empty");
     expect(markup).toContain("The case cannot be blank.");
     expect(markup).toContain('role="alert"');
   });
 
   test("an oversized case is refused, and the submitted text is not echoed", async () => {
-    const response = await post("/workspace/case", { purpose: "x".repeat(201) });
-    expect(response.headers.get("location")).toBe("/workspace?case_error=too_long#getting-started");
-    expect(await page("/workspace?case_error=too_long")).toContain("Keep the case to 200 characters or fewer.");
+    const response = await post("/desk/case", { purpose: "x".repeat(201) });
+    expect(response.headers.get("location")).toBe("/desk?case_error=too_long#getting-started");
+    expect(await page("/desk?case_error=too_long")).toContain("Keep the case to 200 characters or fewer.");
   });
 
   test("a case opened in the cockpit frames the workspace and is stored", async () => {
-    const response = await post("/workspace/case", { purpose: "  Ship the first governed move  " });
+    const response = await post("/desk/case", { purpose: "  Ship the first governed move  " });
     expect(response.status).toBe(303);
     const markup = await page();
     expect(markup).toContain("Case: Ship the first governed move");
@@ -134,13 +134,13 @@ describe("first-run cockpit: case and onboarding", () => {
 
   test("skip hides the panel, leaves a footer link, and resume brings it back", async () => {
     expect(await page()).toContain('id="getting-started"');
-    const skipped = await post("/workspace/onboarding/skip", {});
+    const skipped = await post("/desk/onboarding/skip", {});
     expect(skipped.status).toBe(303);
     const hidden = await page();
     expect(hidden).not.toContain('id="getting-started"');
-    expect(hidden).toContain('action="/workspace/onboarding/resume"');
-    const resumed = await post("/workspace/onboarding/resume", {});
-    expect(resumed.headers.get("location")).toBe("/workspace#getting-started");
+    expect(hidden).toContain('action="/desk/onboarding/resume"');
+    const resumed = await post("/desk/onboarding/resume", {});
+    expect(resumed.headers.get("location")).toBe("/desk#getting-started");
     expect(await page()).toContain('id="getting-started"');
   });
 
@@ -154,7 +154,7 @@ describe("first-run cockpit: case and onboarding", () => {
   });
 
   test("the approval endpoint answers an unknown approval with 404", async () => {
-    const response = await post("/workspace/approval", { approval_id: "approval:none", decision: "approve" });
+    const response = await post("/desk/approval", { approval_id: "approval:none", decision: "approve" });
     expect(response.status).toBe(404);
   });
 
@@ -170,14 +170,14 @@ describe("first-run cockpit: decision receipt and moves", () => {
 
   test("a commit redirects to its receipt with three separate claims", async () => {
     const fields = await liveAction();
-    const response = await post("/workspace/intent", fields, { origin: `http://127.0.0.1:${server.port}`, "sec-fetch-site": "same-origin" });
+    const response = await post("/desk/intent", fields, { origin: `http://127.0.0.1:${server.port}`, "sec-fetch-site": "same-origin" });
     expect(response.status).toBe(303);
     const location = new URL(response.headers.get("location") ?? "", base);
     intentId = location.searchParams.get("receipt") ?? "";
     expect(intentId).not.toBe("");
     expect(location.hash).toBe("#receipt");
 
-    const markup = await page(`/workspace?receipt=${intentId}`);
+    const markup = await page(`/desk?receipt=${intentId}`);
     expect(markup).toContain('id="receipt"');
     expect(markup).toContain('tabindex="-1"');
     expect(markup).toContain("Horizon policy only: the case keeper is off.");
@@ -199,7 +199,7 @@ describe("first-run cockpit: decision receipt and moves", () => {
   });
 
   test("an unknown receipt says so, and never echoes the query text", async () => {
-    const markup = await page("/workspace?receipt=%3Cscript%3Ealert(1)%3C%2Fscript%3E");
+    const markup = await page("/desk?receipt=%3Cscript%3Ealert(1)%3C%2Fscript%3E");
     expect(markup).toContain("No such move.");
     expect(markup).not.toContain("<script>alert(1)</script>");
   });

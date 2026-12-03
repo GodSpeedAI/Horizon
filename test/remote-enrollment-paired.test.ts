@@ -27,7 +27,7 @@ beforeAll(async () => {
   cockpit = application.startServer(0);
   base = `http://127.0.0.1:${cockpit.port}`;
   // The preload pairs this client, then the start is a paired write.
-  await fetch(`${base}/workspace/remote/start`, { method: "POST", redirect: "manual" });
+  await fetch(`${base}/desk/remote/start`, { method: "POST", redirect: "manual" });
 }, 60_000);
 
 afterAll(async () => {
@@ -45,7 +45,7 @@ describe("the enrollment link", () => {
     expect(application.remote.pairingLink()).toContain("pair#p=");
   });
 
-  test.each(["/desk/remote.json", "/workspace/remote", "/workspace/remote/status", "/workspace/remote/events"])("an unpaired GET of %s holds no link and no secret", async (path) => {
+  test.each(["/desk/remote.json", "/desk/remote", "/desk/remote/status", "/desk/remote/events"])("an unpaired GET of %s holds no link and no secret", async (path) => {
     const response = await bare(path);
     expect(response.status).toBe(401);
     const text = await response.text();

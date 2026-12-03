@@ -18,7 +18,7 @@ afterAll(async () => {
 
 describe("open_case: the authorised path runs", () => {
   test("the desk opens a case with the purpose the person typed (horizon.case.open, enforced today)", async () => {
-    const response = await fetch(`${app.base}/workspace/case`, { method: "POST", body: new URLSearchParams({ purpose: "Command route authority check" }), redirect: "manual" });
+    const response = await fetch(`${app.base}/desk/case`, { method: "POST", body: new URLSearchParams({ purpose: "Command route authority check" }), redirect: "manual" });
     // The route answers with a redirect to the case when it opens it; a refusal is a 403 with the catalog's code.
     expect(response.status).toBeLessThan(400);
     expect(response.status).not.toBe(403);

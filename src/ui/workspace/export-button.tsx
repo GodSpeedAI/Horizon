@@ -5,7 +5,7 @@
  */
 export function ExportButton({ label, fields }: { readonly label: string; readonly fields: readonly (readonly [string, string])[] }) {
   return (
-    <form method="post" action="/workspace/export" style={{ display: "inline" }}>
+    <form method="post" action="/desk/export" style={{ display: "inline" }}>
       {fields.map(([name, value]) => (
         <input key={name} type="hidden" name={name} value={value} />
       ))}

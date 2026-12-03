@@ -173,15 +173,15 @@ describe("cost through the application", () => {
       expect(work.cases.connected).toBe(false);
       expect(reads).toBeGreaterThanOrEqual(1);
       // The old JSON route stays the read model.
-      const json = await fetch(`${app.base}/workspace/economics`, { headers: { accept: "application/json" } });
+      const json = await fetch(`${app.base}/desk/economics`, { headers: { accept: "application/json" } });
       const body = (await json.json()) as any;
       expect(body.schema).toBe("horizon.economics/1");
       expect(body.repos[0].model.totals.observed.total).toBe(model.totals.observed.total);
       // The HTML address opens the desk, not a second page.
-      const page = await fetch(`${app.base}/workspace/economics`);
+      const page = await fetch(`${app.base}/desk/economics`);
       expect(page.headers.get("content-type")).toContain("text/html");
       expect(await page.text()).toContain('src="/desk/app.js"');
-      expect((await fetch(`${app.base}/workspace/economics`, { method: "POST" })).status).not.toBe(200);
+      expect((await fetch(`${app.base}/desk/economics`, { method: "POST" })).status).not.toBe(200);
     } finally {
       await app.stop();
     }

@@ -32,13 +32,13 @@ facts, the capability registrations, the settlement flow, the UI compositions an
   `WorkspaceData` `[app.ts:WorkspaceData]`; `IntentCommit` `[app.ts:IntentCommit]`;
   `AwaitingAuthorityError` with `code = "awaiting_authority"` `[app.ts:AwaitingAuthorityError]`.
 - HTTP routes served by `startServer()`: `GET /health`, `GET /frame`, `POST /intent`, `GET /surface`,
-  `GET /surface/schema`, `POST /surface/intent`, `GET /workspace`, `GET /workspace.json`,
-  `GET /workspace/economics`, `GET /workspace/inspect`, `POST /workspace/intent`,
-  `POST /workspace/case`, `POST /workspace/onboarding/skip`, `POST /workspace/onboarding/resume`,
-  `POST /workspace/approval`, `POST /workspace/settle`, `GET /workspace/remote`,
-  `GET /workspace/remote/status`, `GET /workspace/remote/events`, `POST /workspace/remote/start`,
-  `POST /workspace/remote/refresh`, `POST /workspace/remote/stop`, and `GET /` redirecting to
-  `/workspace` `[app.ts:startServer]`.
+  `GET /surface/schema`, `POST /surface/intent`, `GET /desk`, `GET /desk.json`,
+  `GET /desk/economics`, `GET /desk/inspect`, `POST /desk/intent`,
+  `POST /desk/case`, `POST /desk/onboarding/skip`, `POST /desk/onboarding/resume`,
+  `POST /desk/approval`, `POST /desk/settle`, `GET /desk/remote`,
+  `GET /desk/remote/status`, `GET /desk/remote/events`, `POST /desk/remote/start`,
+  `POST /desk/remote/refresh`, `POST /desk/remote/stop`, and `GET /` redirecting to
+  `/desk` `[app.ts:startServer]`.
 - Internal helpers: `remoteRailOf(status)` `[app.ts:remoteRailOf]`; `themeOf(value)`
   `[app.ts:themeOf]`; `crossSiteRefusal(request, port, hostOnly?)` `[app.ts:crossSiteRefusal]`;
   `checkpointRefOf(storePath)` `[app.ts:checkpointRefOf]`; `lastPosition(runtime)`

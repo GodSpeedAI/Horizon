@@ -245,7 +245,7 @@ export function sourcesOf(input: { readonly cases: boolean; readonly agentWork: 
       name: "Records",
       connected: input.records,
       words: input.records ? "Records: connected. Sessions are listed on the comparison page." : "Records not connected — sessions from other AI coding tools not shown",
-      href: input.records ? "/workspace/compare" : null,
+      href: input.records ? "/desk/compare" : null,
     },
   ];
 }

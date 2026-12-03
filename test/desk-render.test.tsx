@@ -38,7 +38,7 @@ describe("desk pages", () => {
     expect(html).toContain("/desk/app.js");
     expect(html).toContain("/desk/app.css");
     // The older pages keep working until they are cut over.
-    expect((await fetch(`${app.base}/workspace`)).status).toBe(200);
+    expect((await fetch(`${app.base}/desk`)).status).toBe(200);
   });
 
   test("state is polled by revision and a saved note shows on today", async () => {
@@ -64,7 +64,7 @@ describe("desk pages", () => {
 
   test("Presenting hides project names in notes and results", async () => {
     await app.post("/desk/note", { body: `shipping ${SECRET} on Friday` });
-    const form = (on: string) => fetch(`${app.base}/workspace/presenting`, { method: "POST", redirect: "manual", body: new URLSearchParams({ on, return: "" }) });
+    const form = (on: string) => fetch(`${app.base}/desk/presenting`, { method: "POST", redirect: "manual", body: new URLSearchParams({ on, return: "" }) });
     await form("1");
     const state = JSON.stringify(await app.state());
     expect(state).not.toContain(SECRET);

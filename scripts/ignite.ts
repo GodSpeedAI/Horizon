@@ -32,7 +32,7 @@ import {
   validateGateway,
   type AccountFact,
 } from "./gateway-identity.ts";
-import { REMOTE_DEFAULT_PORT, publicOriginOf } from "../src/remote/settings.ts";
+import { REMOTE_DEFAULT_PORT, assertRemoteBindingAllowed, publicOriginOf } from "../src/remote/settings.ts";
 
 const args = process.argv.slice(2);
 const opt = (name: string) => {
@@ -40,7 +40,7 @@ const opt = (name: string) => {
   return i === -1 ? undefined : args[i + 1];
 };
 if (args.includes("--help")) {
-  console.log(`usage: bun run ignite [--cell DIR] [--approve-commits] [--unisolated-development] [--remote [PUBLIC_URL]] [--remote-port N]
+  console.log(`usage: bun run ignite [--cell DIR] [--approve-commits] [--unisolated-development] [--remote [PUBLIC_URL]] [--remote-port N] [--allow-rootless-remote]
 
   --cell DIR          cell directory (default: $XDG_DATA_HOME/horizon/cell)
   --approve-commits   on first run, write a policy where every commit needs your approval
@@ -52,6 +52,8 @@ if (args.includes("--help")) {
                       or, with URL (https://host), a public origin your tunnel serves. Nothing is
                       started until you press Start in the cockpit's panel, and no tunnel is started.
   --remote-port N     the loopback port for the phone listener (default 4320)
+  --allow-rootless-remote
+                      explicitly allow non-loopback remote/tailscale binding under rootless_dev
 
   SEA_FORGE_SERVER_BIN and REALITYTRACE_BIN override the binaries found on PATH.`);
   process.exit(0);
@@ -184,6 +186,21 @@ if (verdict.insecure) {
   console.log(`ignite: governed mode, gateway service account '${settings.account}'`);
 }
 
+const allowRootlessRemote = args.includes("--allow-rootless-remote") || process.env.HORIZON_ALLOW_ROOTLESS_REMOTE === "1";
+const authorityProfile = verdict.insecure ? "rootless_dev" : "hardened";
+try {
+  assertRemoteBindingAllowed({
+    authorityProfile,
+    publicUrl: remote?.publicUrl ?? null,
+    allowRootlessRemote,
+  });
+} catch (error) {
+  fail(
+    error instanceof Error ? error.message : String(error),
+    "upgrade to a hardened gateway cell (scripts/gateway-setup.ts) or pass --allow-rootless-remote",
+  );
+}
+
 const rtData = join(cell, "realitytrace", "data");
 const rtState = join(cell, "realitytrace", "state");
 if (verdict.insecure) {
@@ -192,6 +209,7 @@ if (verdict.insecure) {
   const UNBOUND_UID = 4_294_967_000; // the operator never connects directly; it acts through the gateway
   const generated = JSON.stringify(
     {
+      authority_profile: "rootless_dev",
       socket_path: socket,
       root: cell,
       identity: { bindings: [{ uid, actor_id: "cognate-service", roles: ["service"] }, { uid: UNBOUND_UID, actor_id: "operator", roles: ["operator"] }] },
@@ -279,6 +297,8 @@ const cockpit = spawn("bun", ["run", "src/main.ts"], {
     COGNATE_WORLD_REF: world.cognateWorldRef,
     COGNATE_SEA_FORGE_OPERATOR: operatorRef,
     HORIZON_APPROVAL_ASSURANCE: status.approvals,
+    HORIZON_AUTHORITY_PROFILE: authorityProfile,
+    ...(allowRootlessRemote ? { HORIZON_ALLOW_ROOTLESS_REMOTE: "1" } : {}),
     COGNATE_REALITYTRACE_BIN: rt,
     COGNATE_REALITYTRACE_DATA_HOME: rtData,
     COGNATE_REALITYTRACE_STATE_HOME: rtState,

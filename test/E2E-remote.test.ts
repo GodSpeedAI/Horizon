@@ -118,8 +118,8 @@ suite("phone remote control, end to end in Chromium", () => {
   });
 
   test("the desktop starts remote control and reads the pairing link from the QR panel", async () => {
-    await desktopPage.goto(`${cockpitBase}/workspace/remote`);
-    await Promise.all([desktopPage.waitForURL(/\/workspace\/remote$/), desktopPage.getByRole("button", { name: "Start remote control" }).click()]);
+    await desktopPage.goto(`${cockpitBase}/desk/remote`);
+    await Promise.all([desktopPage.waitForURL(/\/desk\/remote$/), desktopPage.getByRole("button", { name: "Start remote control" }).click()]);
     await desktopPage.locator("#pair-link").waitFor({ state: "visible", timeout: 20_000 });
     const text = await desktopPage.locator("#pair-link").innerText();
     expect(text).toMatch(/^http:\/\/localhost:\d+\/m\/pair#p=[A-Za-z0-9_-]{43}$/);
@@ -141,7 +141,7 @@ suite("phone remote control, end to end in Chromium", () => {
     expect(phone.requests.some((url) => url.includes(secret))).toBe(false);
     const credentials = (await phone.cdp.send("WebAuthn.getCredentials", { authenticatorId: phone.authenticator })) as { credentials: unknown[] };
     expect(credentials.credentials.length).toBe(1);
-    const panel = await desktopPage.goto(`${cockpitBase}/workspace/remote`).then(() => desktopPage.locator("#state").innerText());
+    const panel = await desktopPage.goto(`${cockpitBase}/desk/remote`).then(() => desktopPage.locator("#state").innerText());
     expect(panel).toBe("Phone connected");
   }, 90_000);
 
@@ -151,7 +151,7 @@ suite("phone remote control, end to end in Chromium", () => {
     await page.getByRole("button", { name: "Open a case" }).click();
     await (page.getByText("Phone opens the first case")).waitFor({ state: "visible", timeout: 15_000 });
     // The paired desktop browser sends its session cookie with this form post, as the desk's own form does.
-    const posted = await desktop.request.post(`${cockpitBase}/workspace/case`, { form: { purpose: "Desktop changes the case" }, maxRedirects: 0 });
+    const posted = await desktop.request.post(`${cockpitBase}/desk/case`, { form: { purpose: "Desktop changes the case" }, maxRedirects: 0 });
     expect(posted.status()).toBe(303);
     await (page.getByText("Desktop changes the case")).waitFor({ state: "visible", timeout: 20_000 });
   }, 90_000);
@@ -160,14 +160,14 @@ suite("phone remote control, end to end in Chromium", () => {
     // R5-03: a device credential never proves which person holds the phone, so the phone's commit
     // is refused before any target effect. The phone says so; the desktop gets no intent or receipt.
     const { page } = phone;
-    await desktopPage.goto(`${cockpitBase}/workspace`);
+    await desktopPage.goto(`${cockpitBase}/desk`);
     const before = await desktopPage.locator("[data-intent]").count();
     await page.getByRole("button", { name: "Commit", exact: true }).first().click();
     await page.getByRole("button", { name: "Confirm commit" }).click();
     const notice = page.locator("#notice[data-kind='error']");
     await notice.waitFor({ state: "visible", timeout: 20_000 });
     expect(await notice.textContent()).toContain("delegation");
-    await desktopPage.goto(`${cockpitBase}/workspace`);
+    await desktopPage.goto(`${cockpitBase}/desk`);
     expect(await desktopPage.locator("[data-intent]").count()).toBe(before);
   }, 90_000);
 
@@ -191,7 +191,7 @@ suite("phone remote control, end to end in Chromium", () => {
   }, 30_000);
 
   test("Replace phone keeps the first phone signed in until a new phone is authorized", async () => {
-    await desktopPage.goto(`${cockpitBase}/workspace/remote`);
+    await desktopPage.goto(`${cockpitBase}/desk/remote`);
     await desktopPage.getByRole("button", { name: "Replace phone" }).click();
     await desktopPage.locator("#pair-link").waitFor({ state: "visible", timeout: 20_000 });
     const status = await phone.page.evaluate(async () => (await fetch("/m/api/state", { credentials: "same-origin" })).status);
@@ -199,7 +199,7 @@ suite("phone remote control, end to end in Chromium", () => {
   }, 90_000);
 
   test("a second phone pairs with the new link; the first phone authorizes it with its passkey and is then replaced; a refused passkey prompt is retried without a new scan", async () => {
-    await desktopPage.goto(`${cockpitBase}/workspace/remote`);
+    await desktopPage.goto(`${cockpitBase}/desk/remote`);
     const second = await desktopPage.locator("#pair-link").innerText();
     secondPhone = await openPhone();
     // The virtual authenticator first fails user verification, as a refused or gesture-less prompt does.
@@ -214,12 +214,12 @@ suite("phone remote control, end to end in Chromium", () => {
     await (secondPhone.page.locator("#home")).waitFor({ state: "visible", timeout: 30_000 });
     const firstStatus = await phone.page.evaluate(async () => (await fetch("/m/api/state", { credentials: "same-origin" })).status);
     expect(firstStatus).toBe(401);
-    const panel = await desktopPage.goto(`${cockpitBase}/workspace/remote`).then(() => desktopPage.locator("#state").innerText());
+    const panel = await desktopPage.goto(`${cockpitBase}/desk/remote`).then(() => desktopPage.locator("#state").innerText());
     expect(panel).toBe("Phone connected");
   }, 120_000);
 
   test("Stop on the desktop closes the listener: the phone can no longer reach it", async () => {
-    await desktopPage.goto(`${cockpitBase}/workspace/remote`);
+    await desktopPage.goto(`${cockpitBase}/desk/remote`);
     await desktopPage.getByRole("button", { name: "Stop" }).click();
     await desktopPage.getByText("Remote control is off.").waitFor({ state: "visible", timeout: 20_000 });
     const reached = await secondPhone.page.evaluate(async () => {
