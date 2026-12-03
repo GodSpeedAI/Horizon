@@ -31,7 +31,7 @@ import { Pairing } from "./pairing.ts";
 import type { EnrollmentAuthority } from "./enrollment.ts";
 import { clearedCookie, cookieOf, sessionCookie } from "./sessions.ts";
 import { phonePage, pairPage } from "./phone.ts";
-import type { RemoteSettings } from "./settings.ts";
+import { allowRootlessRemoteFromEnv, assertRemoteBindingAllowed, authorityProfileFromEnv, type RemoteSettings } from "./settings.ts";
 
 export const REMOTE_SCHEMA = "horizon.remote/1";
 /** The actor id an enrolled device is called by. It is not a person, and its prefix says so in every record it writes. */
@@ -369,6 +369,11 @@ export class RemoteController {
 
   /** Bind the loopback listener and open a pairing link. Old devices stay revoked from any earlier stop. */
   async start(): Promise<void> {
+    assertRemoteBindingAllowed({
+      authorityProfile: this.settings.authorityProfile ?? authorityProfileFromEnv(),
+      publicUrl: this.settings.publicUrl,
+      allowRootlessRemote: this.settings.allowRootlessRemote ?? allowRootlessRemoteFromEnv(),
+    });
     if (this.server !== null) {
       // Already listening: a new invitation for another phone. It grants no authority and revokes no controller.
       this.pairing.invite(this.clock());

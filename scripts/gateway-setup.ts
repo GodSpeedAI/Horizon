@@ -49,6 +49,7 @@ export interface GatewayLayout {
   runtimeAccount: string;
   socketGroup: string;
   operatorAccount: string | null;
+  workbenchAccount: string | null;
   /** The operator principal ref (`actor:<id>`), from config. server.yaml uses its SEA-Forge actor id. */
   operatorRef: string;
   socketDir: string;
@@ -84,6 +85,7 @@ export function resolveLayout(
     runtimeAccount: pick(env.HORIZON_RUNTIME_ACCOUNT) ?? DEFAULT_RUNTIME_ACCOUNT,
     socketGroup: pick(env.HORIZON_GATEWAY_SOCKET_GROUP) ?? DEFAULT_SOCKET_GROUP,
     operatorAccount: pick(env.HORIZON_OPERATOR_ACCOUNT) ?? null,
+    workbenchAccount: pick(env.HORIZON_WORKBENCH_ACCOUNT) ?? null,
     socketDir,
     socketPath: pick(env.HORIZON_GATEWAY_SOCKET) ?? `${socketDir}/sea-forge.sock`,
     gatewayStateDir: pick(env.HORIZON_GATEWAY_STATE_DIR) ?? `/var/lib/${DEFAULT_GATEWAY_ACCOUNT}`,
@@ -138,6 +140,9 @@ export function validateLayout(l: GatewayLayout): string[] {
   if (l.gatewayAccount === l.runtimeAccount) errors.push("the gateway and the runtime must be separate accounts");
   if (l.operatorAccount !== null && [l.gatewayAccount, l.runtimeAccount, l.socketGroup].includes(l.operatorAccount)) {
     errors.push(`operator account '${l.operatorAccount}' must not be the gateway, the runtime, or in the socket group`);
+  }
+  if (l.workbenchAccount !== null && [l.gatewayAccount, l.runtimeAccount, l.socketGroup].includes(l.workbenchAccount)) {
+    errors.push(`workbench account '${l.workbenchAccount}' must not be the gateway, the runtime, or in the socket group`);
   }
   if (l.root !== "" && (!isAbsolute(l.root) || BAD_PATH_CHARS.test(l.root))) errors.push(`HORIZON_GATEWAY_ROOT '${l.root}' must be an absolute path without spaces`);
   if (!WORLD_REF_RE.test(l.world.pinned)) errors.push(`pinned world_ref '${l.world.pinned}' must be world:<name>@sha256:<64 hex>`);
@@ -273,6 +278,7 @@ export function unitFiles(l: GatewayLayout): Record<string, string> {
     `WorkingDirectory=${l.runtimeTree}`,
     `ExecStart=${l.bunPath} run src/main.ts`,
     "Environment=HORIZON_APPROVAL_ASSURANCE=governed",
+    "Environment=HORIZON_AUTHORITY_PROFILE=hardened",
     `Environment=HORIZON_STORE=${l.runtimeStateDir}/app.sqlite`,
     `Environment=HORIZON_SECRET_FILE=${l.runtimeStateDir}/local-operator.secret`,
     "Environment=COGNATE_GOVERNANCE=sea-forge",
@@ -317,6 +323,7 @@ export interface ServerBinding {
 
 /** The keys scripts/ignite.ts writes for a cell (identity, gateway, cep_authority), with the gateway's identities. */
 export interface ServerConfig {
+  authority_profile?: "hardened" | "rootless_dev";
   socket_path: string;
   /** Group allowed to connect to the socket (a numeric gid, rendered at install). Absent means owner-only. */
   socket_gid?: number | string;
@@ -346,6 +353,7 @@ export function worldFiles(dir: string, rel = ""): string[] {
 /** Same keys and nesting as ignite's cell server.yaml. The runtime uid is a value from the caller, never a constant. */
 export function serverConfig(l: GatewayLayout, files: string[], runtimeUid: number | typeof UID_PLACEHOLDER): ServerConfig {
   return {
+    authority_profile: "hardened",
     socket_path: l.socketPath,
     // Rendered at install from the socket group's gid (install-sea-forge-gateway.sh). The runtime account reaches the socket through this group.
     socket_gid: SOCKET_GID_PLACEHOLDER,
@@ -377,9 +385,15 @@ export function renderServerYaml(c: ServerConfig): string {
 }
 
 /** Binding rules from sea-rs config.rs and identity.rs, plus the gateway's own delegation rules. Empty means valid. */
-export function validateServerConfig(c: ServerConfig): string[] {
+export function validateServerConfig(c: ServerConfig, options: { excludedUids?: readonly number[] } = {}): string[] {
   const errors: string[] = [];
-  if (c.socket_gid !== undefined && c.socket_gid !== SOCKET_GID_PLACEHOLDER && (typeof c.socket_gid !== "number" || c.socket_gid === 0 || !Number.isInteger(c.socket_gid))) {
+  const excluded = new Set(options.excludedUids ?? []);
+  if (c.authority_profile !== undefined && c.authority_profile !== "hardened") {
+    errors.push(`gateway server.yaml must use hardened authority_profile, got '${c.authority_profile}'`);
+  }
+  if (c.socket_gid === undefined) {
+    errors.push("hardened gateway server.yaml requires socket_gid (0o660 godspeed-sock)");
+  } else if (c.socket_gid !== SOCKET_GID_PLACEHOLDER && (typeof c.socket_gid !== "number" || c.socket_gid === 0 || !Number.isInteger(c.socket_gid))) {
     errors.push("socket_gid must be the socket group's numeric gid, not root");
   }
   const uids = new Set<number>();
@@ -391,13 +405,21 @@ export function validateServerConfig(c: ServerConfig): string[] {
     if (b.uid !== undefined) {
       if (typeof b.uid !== "number" || !Number.isInteger(b.uid) || b.uid < 1 || b.uid > MAX_UID) {
         errors.push(`uid for actor '${b.actor_id}' must be one unsigned integer uid, not root and not a wildcard`);
-      } else if (uids.has(b.uid)) {
-        errors.push(`uid is bound to more than one actor (actor '${b.actor_id}')`);
-      } else uids.add(b.uid);
+      } else {
+        if (excluded.has(b.uid)) errors.push(`excluded workbench/user uid ${b.uid} must not appear in identity.bindings`);
+        if (uids.has(b.uid)) errors.push(`uid is bound to more than one actor (actor '${b.actor_id}')`);
+        else uids.add(b.uid);
+      }
     }
     if (b.roles.length === 0) errors.push(`actor '${b.actor_id}' has no roles`);
   }
+  if (uids.size !== 1) {
+    errors.push(`hardened gateway must bind Horizon (${SERVICE_ACTOR}) as the sole runtime socket peer uid (got ${uids.size})`);
+  }
   const gw = c.gateway;
+  if (typeof gw.uid === "number" && excluded.has(gw.uid)) {
+    errors.push(`excluded workbench/user uid ${gw.uid} must not be gateway.uid`);
+  }
   if (gw.delegable_actors.length === 0) errors.push("no operator actor is delegable");
   for (const a of gw.delegable_actors) {
     const op = actors.get(a);
@@ -464,6 +486,7 @@ rules:
 export function statusRecord(l: GatewayLayout) {
   return {
     mode: "governed",
+    authority_profile: "hardened",
     environment: l.environment,
     approvals: "isolated",
     gateway_account: l.gatewayAccount,

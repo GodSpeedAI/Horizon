@@ -70,6 +70,16 @@ export function prepareServe(args: readonly string[], env: NodeJS.ProcessEnv = p
     env.HORIZON_CONFIG ??= join(resources, "config", "horizon.toml");
     process.chdir(resources);
   }
+  if (args.includes("--allow-rootless-remote")) {
+    env.HORIZON_ALLOW_ROOTLESS_REMOTE = "1";
+  }
+  const authorityProfile = valueOf(args, "authority-profile");
+  if (authorityProfile !== undefined) {
+    if (authorityProfile !== "hardened" && authorityProfile !== "rootless_dev") {
+      throw new Error(`horizon serve: --authority-profile must be 'hardened' or 'rootless_dev', got '${authorityProfile}'`);
+    }
+    env.HORIZON_AUTHORITY_PROFILE = authorityProfile;
+  }
   return { port, desktop: args.includes("--desktop") };
 }
 

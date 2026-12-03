@@ -142,7 +142,7 @@ import { tmpdir as tmpDir } from "node:os";
 import type { Server } from "bun";
 import { EnrollmentAuthority, type P3Authority } from "./remote/enrollment.ts";
 import { DEVICE_ACTOR_PREFIX, RemoteController, type RemoteStatus } from "./remote/server.ts";
-import { remoteSettings } from "./remote/settings.ts";
+import { allowRootlessRemoteFromEnv, assertRemoteBindingAllowed, authorityProfileFromEnv, remoteSettings } from "./remote/settings.ts";
 import { qrSvg, remotePanelPage } from "./remote/panel.ts";
 import { itemOf, questionOf } from "./ui/surface2/panel-blocks.ts";
 
@@ -3311,6 +3311,12 @@ export async function createApplication(
     researchContract: () => requireResearch(research),
     confirmPending: (pendingId: string, io: ConfirmIO) => runConfirm(runtime.runtime.store, pendingId, io, clock()),
     startServer(port = loaded.config.port, startOptions: StartServerOptions = {}): HttpServer {
+      assertRemoteBindingAllowed({
+        authorityProfile: authorityProfileFromEnv(),
+        publicUrl: null,
+        bindHost: loaded.config.bind_host,
+        allowRootlessRemote: allowRootlessRemoteFromEnv(),
+      });
       const route = async (request: Request): Promise<Response> => {
           const url = new URL(request.url);
           // Every request checks Host (DNS rebinding: the remote panel's GET carries the pairing link);

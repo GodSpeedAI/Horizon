@@ -634,6 +634,37 @@ describe("server.yaml and policy.yaml (rendered from the runtime account's uid, 
     expect(renderServerYaml(serverConfig(dev, files, 4242))).toBe(render(4242));
     expect(statusRecord(dev).environment).toBe("development");
   });
+
+  test("hardened gateway cell sets authority_profile hardened, configures 0o660 socket_gid, and excludes Workbench/user UIDs", () => {
+    const cfg = serverConfig(layout, files, 4242);
+    expect(cfg.authority_profile).toBe("hardened");
+    expect(cfg.socket_gid).toBe(SOCKET_GID_PLACEHOLDER);
+    expect(statusRecord(layout).authority_profile).toBe("hardened");
+    expect(unitFiles(layout)[UNIT_RUNTIME]).toContain("Environment=HORIZON_AUTHORITY_PROFILE=hardened\n");
+
+    const wbLayout = layoutFor(root, { HORIZON_WORKBENCH_ACCOUNT: "acct-wb-fake" });
+    expect(validateLayout(wbLayout)).toEqual([]);
+    const wbRows = buildPlan(wbLayout);
+    expect(wbRows.some((r) => r.includes("acct-wb-fake"))).toBe(false);
+    expect(validateLayout(layoutFor(root, { HORIZON_WORKBENCH_ACCOUNT: FAKE.HORIZON_GATEWAY_SOCKET_GROUP })).join("\n")).toContain("socket group");
+    expect(validateLayout(layoutFor(root, { HORIZON_WORKBENCH_ACCOUNT: FAKE.HORIZON_RUNTIME_ACCOUNT })).join("\n")).toContain("runtime");
+
+    const rootlessCfg = { ...cfg, authority_profile: "rootless_dev" as const };
+    expect(validateServerConfig(rootlessCfg).join("|")).toMatch(/hardened/);
+    const noGidCfg = { ...cfg, socket_gid: undefined };
+    expect(validateServerConfig(noGidCfg).join("|")).toMatch(/socket_gid/);
+    const multiUidCfg = {
+      ...cfg,
+      identity: {
+        bindings: [
+          ...cfg.identity.bindings,
+          { uid: 7777, actor_id: "workbench", roles: ["operator"] },
+        ],
+      },
+    };
+    expect(validateServerConfig(multiUidCfg).join("|")).toMatch(/sole/);
+    expect(validateServerConfig(cfg, { excludedUids: [4242] }).join("|")).toMatch(/excluded/);
+  });
 });
 
 describe("stage ownership and pinned directories", () => {
