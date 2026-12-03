@@ -663,7 +663,7 @@ describe("the phone's approval path", () => {
     await seedOperationalFixture(application.runtime.runtime.store, undefined, application.caller.tenant);
     cockpit = application.startServer(0);
     cockpitBase = `http://127.0.0.1:${cockpit.port}`;
-    await fetch(`${cockpitBase}/workspace/remote/start`, { method: "POST", redirect: "manual" });
+    await fetch(`${cockpitBase}/desk/remote/start`, { method: "POST", redirect: "manual" });
     phoneBase = application.remote.origin;
     const link = application.remote.pairingLink();
     if (link === null) throw new Error("the remote holds no pairing link after the start");

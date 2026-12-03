@@ -143,6 +143,8 @@ import type { Server } from "bun";
 import { EnrollmentAuthority, type P3Authority } from "./remote/enrollment.ts";
 import { DEVICE_ACTOR_PREFIX, RemoteController, type RemoteStatus } from "./remote/server.ts";
 import { allowRootlessRemoteFromEnv, assertRemoteBindingAllowed, authorityProfileFromEnv, remoteSettings } from "./remote/settings.ts";
+import { activeEnvironmentResolver, defaultEnvironmentsPath, loadEnvironments } from "./config/environments.ts";
+import { defaultProjectsPath, projectRootResolver } from "./config/projects.ts";
 import { qrSvg, remotePanelPage } from "./remote/panel.ts";
 import { itemOf, questionOf } from "./ui/surface2/panel-blocks.ts";
 
@@ -543,9 +545,27 @@ export async function createApplication(
     readonly readOnly?: boolean;
     /** Test seam only: lets an in-process test drive governed mode with a scripted wire while the owner has not published the authority decision. */
     readonly unpublishedAuthorityForTests?: boolean;
+    /**
+     * Where the workstation's `environments.toml` lives. Defaults to `GODSPEED_ENVIRONMENTS_CONFIG`
+     * or the config home; injected by tests. Invalid content refuses startup instead of being ignored.
+     */
+    readonly environmentsPath?: string;
+    /**
+     * Where the attached-Project registry (`projects.toml`) lives. Defaults to `HORIZON_PROJECTS`
+     * or the config home; injected by tests. One local `default` Cell reads one active Project.
+     */
+    readonly projectsPath?: string;
   } = {},
 ): Promise<HorizonApplication> {
   const loaded = loadConfig(options.configPath, { readOnly: options.readOnly === true });
+  // Client targeting metadata, kept apart from Cell policy: the workstation's environments and the
+  // Projects attached to its one local `default` Cell. Both fail closed on content they cannot read,
+  // and neither starts a daemon, store or socket of its own.
+  const environmentsPath = options.environmentsPath ?? defaultEnvironmentsPath();
+  // Read once at startup so invalid content refuses startup instead of being silently ignored.
+  loadEnvironments(environmentsPath);
+  const activeEnvironment = activeEnvironmentResolver(environmentsPath);
+  const activeProjectRoot = projectRootResolver(options.projectsPath ?? defaultProjectsPath());
   const fdePaths: FdeSourcePaths = options.fdeSources ?? fdePathsFromEnv(process.env);
   const economics = options.economics ?? realityTraceEconomics(economicsFromEnv(process.env, loaded.config.economics));
   const world = loadWorld(loaded.config.world_ref);
@@ -1191,7 +1211,9 @@ export async function createApplication(
    */
   function routeContext(): SurfaceRouteContext {
     return {
-      root: process.cwd(),
+      // The one local Cell reads the active attached Project. Switching Projects changes this
+      // directory; it never starts a second daemon, store or socket.
+      root: activeProjectRoot(),
       allowFileReads: false,
       // `SemanticRef`s are a closed union; a caller's string is compared after the binder has
       // already refused anything that is not one of them.
@@ -1529,7 +1551,7 @@ export async function createApplication(
 
   /**
    * The approval inbox (P2.1): SEA-Forge's listing, validated, with the approvals a Horizon commit waits on
-   * marked. Read-only. A decision still goes through `/workspace/approval`, which SEA-Forge decides.
+   * marked. Read-only. A decision still goes through `/desk/approval`, which SEA-Forge decides.
    */
   async function approvalInbox(now: Date = new Date()): Promise<InboxReadout> {
     if (!approvals) return { state: "not_configured" };
@@ -1604,7 +1626,7 @@ export async function createApplication(
       }
       return { ok: false, code: "no_actor_mapping", message: refusal };
     }
-    // The same commit the desktop's /workspace/intent makes, run as the session's Caller.
+    // The same commit the desktop's /desk/intent makes, run as the session's Caller.
     let outcome: Awaited<ReturnType<typeof commitSurfaceIntent>> | null = null;
     let failure: unknown = null;
     try {
@@ -2209,7 +2231,7 @@ export async function createApplication(
   const { code: pairingCode, pairing, refuseWithoutTerminal } = createDeskPairing(clock);
   let pairingPrinted = false;
   const DESK_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Horizon desk</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/desk/app.css"></head><body><div id="root"></div><noscript>The desk needs JavaScript to show live updates. Turn it on for this page.</noscript><script type="module" src="/desk/app.js"></script></body></html>`;
-  const SETUP_GUIDE_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Horizon setup guide</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:46rem;margin:1rem auto;padding:0 1rem}code{overflow-wrap:anywhere}</style></head><body><p><a href="/workspace">Back to the desk</a></p><h1>Setup guide</h1><h2>Start Horizon with the case keeper and record keeper</h2><p>Start the whole set with <code>bun run ignite</code> (see docs/IGNITION.md).</p><h2>Record what agent work costs</h2><ol><li>Install the agent tap with the record keeper: <code>te-agents install --with-realitytrace</code></li><li>Enroll each repository you want measured: <code>te-agents rt enroll &lt;repo&gt;</code></li><li>Point Horizon at the record keeper and the tap's store: set <code>HORIZON_ECONOMICS_REALITYTRACE_BIN</code> (and, if the tap does not use the default location, <code>HORIZON_ECONOMICS_DATA_HOME</code> and <code>HORIZON_ECONOMICS_STATE_HOME</code>), or add an <code>[economics]</code> table with <code>realitytrace_bin</code> to the Horizon config.</li></ol></body></html>`;
+  const SETUP_GUIDE_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Horizon setup guide</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:46rem;margin:1rem auto;padding:0 1rem}code{overflow-wrap:anywhere}</style></head><body><p><a href="/desk">Back to the desk</a></p><h1>Setup guide</h1><h2>Start Horizon with the case keeper and record keeper</h2><p>Start the whole set with <code>bun run ignite</code> (see docs/IGNITION.md).</p><h2>Record what agent work costs</h2><ol><li>Install the agent tap with the record keeper: <code>te-agents install --with-realitytrace</code></li><li>Enroll each repository you want measured: <code>te-agents rt enroll &lt;repo&gt;</code></li><li>Point Horizon at the record keeper and the tap's store: set <code>HORIZON_ECONOMICS_REALITYTRACE_BIN</code> (and, if the tap does not use the default location, <code>HORIZON_ECONOMICS_DATA_HOME</code> and <code>HORIZON_ECONOMICS_STATE_HOME</code>), or add an <code>[economics]</code> table with <code>realitytrace_bin</code> to the Horizon config.</li></ol></body></html>`;
   const deskPage = (): Response => new Response(DESK_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": DESK_CSP, "x-content-type-options": "nosniff" } });
   const DESK_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
@@ -3518,7 +3540,7 @@ export async function createApplication(
           if (url.pathname === "/desk/panels/catalogue" && request.method === "GET") return Response.json({ schema: SURFACE_SCHEMA, vocabulary: vocabulary(), blocks: CATALOGUE }, { headers: { "cache-control": "no-store", "x-content-type-options": "nosniff" } });
           if (url.pathname === "/desk/handoff/preview" && request.method === "POST") return deskHandoff(request, "preview", page);
           if (url.pathname === "/desk/handoff" && request.method === "POST") return deskHandoff(request, "send");
-          if ((url.pathname === "/workspace" || url.pathname === "/workspace/approvals") && request.method === "GET") {
+          if ((url.pathname === "/desk" || url.pathname === "/desk/approvals") && request.method === "GET") {
             // The desk is the workspace: the page is a shell, and the browser bundle draws every view from /desk/*.json.
             return deskPage();
           }
@@ -3558,9 +3580,25 @@ export async function createApplication(
           if (url.pathname === "/desk/remote.json" && request.method === "GET") {
             await remote.checkReachable();
             const link = remote.pairingLink();
-            return Response.json({ status: await remote.status(), link, qr: link === null ? null : qrSvg(link) }, { headers: { "cache-control": "no-store" } });
+            // The workstation's client targeting: endpoint and device metadata only, never Cell policy.
+            const environment = activeEnvironment();
+            return Response.json(
+              {
+                status: await remote.status(),
+                link,
+                qr: link === null ? null : qrSvg(link),
+                environment: {
+                  name: environment.name,
+                  kind: environment.kind,
+                  endpoint: environment.endpoint,
+                  ...(environment.device_id === undefined ? {} : { device_id: environment.device_id }),
+                  ...(environment.device_name === undefined ? {} : { device_name: environment.device_name }),
+                },
+              },
+              { headers: { "cache-control": "no-store" } },
+            );
           }
-          if (url.pathname === "/workspace.json" && request.method === "GET") {
+          if (url.pathname === "/desk.json" && request.method === "GET") {
             const theme = themeOf(url.searchParams.get("theme"));
             const evidenceRef = url.searchParams.get("evidence");
             const data = await workspace({
@@ -3570,28 +3608,28 @@ export async function createApplication(
             });
             return Response.json(data.snapshot, { headers: { "cache-control": "no-store" } });
           }
-          if (url.pathname === "/workspace/economics" && request.method === "GET") {
+          if (url.pathname === "/desk/economics" && request.method === "GET") {
             // Read-only: RealityTrace is read through its CLI on every request; nothing is stored or written.
             if ((request.headers.get("accept") ?? "").includes("application/json")) {
               return Response.json({ schema: ECONOMICS_SCHEMA, ...economics.read() }, { headers: { "cache-control": "no-store" } });
             }
             return deskPage();
           }
-          if (url.pathname === "/workspace/compare" && request.method === "GET") {
+          if (url.pathname === "/desk/compare" && request.method === "GET") {
             // Read-only: RealityTrace is read through its allow-listed CLI; labels and the Presenting switch are Horizon's own records.
             const data = await compareData(url.searchParams);
             const props = data.props.presenting ? applyStandIns(data.props, presentingKey(), data.repoNames) : data.props;
             const theme = themeOf(url.searchParams.get("theme"));
             return new Response(renderComparePage({ ...props, ...(theme === undefined ? {} : { theme }) }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
           }
-          if (url.pathname === "/workspace/label" && request.method === "POST") {
+          if (url.pathname === "/desk/label" && request.method === "POST") {
             const form = await request.formData().catch(() => null);
             if (form === null) return Response.json({ code: "invalid_argument", message: "LABEL: body is not a form" }, { status: 400 });
             const back = safeReturn(form.get("return"));
             // Stage 0B: a label is a reserved human write. It runs only after an exact local confirmation.
             const labelParams = { session: String(form.get("session") ?? ""), event: String(form.get("event") ?? ""), record_seq: String(form.get("record_seq") ?? ""), verdict: String(form.get("verdict") ?? ""), first_failure: String(form.get("first_failure") ?? "") };
             const labelWaiting = await confirmationGate(runtime.runtime.store, { tenant: caller.tenant, operator: caller.actor.id, operationId: "workspace.label", params: labelParams, now: clock() }, confirmationTerminal());
-            if (!labelWaiting.ok) return awaitingLocalConfirmation(request, labelWaiting, back ? `/workspace/compare?${back}` : "/workspace/compare");
+            if (!labelWaiting.ok) return awaitingLocalConfirmation(request, labelWaiting, back ? `/desk/compare?${back}` : "/desk/compare");
             try {
               await putLabel(runtime.runtime.store, {
                 tenant: caller.tenant,
@@ -3606,23 +3644,23 @@ export async function createApplication(
             } catch (error) {
               const code = error instanceof Error ? error.message.replace(/^LABEL: /, "") : "failed";
               if ((request.headers.get("accept") ?? "").includes("application/json")) return Response.json({ ok: false, code, message: `The label was not saved: ${code}.` }, { status: 400 });
-              return Response.redirect(`/workspace/compare?${back}${back ? "&" : ""}label_error=${encodeURIComponent(code)}`, 303);
+              return Response.redirect(`/desk/compare?${back}${back ? "&" : ""}label_error=${encodeURIComponent(code)}`, 303);
             }
             if ((request.headers.get("accept") ?? "").includes("application/json")) return Response.json({ ok: true });
-            return Response.redirect(`/workspace/compare?${back}`, 303);
+            return Response.redirect(`/desk/compare?${back}`, 303);
           }
-          if (url.pathname === "/workspace/presenting" && request.method === "POST") {
+          if (url.pathname === "/desk/presenting" && request.method === "POST") {
             const form = await request.formData().catch(() => null);
             if (form === null) return Response.json({ code: "invalid_argument", message: "PRESENTING: body is not a form" }, { status: 400 });
             await setPresenting(runtime.runtime.store, { tenant: caller.tenant, operator: caller.actor.id, on: form.get("on") === "1" });
-            return Response.redirect(`/workspace/compare?${safeReturn(form.get("return"))}`, 303);
+            return Response.redirect(`/desk/compare?${safeReturn(form.get("return"))}`, 303);
           }
-          if (url.pathname === "/workspace/export" && request.method === "POST") {
+          if (url.pathname === "/desk/export" && request.method === "POST") {
             // The catalog refuses the export at this freeze: writing a labelled copy of the record
             // is a P3 effect, and the row has no pending record, no A3-UV confirmation, no
             // authority decision and no separation-of-duty check. Nothing is written and the
             // refusal is recorded (R5-01).
-            const gate = await frozenGate(runtime.runtime.store, caller.tenant, "workspace.export", { route: "POST /workspace/export" }, caller.actor.id);
+            const gate = await frozenGate(runtime.runtime.store, caller.tenant, "workspace.export", { route: "POST /desk/export" }, caller.actor.id);
             if (gate.state === "unavailable") return Response.json({ code: "unavailable", message: gate.message }, { status: 503 });
             if (gate.state === "refused") return Response.json({ code: "refused", message: refusalWords(gate.refusal) }, { status: 403 });
             // The export writes a file, so it is a POST from a form the person pressed, with the session. A GET is never served.
@@ -3641,7 +3679,7 @@ export async function createApplication(
             writeExport(exportsDir, built);
             return new Response(built.body, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "content-disposition": `attachment; filename="${built.name}"` } });
           }
-          if (url.pathname === "/workspace/inspect" && request.method === "GET") {
+          if (url.pathname === "/desk/inspect" && request.method === "GET") {
             // Read-only, deliberately: GET, no form, no commit. The operation is one of the seven
             // published ones or the request is refused before any read happens.
             const operation = url.searchParams.get("operation") ?? "why";
@@ -3670,7 +3708,7 @@ export async function createApplication(
               { headers: { "cache-control": "no-store" } },
             );
           }
-          if (url.pathname === "/workspace/intent" && request.method === "POST") {
+          if (url.pathname === "/desk/intent" && request.method === "POST") {
             let form: FormData;
             try {
               form = await request.formData();
@@ -3718,25 +3756,25 @@ export async function createApplication(
             if (focus !== undefined) query.set("focus", focus);
             if (evidence !== undefined) query.set("evidence", evidence);
             if (theme !== undefined) query.set("theme", theme);
-            return Response.redirect(`/workspace?${query.toString()}#receipt`, 303);
+            return Response.redirect(`/desk?${query.toString()}#receipt`, 303);
           }
-          if (url.pathname === "/workspace/case" && request.method === "POST") {
+          if (url.pathname === "/desk/case" && request.method === "POST") {
             const form = await request.formData().catch(() => null);
             if (form === null) return Response.json({ code: "invalid_argument", message: "CASE: body is not a form" }, { status: 400 });
             const check = checkPurpose(form.get("purpose"));
-            if (!check.ok) return Response.redirect(`/workspace?case_error=${check.code}#getting-started`, 303);
+            if (!check.ok) return Response.redirect(`/desk?case_error=${check.code}#getting-started`, 303);
             await openCase(runtime.runtime.store, { tenant: caller.tenant, operator: caller.actor.id, purpose: check.purpose, now: new Date() });
-            return Response.redirect("/workspace#getting-started", 303);
+            return Response.redirect("/desk#getting-started", 303);
           }
-          if (url.pathname === "/workspace/onboarding/skip" && request.method === "POST") {
+          if (url.pathname === "/desk/onboarding/skip" && request.method === "POST") {
             await setOnboardingSkipped(runtime.runtime.store, { tenant: caller.tenant, operator: caller.actor.id, skipped: true, now: new Date() });
-            return Response.redirect("/workspace", 303);
+            return Response.redirect("/desk", 303);
           }
-          if (url.pathname === "/workspace/onboarding/resume" && request.method === "POST") {
+          if (url.pathname === "/desk/onboarding/resume" && request.method === "POST") {
             await setOnboardingSkipped(runtime.runtime.store, { tenant: caller.tenant, operator: caller.actor.id, skipped: false, now: new Date() });
-            return Response.redirect("/workspace#getting-started", 303);
+            return Response.redirect("/desk#getting-started", 303);
           }
-          if (url.pathname === "/workspace/remote" && request.method === "GET") {
+          if (url.pathname === "/desk/remote" && request.method === "GET") {
             await remote.checkReachable();
             const nonce = randomBytes(16).toString("base64");
             const html = remotePanelPage({ status: await remote.status(), link: remote.pairingLink(), nonce, now: Date.now() });
@@ -3748,10 +3786,10 @@ export async function createApplication(
               },
             });
           }
-          if (url.pathname === "/workspace/remote/status" && request.method === "GET") {
+          if (url.pathname === "/desk/remote/status" && request.method === "GET") {
             return Response.json(await remote.status(), { headers: { "cache-control": "no-store" } });
           }
-          if (url.pathname === "/workspace/remote/events" && request.method === "GET") {
+          if (url.pathname === "/desk/remote/events" && request.method === "GET") {
             // The panel's status stream: one event when the state changes, a heartbeat otherwise.
             const encoder = new TextEncoder();
             let timer: ReturnType<typeof setInterval> | null = null;
@@ -3777,20 +3815,20 @@ export async function createApplication(
             });
             return new Response(stream, { headers: { "content-type": "text/event-stream", "cache-control": "no-store" } });
           }
-          if (url.pathname === "/workspace/remote/start" && request.method === "POST") {
+          if (url.pathname === "/desk/remote/start" && request.method === "POST") {
             await remote.start();
-            return Response.redirect("/workspace/remote", 303);
+            return Response.redirect("/desk/remote", 303);
           }
-          if (url.pathname === "/workspace/remote/refresh" && request.method === "POST") {
+          if (url.pathname === "/desk/remote/refresh" && request.method === "POST") {
             await remote.refresh();
-            return Response.redirect("/workspace/remote", 303);
+            return Response.redirect("/desk/remote", 303);
           }
-          if (url.pathname === "/workspace/remote/stop" && request.method === "POST") {
+          if (url.pathname === "/desk/remote/stop" && request.method === "POST") {
             await remote.stop();
-            return Response.redirect("/workspace/remote", 303);
+            return Response.redirect("/desk/remote", 303);
           }
           if (url.pathname === "/" && request.method === "GET") {
-            return Response.redirect("/workspace", 303);
+            return Response.redirect("/desk", 303);
           }
           return new Response("not found\n", { status: 404 });
       };
@@ -3938,7 +3976,7 @@ export const AGENT_NOTE_WORDS = "An agent can suggest a note; you save it.";
 export const AGENT_REFUSAL_WORDS = "Only you can confirm this. The agent's suggestion is waiting in the conversation.";
 
 /** Null when an agent on the page may make the call. Reads and the hand off preview pass; every other write is refused with 403. */
-export const AGENT_READS: ReadonlySet<string> = new Set(["/desk", "/workspace", "/desk/app.js", "/desk/app.css", "/desk/state.json", "/desk/search", "/desk/conversation", "/desk/panels/catalogue", "/desk/session"]);
+export const AGENT_READS: ReadonlySet<string> = new Set(["/desk", "/desk", "/desk/app.js", "/desk/app.css", "/desk/state.json", "/desk/search", "/desk/conversation", "/desk/panels/catalogue", "/desk/session"]);
 export const AGENT_READ_WORDS = "An agent on the page can read the summary, a find and the conversation. Other parts of the desk are for you.";
 
 export function pageAgentRefusal(method: string, pathname: string): Response | null {

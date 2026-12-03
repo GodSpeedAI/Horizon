@@ -29,7 +29,7 @@ function withRequestId(path: string, body: unknown): unknown {
   return { ...body, request_id: crypto.randomUUID() };
 }
 
-export async function startDeskApp(options: { readonly repoPath?: string; readonly now?: () => Date; readonly approvals?: ApprovalAuthority; readonly economics?: EconomicsSource; readonly reader?: RecordReader; readonly workshop?: () => Access; readonly root?: string; /** A promise the record migration waits for (a test holds it pending). */ readonly migrationHold?: Promise<unknown>; /** Default true: the call returns once the records are migrated, so a test can change them at once. */ readonly awaitMigration?: boolean; /** Open read-only, as the CLI surface path does. */ readonly readOnly?: boolean } = {}): Promise<DeskApp> {
+export async function startDeskApp(options: { readonly repoPath?: string; readonly now?: () => Date; readonly approvals?: ApprovalAuthority; readonly economics?: EconomicsSource; readonly reader?: RecordReader; readonly workshop?: () => Access; readonly root?: string; /** A promise the record migration waits for (a test holds it pending). */ readonly migrationHold?: Promise<unknown>; /** Default true: the call returns once the records are migrated, so a test can change them at once. */ readonly awaitMigration?: boolean; /** Open read-only, as the CLI surface path does. */ readonly readOnly?: boolean; /** The workstation's environments.toml (`endpoint`/device metadata only). */ readonly environmentsPath?: string; /** The attached-Project registry for the one local Cell. */ readonly projectsPath?: string } = {}): Promise<DeskApp> {
   const root = options.root ?? mkdtempSync(join(tmpdir(), "desk-"));
   const reader: RecordReader = options.reader ?? {
     repos: () => ({ ok: true, repos: options.repoPath ? [{ repo_id: "R1", path: options.repoPath }] : [] }),
@@ -50,7 +50,7 @@ export async function startDeskApp(options: { readonly repoPath?: string; readon
   };
   let application: HorizonApplication;
   try {
-    application = await createApplication({ configPath, recordReader: () => reader, deskRoot: join(root, "desk"), ...(options.approvals ? { approvals: options.approvals } : {}), ...(options.economics ? { economics: options.economics } : {}), ...(options.workshop ? { workshop: options.workshop } : {}), ...(options.migrationHold ? { migrationHold: options.migrationHold } : {}), ...(options.readOnly ? { readOnly: true } : {}), now: options.now ?? (() => new Date("2026-11-06T10:00:00Z")) });
+    application = await createApplication({ configPath, recordReader: () => reader, deskRoot: join(root, "desk"), ...(options.approvals ? { approvals: options.approvals } : {}), ...(options.economics ? { economics: options.economics } : {}), ...(options.workshop ? { workshop: options.workshop } : {}), ...(options.migrationHold ? { migrationHold: options.migrationHold } : {}), ...(options.readOnly ? { readOnly: true } : {}), ...(options.environmentsPath ? { environmentsPath: options.environmentsPath } : {}), ...(options.projectsPath ? { projectsPath: options.projectsPath } : {}), now: options.now ?? (() => new Date("2026-11-06T10:00:00Z")) });
   } catch (error) {
     restore();
     throw error;

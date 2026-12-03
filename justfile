@@ -32,6 +32,14 @@ rollback-guard store:
 boundaries:
     bun run scripts/check-boundaries.ts
 
+# Client targeting metadata (endpoint/device only) for the one local Cell: list, add, switch, remove.
+environments *args:
+    bun run scripts/environments.ts environments {{args}}
+
+# The Project working directories attached to the one local Cell: list, attach, switch, detach.
+projects *args:
+    bun run scripts/environments.ts projects {{args}}
+
 idm-integrity:
     python3 scripts/check-idm-integrity.py
 

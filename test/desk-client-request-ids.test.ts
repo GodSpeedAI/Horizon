@@ -20,7 +20,7 @@ function fetchCalls(text: string): string[] {
  * Routes that take a POST and change state, but which the server does not read a request id from: each has its own id (the
  * decision's id, the handoff's draft id, a case's own attempt id) or none is needed. A new POST must be added here, on purpose.
  */
-const SERVER_OWNED_ID_ROUTES = ["/desk/decide", "/desk/handoff", "/desk/handoff/preview", "/desk/start", "/desk/note", "/desk/draft", "/desk/conversation/discard", "/desk/search", "/desk/pair", "/workspace/label", "/workspace/presenting", "/workspace/remote/"];
+const SERVER_OWNED_ID_ROUTES = ["/desk/decide", "/desk/handoff", "/desk/handoff/preview", "/desk/start", "/desk/note", "/desk/draft", "/desk/conversation/discard", "/desk/search", "/desk/pair", "/desk/label", "/desk/presenting", "/desk/remote/"];
 
 describe("every state-changing request from the desk page carries a request id", () => {
   const calls = fetchCalls(source);

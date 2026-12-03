@@ -40,13 +40,13 @@ export function Explore({ ui, data, dispatch, onLink }: ViewProps): ReactNode {
           <h2>Notes ({results.notes.length})</h2>
           {results.notes.length === 0 ? <p className="empty">No notes match. Try fewer words, or write one: press Ctrl+K and type.</p> : <ol className="items">{results.notes.map((n) => row(n.note_id, <NoteCard note={n} timeZone={timeZone} onLink={onLink} />))}</ol>}
           <h2>Cases ({results.cases.length})</h2>
-          {results.cases.length === 0 ? <p className="empty">No case matches. <a href="/workspace#getting-started">Open a case</a> to give your work a goal.</p> : <ul className="items">{results.cases.map((c) => row(c.case_ref, c.purpose))}</ul>}
+          {results.cases.length === 0 ? <p className="empty">No case matches. <a href="/desk#getting-started">Open a case</a> to give your work a goal.</p> : <ul className="items">{results.cases.map((c) => row(c.case_ref, c.purpose))}</ul>}
           <h2>Days ({results.days.length})</h2>
           {results.days.length === 0 ? <p className="empty">No day matches.</p> : <ul className="items">{results.days.map((d) => row(`day:${d.day}`, `${d.day} — ${d.count} ${d.count === 1 ? "note" : "notes"}`))}</ul>}
           <h2>Tags ({results.tags.length})</h2>
           {results.tags.length === 0 ? <p className="empty">No tag matches. Tags are added when you edit a note.</p> : <ul className="items">{results.tags.map((t) => row(`tag:${t.name}`, `${t.name} — ${t.count} ${t.count === 1 ? "note" : "notes"}`))}</ul>}
           <h2>Records</h2>
-          <p className={results.records.connected ? undefined : "empty"}>{results.records.connected ? <a href="/workspace/compare">{results.records.words}</a> : `Records: ${NOT_CONNECTED}. Sessions from other AI coding tools cannot be searched here.`}</p>
+          <p className={results.records.connected ? undefined : "empty"}>{results.records.connected ? <a href="/desk/compare">{results.records.words}</a> : `Records: ${NOT_CONNECTED}. Sessions from other AI coding tools cannot be searched here.`}</p>
         </div>
       )}
     </section>

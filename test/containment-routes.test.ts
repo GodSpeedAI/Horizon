@@ -22,7 +22,7 @@ afterAll(async () => {
 
 /** The label route takes a form body, as the compare page submits it. */
 const label = (overrides: Record<string, string> = {}) =>
-  fetch(`${app.base}/workspace/label`, {
+  fetch(`${app.base}/desk/label`, {
     method: "POST",
     redirect: "manual",
     headers: { accept: "application/json" },

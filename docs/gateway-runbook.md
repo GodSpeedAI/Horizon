@@ -250,7 +250,7 @@ socket group with `groupdel`. The installer header lists the same steps.
 ## Known open items
 
 - Verified on this machine: step 7 (the gateway cannot replace `policy.yaml`: `Device or resource busy`, file kept), and the
-  runtime reaching the gateway socket (`/workspace/approvals` returns 200 and lists from SEA-Forge).
+  runtime reaching the gateway socket (`/desk/approvals` returns 200 and lists from SEA-Forge).
 - Not yet done: the live approve and reject round-trip. It needs a real request waiting for a decision, and the operator
   decides when to create one. Afterwards, confirm SEA-Forge records the operator identity.
 - The socket check depends on `python3`.

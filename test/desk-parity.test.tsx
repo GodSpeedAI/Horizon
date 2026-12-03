@@ -63,14 +63,14 @@ const text = (html: string): string => html.replace(/<[^>]+>/g, " ").replace(/\s
 const withData = (data: DeskState, over: Partial<UiState> = {}): UiState => ({ ...START, data, ...over });
 
 describe("desk parity with the old workspace", () => {
-  test("GET /workspace content is in Today", async () => {
+  test("GET /desk content is in Today", async () => {
     // The address opens the desk; the desk's Today draws what the old page showed: getting started, the case, the stack, the moves.
-    const page = await fetch(`${base}/workspace`);
+    const page = await fetch(`${base}/desk`);
     expect(page.status).toBe(200);
     expect(page.headers.get("content-type")).toContain("text/html");
     expect(await page.text()).toContain('src="/desk/app.js"');
     const root = await fetch(`${base}/`, { redirect: "manual" });
-    expect(root.headers.get("location")).toBe("/workspace");
+    expect(root.headers.get("location")).toBe("/desk");
     const state = await stateAt();
     const html = text(draw(withData(state)));
     expect(html).toContain("Getting started");
@@ -83,7 +83,7 @@ describe("desk parity with the old workspace", () => {
   });
 
   test("workspace.json read model unchanged", async () => {
-    const body = (await (await fetch(`${base}/workspace.json?focus=${FOCUS}`)).json()) as Record<string, any>;
+    const body = (await (await fetch(`${base}/desk.json?focus=${FOCUS}`)).json()) as Record<string, any>;
     const direct = (await application.workspace({ focusRef: FOCUS })).snapshot as unknown as Record<string, any>;
     expect(body.schema).toBe(direct.schema);
     expect(body.frame.focus_ref).toBe(direct.frame.focus_ref);
@@ -98,12 +98,12 @@ describe("desk parity with the old workspace", () => {
     const html = text(draw(withData(state, { view: "work", work })));
     expect(html).toContain("What agent work cost");
     expect(html).toContain("Cost per accepted outcome: Not recorded");
-    expect((await (await fetch(`${base}/workspace/economics`, { headers: { accept: "application/json" } })).json() as any).state).toBe("not_configured");
-    expect(await (await fetch(`${base}/workspace/economics`)).text()).toContain('src="/desk/app.js"');
+    expect((await (await fetch(`${base}/desk/economics`, { headers: { accept: "application/json" } })).json() as any).state).toBe("not_configured");
+    expect(await (await fetch(`${base}/desk/economics`)).text()).toContain('src="/desk/app.js"');
   });
 
   test("approvals content is in Decide", async () => {
-    expect(await (await fetch(`${base}/workspace/approvals`)).text()).toContain('src="/desk/app.js"');
+    expect(await (await fetch(`${base}/desk/approvals`)).text()).toContain('src="/desk/app.js"');
     const state = await stateAt();
     const card = state.decide.cards.find((c) => c.id === "case-task:ap1")!;
     expect(card.preview.records).toEqual([{ ref: "approval:ap1", expected_digest: "sha256:d1" }]);
@@ -115,21 +115,21 @@ describe("desk parity with the old workspace", () => {
 
   test("inspect content is in the inspector", async () => {
     // The inspector's read model is still the read-only JSON route, and the desk inspector draws a selected item.
-    const body = (await (await fetch(`${base}/workspace/inspect?focus=${FOCUS}&operation=why`)).json()) as Record<string, any>;
+    const body = (await (await fetch(`${base}/desk/inspect?focus=${FOCUS}&operation=why`)).json()) as Record<string, any>;
     expect(body.schema).toBe("horizon.inspection/1");
     expect(body.operations).toContain("why");
-    expect((await fetch(`${base}/workspace/inspect?operation=nonsense`)).status).toBe(400);
+    expect((await fetch(`${base}/desk/inspect?operation=nonsense`)).status).toBe(400);
     const state = await stateAt();
     const html = text(draw(withData(state, { selection: state.cases[0]?.case_ref ?? null })));
     expect(html).toContain("Inspector");
   });
 
   test("open case is in Explore", async () => {
-    expect((await post("/workspace/case", { purpose: "   " })).headers.get("location")).toBe("/workspace?case_error=empty#getting-started");
+    expect((await post("/desk/case", { purpose: "   " })).headers.get("location")).toBe("/desk?case_error=empty#getting-started");
     expect((await stateAt("case_error=empty")).home.caseError).toBe("empty");
     expect(text(draw(withData(await stateAt("case_error=empty"))))).toContain("The case cannot be blank.");
-    expect((await post("/workspace/case", { purpose: "x".repeat(201) })).headers.get("location")).toBe("/workspace?case_error=too_long#getting-started");
-    expect((await post("/workspace/case", { purpose: "  Ship the first governed move  " })).status).toBe(303);
+    expect((await post("/desk/case", { purpose: "x".repeat(201) })).headers.get("location")).toBe("/desk?case_error=too_long#getting-started");
+    expect((await post("/desk/case", { purpose: "  Ship the first governed move  " })).status).toBe(303);
     const state = await stateAt();
     expect(state.status.openCase?.purpose).toBe("Ship the first governed move");
     const results = (await (await fetch(`${base}/desk/search?q=governed`)).json()) as SearchResult;
@@ -141,23 +141,23 @@ describe("desk parity with the old workspace", () => {
   test("onboarding skip and resume are in Today", async () => {
     // The panel shows while no move has been made. Skipping hides it and offers the way back; resuming brings it back.
     expect((await stateAt()).home.onboarding.visible).toBe(true);
-    expect(draw(withData(await stateAt()))).toContain('action="/workspace/onboarding/skip"');
-    const skipped = await post("/workspace/onboarding/skip", {});
+    expect(draw(withData(await stateAt()))).toContain('action="/desk/onboarding/skip"');
+    const skipped = await post("/desk/onboarding/skip", {});
     expect(skipped.status).toBe(303);
     const hidden = await stateAt();
     expect(hidden.home.onboarding).toMatchObject({ visible: false, skipped: true });
     const hiddenHtml = draw(withData(hidden));
     expect(hiddenHtml).not.toContain('id="getting-started"');
-    expect(hiddenHtml).toContain('action="/workspace/onboarding/resume"');
-    const resumed = await post("/workspace/onboarding/resume", {});
-    expect(resumed.headers.get("location")).toBe("/workspace#getting-started");
+    expect(hiddenHtml).toContain('action="/desk/onboarding/resume"');
+    const resumed = await post("/desk/onboarding/resume", {});
+    expect(resumed.headers.get("location")).toBe("/desk#getting-started");
     const back = await stateAt();
     expect(back.home.onboarding.visible).toBe(true);
     expect(draw(withData(back))).toContain('id="getting-started"');
   });
 
   test("debugger answer content is in the inspector", async () => {
-    const answer = (await (await fetch(`${base}/workspace/inspect?focus=${FOCUS}&operation=why`)).json()) as InspectionAnswer;
+    const answer = (await (await fetch(`${base}/desk/inspect?focus=${FOCUS}&operation=why`)).json()) as InspectionAnswer;
     expect(answer.debugger.operation).toBe("why");
     const state = await stateAt();
     // Before anything is asked, the panel is there and offers all seven questions.
@@ -178,7 +178,7 @@ describe("desk parity with the old workspace", () => {
   });
 
   test("reference citations content is in the inspector", async () => {
-    const answer = (await (await fetch(`${base}/workspace/inspect?focus=${FOCUS}&operation=why&query=what%20is%20alpha`)).json()) as InspectionAnswer;
+    const answer = (await (await fetch(`${base}/desk/inspect?focus=${FOCUS}&operation=why&query=what%20is%20alpha`)).json()) as InspectionAnswer;
     expect(answer.retrieval).not.toBeNull();
     const state = await stateAt();
     const withQuery = draw(withData(state, { inspection: { operation: "why", query: "what is alpha", busy: false, answer, problem: null } }));
@@ -213,7 +213,7 @@ describe("desk parity with the old workspace", () => {
     expect(html).not.toContain("Also possible from the terminal");
     for (const entry of next.blocked.slice(0, 3)) expect(text(html)).toContain(entry.reason);
     // An available choice posts to the same route as before; the page never decides for the operator.
-    if (next.choices.some((c) => c.available && c.action_id !== null)) expect(html).toContain('action="/workspace/intent"');
+    if (next.choices.some((c) => c.available && c.action_id !== null)) expect(html).toContain('action="/desk/intent"');
     // Before it is read, it says so instead of showing nothing.
     expect(text(draw(withData(state, { view: "decide" })))).toContain("The next decision Still loading.");
   });
@@ -225,8 +225,8 @@ describe("desk parity with the old workspace", () => {
     const state = await stateAt();
     const withCase = { ...state, home: { ...state.home, onboarding: { ...state.home.onboarding, steps: state.home.onboarding.steps.map((s) => (s.id === "move" ? { ...s, done: false } : { ...s, done: true })) } } };
     const html = draw(withData(withCase, { firstMove: first as never }));
-    expect(html).toContain('action="/workspace/intent"');
-    const response = await post("/workspace/intent", { action_id: first!.action_id, operation: first!.operation, frame_id: first!.frame_id, frame_revision: first!.frame_revision, focus: first!.focus }, { origin: `http://127.0.0.1:${server.port}`, "sec-fetch-site": "same-origin" });
+    expect(html).toContain('action="/desk/intent"');
+    const response = await post("/desk/intent", { action_id: first!.action_id, operation: first!.operation, frame_id: first!.frame_id, frame_revision: first!.frame_revision, focus: first!.focus }, { origin: `http://127.0.0.1:${server.port}`, "sec-fetch-site": "same-origin" });
     expect(response.status).toBe(303);
     const location = new URL(response.headers.get("location") ?? "", base);
     const intentId = location.searchParams.get("receipt") ?? "";
@@ -254,13 +254,13 @@ describe("desk parity with the old workspace", () => {
     expect(((await sent.json()) as { outcome?: string }).outcome).toBe("refused");
     expect(decisions).toHaveLength(0);
     // The old form posts nowhere either.
-    expect((await post("/workspace/approval", { approval_id: "approval:none", decision: "approve" })).status).toBe(404);
+    expect((await post("/desk/approval", { approval_id: "approval:none", decision: "approve" })).status).toBe(404);
     expect((await stateAt()).decide.cards.find((c) => c.id === "case-task:ap1")).toBeDefined();
   });
 
   test("settle needs preview and typed reason", async () => {
     // Final sign-off is only a card, and the old one-click route is gone, so it cannot be done without a preview and a reason.
-    expect((await post("/workspace/settle", { intent_id: "x", phase: "rule" })).status).toBe(404);
+    expect((await post("/desk/settle", { intent_id: "x", phase: "rule" })).status).toBe(404);
     const refused = await app_post("/desk/decide", { card_id: "settle:intent-x:rule", choice: "accept", preview_code: "none" });
     expect(refused.status).toBe(404);
     const { buildDecide } = await import("../src/ui/desk/decide-build.ts");
@@ -277,7 +277,7 @@ describe("desk parity with the old workspace", () => {
     const info = (await (await fetch(`${base}/desk/remote.json`)).json()) as any;
     expect(info.status.state).toBe("off");
     expect(info.link).toBeNull();
-    expect(((await (await fetch(`${base}/workspace/remote/status`)).json()) as any).state).toBe("off");
+    expect(((await (await fetch(`${base}/desk/remote/status`)).json()) as any).state).toBe("off");
   });
 });
 

@@ -76,7 +76,7 @@ export function remotePanelPage(input: PanelInput): string {
     section = `<section class="card" aria-labelledby="panel-title">
 <h2>Remote control is off.</h2>
 <p>${reach}</p>
-<form method="post" action="/workspace/remote/start" class="row"><button class="primary" type="submit">Start remote control</button></form>
+<form method="post" action="/desk/remote/start" class="row"><button class="primary" type="submit">Start remote control</button></form>
 </section>`;
   } else if (status.state === "waiting" && link !== null) {
     section = `<section class="card" aria-labelledby="panel-title">
@@ -87,8 +87,8 @@ export function remotePanelPage(input: PanelInput): string {
 <p class="row"><button type="button" id="copy-link">Copy link</button><span id="copied" class="muted" aria-live="polite"></span></p>
 <p class="muted" id="countdown-announce" aria-live="polite" aria-atomic="true"></p>
 <div class="row">
-<form method="post" action="/workspace/remote/refresh"><button type="submit">Refresh QR</button></form>
-<form method="post" action="/workspace/remote/stop"><button type="submit">Stop</button></form>
+<form method="post" action="/desk/remote/refresh"><button type="submit">Refresh QR</button></form>
+<form method="post" action="/desk/remote/stop"><button type="submit">Stop</button></form>
 </div>
 <p class="muted">Refresh QR revokes this link and any phone that paired before. Closing this page does not stop remote control.</p>
 </section>`;
@@ -97,8 +97,8 @@ export function remotePanelPage(input: PanelInput): string {
 <h2>The link has expired.</h2>
 <p>Refresh the QR to get a new one. Remote control is still on.</p>
 <div class="row">
-<form method="post" action="/workspace/remote/refresh"><button class="primary" type="submit">Refresh QR</button></form>
-<form method="post" action="/workspace/remote/stop"><button type="submit">Stop</button></form>
+<form method="post" action="/desk/remote/refresh"><button class="primary" type="submit">Refresh QR</button></form>
+<form method="post" action="/desk/remote/stop"><button type="submit">Stop</button></form>
 </div>
 </section>`;
   } else {
@@ -121,8 +121,8 @@ ${link === null ? "" : `<h3>Replacement link</h3>
 <p class="row"><code id="pair-link">${esc(link)}</code></p>
 <p class="muted">The new phone opens this link once. This desk then asks the current phone to authorize it.</p>`}
 <div class="row">
-<form method="post" action="/workspace/remote/start"><button type="submit">Replace phone</button></form>
-<form method="post" action="/workspace/remote/stop"><button type="submit">Stop</button></form>
+<form method="post" action="/desk/remote/start"><button type="submit">Replace phone</button></form>
+<form method="post" action="/desk/remote/stop"><button type="submit">Stop</button></form>
 </div>
 </section>`;
   }
@@ -140,7 +140,7 @@ ${link === null ? "" : `<h3>Replacement link</h3>
 </head>
 <body>
 <main>
-<p><a href="/workspace">Back to the workspace</a></p>
+<p><a href="/desk">Back to the workspace</a></p>
 <h1 id="panel-title" tabindex="-1">Control from your phone</h1>
 <p class="muted" role="status" aria-live="polite" id="state" data-state="${status.state}">${esc(stateText(status.state))}</p>
 ${reach}
@@ -169,7 +169,7 @@ if (copy) copy.addEventListener("click", async () => {
   try { await navigator.clipboard.writeText(text); document.getElementById("copied").textContent = "Copied."; }
   catch { document.getElementById("copied").textContent = "Select the link above and copy it."; }
 });
-const events = new EventSource("/workspace/remote/events");
+const events = new EventSource("/desk/remote/events");
 let generation = ${status.generation};
 events.addEventListener("status", (event) => {
   const next = JSON.parse(event.data);

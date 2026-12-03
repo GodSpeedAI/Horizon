@@ -24,14 +24,13 @@ const HUMAN_READS = [
   "/desk/first-move.json",
   "/desk/remote.json",
   "/desk/panels/catalogue",
-  "/workspace",
-  "/workspace/approvals",
-  "/workspace.json",
-  "/workspace/economics",
-  "/workspace/compare",
-  "/workspace/inspect",
-  "/workspace/remote",
-  "/workspace/remote/status",
+  "/desk/approvals",
+  "/desk.json",
+  "/desk/economics",
+  "/desk/compare",
+  "/desk/inspect",
+  "/desk/remote",
+  "/desk/remote/status",
 ];
 
 /** A GET from a browser that has not paired: the test marker tells the test preload to send it as it is. */
@@ -55,7 +54,7 @@ describe("unpaired reads", () => {
 
   test("the x-horizon-source header grants no read to an unpaired caller", async () => {
     const app = await start();
-    for (const path of ["/desk/state.json", "/desk/search?q=alpha", "/desk/conversation", "/workspace.json"]) {
+    for (const path of ["/desk/state.json", "/desk/search?q=alpha", "/desk/conversation", "/desk.json"]) {
       const response = await bare(app, path, { "x-horizon-source": "page-agent", "x-horizon-agent-name": "Helper" });
       expect(response.status, path).toBe(401);
     }
@@ -82,7 +81,7 @@ describe("unpaired reads", () => {
     const app = await start();
     const cookie = await pairTestClient(app.base);
     expect(cookie).not.toBeNull();
-    for (const path of ["/desk/state.json", "/desk/conversation", "/workspace.json", "/desk/remote.json"]) {
+    for (const path of ["/desk/state.json", "/desk/conversation", "/desk.json", "/desk/remote.json"]) {
       const response = await fetch(`${app.base}${path}`, { headers: { cookie: cookie! } });
       expect(response.status, path).toBe(200);
     }
