@@ -62,7 +62,7 @@ export function GettingStarted({ home, firstMove }: { readonly home: HomeState; 
     <section id="getting-started" aria-labelledby="heading-start" className="getting-started">
       <div className="row">
         <h2 id="heading-start">Getting started</h2>
-        <form method="post" action="/workspace/onboarding/skip">
+        <form method="post" action="/desk/onboarding/skip">
           <button type="submit">Skip setup</button>
         </form>
       </div>
@@ -80,7 +80,7 @@ export function GettingStarted({ home, firstMove }: { readonly home: HomeState; 
               </p>
             )}
             {step.id === "case" && (!step.done || home.caseError !== null) ? (
-              <form method="post" action="/workspace/case" className="case-form">
+              <form method="post" action="/desk/case" className="case-form">
                 <label htmlFor="case-purpose">What are you trying to move forward?</label>
                 <div className="row">
                   <input id="case-purpose" name="purpose" type="text" maxLength={200} required aria-describedby={home.caseError ? "case-error" : undefined} />
@@ -99,7 +99,7 @@ export function GettingStarted({ home, firstMove }: { readonly home: HomeState; 
               ) : firstMove === null ? (
                 <p>No move can be submitted from here yet. What blocks it is listed when you hand work off.</p>
               ) : (
-                <form method="post" action="/workspace/intent">
+                <form method="post" action="/desk/intent">
                   <input type="hidden" name="action_id" value={firstMove.action_id} />
                   <input type="hidden" name="operation" value={firstMove.operation} />
                   <input type="hidden" name="frame_id" value={firstMove.frame_id} />
@@ -191,7 +191,7 @@ export function Moves({ moves, assurance }: { readonly moves: readonly Workspace
           {moves.map((move) => (
             <li key={move.intent_id} data-intent={move.intent_id}>
               <p>
-                <a href={`/workspace?receipt=${encodeURIComponent(move.intent_id)}#receipt`}>
+                <a href={`/desk?receipt=${encodeURIComponent(move.intent_id)}#receipt`}>
                   <code>{move.operation_ref}</code>
                 </a>
                 {move.at === null ? "" : <span className="muted"> · <time dateTime={move.at}>{when(move.at)}</time></span>}

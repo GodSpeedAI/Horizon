@@ -329,10 +329,10 @@ describe("route bindings", () => {
 
 describe("route aliases", () => {
   test("the third intent route is an alias of the listed operation, not a new class", () => {
-    const alias = loaded.aliases.get("POST /workspace/intent");
+    const alias = loaded.aliases.get("POST /desk/intent");
     expect(alias?.operation).toBe("horizon.surface.intent.commit");
     expect(loaded.byId.get(alias?.operation ?? "")?.class).toBe("P1");
-    expect(loaded.byId.get(alias?.operation ?? "")?.routes).toContain("POST /workspace/intent");
+    expect(loaded.byId.get(alias?.operation ?? "")?.routes).toContain("POST /desk/intent");
   });
 
   test("an alias may only narrow, and it says how", () => {
@@ -477,7 +477,7 @@ describe("the alias narrowing is data, not prose", () => {
     }
   });
   test("the workspace intent alias fixes the transport and the role the desk hard-codes", () => {
-    const alias = loaded.aliases.get("POST /workspace/intent");
+    const alias = loaded.aliases.get("POST /desk/intent");
     expect(alias?.fixed_parameters).toEqual({ transport: "gui", role: "human" });
   });
   test("the manifest refuses an alias whose check and fixed parameter disagree", () => {

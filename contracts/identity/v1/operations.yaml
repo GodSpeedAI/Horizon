@@ -195,7 +195,7 @@ operations:
     - { id: horizon.research.health, binding: candidate }
     - id: horizon.workspace.read
       binding: verified
-      routes: ["GET /workspace.json", "GET /desk/state.json", "GET /desk/next.json", "GET /desk/first-move.json"]
+      routes: ["GET /desk.json", "GET /desk/state.json", "GET /desk/next.json", "GET /desk/first-move.json"]
       params_schema: params.horizon_workspace_read
       note: >-
         The workspace read. Every route here answers the caller's view of the same semantic
@@ -204,10 +204,10 @@ operations:
         route; none of them changes what the world is, only which part of it is shown.
     - { id: horizon.case.read, binding: candidate }
     - { id: horizon.evidence.read, binding: candidate }
-    - { id: horizon.economics.read, binding: verified, routes: ["GET /workspace/economics"], params_schema: params.horizon_economics_read }
+    - { id: horizon.economics.read, binding: verified, routes: ["GET /desk/economics"], params_schema: params.horizon_economics_read }
     - id: horizon.inspect.focus
       binding: verified
-      routes: ["GET /workspace/inspect"]
+      routes: ["GET /desk/inspect"]
       params_schema: params.horizon_inspect_read
       note: >-
         The focused inspection: one reference, one checkpoint or one operation looked at
@@ -215,7 +215,7 @@ operations:
         caller's current focus.
     - id: horizon.inspect.neighborhood
       binding: verified
-      routes: ["GET /workspace/inspect"]
+      routes: ["GET /desk/inspect"]
       params_schema: params.horizon_inspect_read
       note: >-
         The neighbourhood inspection: what surrounds the focus. It shares the inspection route
@@ -232,7 +232,7 @@ operations:
     - { id: horizon.context.query_reference, binding: candidate }
     - id: horizon.remote.status
       binding: verified
-      routes: ["GET /workspace/remote/status", "GET /desk/remote.json", "GET /workspace/remote"]
+      routes: ["GET /desk/remote/status", "GET /desk/remote.json", "GET /desk/remote"]
       params_schema: params.horizon_remote_status
       note: >-
         The transport's status read. The desk's JSON view, the desk's panel page and the
@@ -261,7 +261,7 @@ operations:
         conversation row, or receipt is written.
     - id: horizon.compare.read
       binding: verified
-      routes: ["GET /workspace/compare"]
+      routes: ["GET /desk/compare"]
       params_schema: params.horizon_compare_read
       note: >-
         The comparison read. It reads the allow-listed record sources and Horizon's own labels
@@ -275,7 +275,7 @@ operations:
         outcomes, and the record sources behind them. It writes nothing.
     - id: horizon.remote.events.read
       binding: verified
-      routes: ["GET /workspace/remote/events"]
+      routes: ["GET /desk/remote/events"]
       params_schema: params.horizon_remote_events_read
       note: >-
         The desk's panel event stream. It is the transport's state read for the signed-in desk
@@ -331,7 +331,7 @@ operations:
     - { id: horizon.navigation.intent.commit, binding: verified, routes: ["POST /intent"], params_schema: params.horizon_navigation_intent_commit }
     - id: horizon.surface.intent.commit
       binding: verified
-      routes: ["POST /surface/intent", "POST /workspace/intent"]
+      routes: ["POST /surface/intent", "POST /desk/intent"]
       params_schema: params.horizon_surface_intent_commit
       note: >-
         The desk commits the action it was offered: the transport is `gui`, the role is the
@@ -346,7 +346,7 @@ operations:
     - { id: horizon.conversation.discard, binding: verified, routes: ["POST /desk/conversation/discard"], params_schema: params.horizon_conversation_discard }
     - id: horizon.case.open
       binding: verified
-      routes: ["POST /workspace/case"]
+      routes: ["POST /desk/case"]
       params_schema: params.horizon_case_open
       note: >-
         The desk opens the case with the purpose the person typed. The phone opens the same
@@ -355,9 +355,9 @@ operations:
         holding it.
     - { id: device.case.open, binding: verified, routes: ["POST /m/api/command"], executor: device_credential, caller_authentication: device_passkey_assertion, params_schema: params.device_case_open, note: "The phone's own open-case row. The purpose the person typed on the phone is the caller's own; the row is P1 because the case is the caller's own work and nothing outside it is decided." }
     - { id: horizon.lesson.propose, binding: verified, routes: ["POST /desk/lesson"], params_schema: params.horizon_lesson_propose }
-    - { id: horizon.onboarding.skip, binding: verified, routes: ["POST /workspace/onboarding/skip"], params_schema: params.horizon_onboarding_skip }
-    - { id: horizon.onboarding.resume, binding: verified, routes: ["POST /workspace/onboarding/resume"], params_schema: params.horizon_onboarding_resume }
-    - { id: horizon.workspace.presenting, binding: verified, routes: ["POST /workspace/presenting"], params_schema: params.horizon_workspace_presenting }
+    - { id: horizon.onboarding.skip, binding: verified, routes: ["POST /desk/onboarding/skip"], params_schema: params.horizon_onboarding_skip }
+    - { id: horizon.onboarding.resume, binding: verified, routes: ["POST /desk/onboarding/resume"], params_schema: params.horizon_onboarding_resume }
+    - { id: horizon.workspace.presenting, binding: verified, routes: ["POST /desk/presenting"], params_schema: params.horizon_workspace_presenting }
     - { id: workbench.draft.save, binding: candidate }
     - { id: workbench.conversation.discard, binding: candidate }
     - { id: workbench.expert.launch, binding: candidate }
@@ -582,7 +582,7 @@ operations:
       ownership: person_owns_board
     - id: workspace.label
       binding: verified
-      routes: ["POST /workspace/label"]
+      routes: ["POST /desk/label"]
       params_schema: params.workspace_label
     - id: case.task.complete
       binding: verified
@@ -619,7 +619,7 @@ operations:
         device.pair.authorize, and the credential is created only by device.pair.
     - id: remote.start
       binding: verified
-      routes: ["POST /workspace/remote/start"]
+      routes: ["POST /desk/remote/start"]
       params_schema: params.remote_control
       fixed_parameters: { action: start }
       note: >-
@@ -629,7 +629,7 @@ operations:
         separate row `device.pair`.
     - id: remote.refresh
       binding: verified
-      routes: ["POST /workspace/remote/refresh"]
+      routes: ["POST /desk/remote/refresh"]
       params_schema: params.remote_control
       fixed_parameters: { action: refresh }
       note: >-
@@ -639,7 +639,7 @@ operations:
         replacement path beside `device.pair`, and that gap is recorded as an open item.
     - id: remote.stop
       binding: verified
-      routes: ["POST /workspace/remote/stop"]
+      routes: ["POST /desk/remote/stop"]
       params_schema: params.remote_control
       fixed_parameters: { action: stop }
       note: >-
@@ -871,7 +871,7 @@ operations:
       pending_expiry: grant_expiry
     - id: workspace.export
       binding: verified
-      routes: ["POST /workspace/export"]
+      routes: ["POST /desk/export"]
       params_schema: params.workspace_export
       pending_expiry: 15m
       authority_writer: sea_forge
@@ -1014,12 +1014,12 @@ dispatch:
 # A route that is a transport alias of a listed operation. The alias adds no class and no
 # authority; it may only narrow.
 route_aliases:
-  - route: "POST /workspace/intent"
+  - route: "POST /desk/intent"
     operation: horizon.surface.intent.commit
     target_class: P1
     basis: "Both handlers call commitSurfaceIntent; the effect is one committed surface intent."
     narrowing: >-
-      /workspace/intent is strictly narrower: it hard-codes transport `gui` and the session's
+      /desk/intent is strictly narrower: it hard-codes transport `gui` and the session's
       role `human`, and it additionally requires the action to be offered and available in the
       current frame with a matching frame revision.
     # The narrowing is stated as data so a check never has to read the prose above. Each entry
@@ -1899,8 +1899,8 @@ non_operation_routes:
   - { route: "GET /m/", reason: "The phone's sign-in page under its trailing-slash alias. It is the same page, and it reads no state and writes none." }
   - { route: "GET /", reason: "The root path. It redirects to the workspace and performs no operation." }
   - { route: "GET /desk", reason: "The desk's HTML shell. Every view is drawn from the desk's JSON reads." }
-  - { route: "GET /workspace", reason: "The workspace's HTML shell. It is the desk's shell, and every view is drawn from the desk's JSON reads." }
-  - { route: "GET /workspace/approvals", reason: "The approvals page's HTML shell. It is the same shell, and the approvals themselves are read from the desk's JSON reads." }
+  - { route: "GET /desk", reason: "The workspace's HTML shell. It is the desk's shell, and every view is drawn from the desk's JSON reads." }
+  - { route: "GET /desk/approvals", reason: "The approvals page's HTML shell. It is the same shell, and the approvals themselves are read from the desk's JSON reads." }
   - { route: "GET /desk/setup-guide", reason: "The static runbook behind the desk's Settings. It names programs, files and settings, and reads no state." }
   - { route: "GET /surface/schema", reason: "Read of the closed surface vocabulary. It publishes the schema itself and reads no state." }
   - { route: "GET /m/pair", reason: "The phone's pairing page. It reads no state and writes none." }

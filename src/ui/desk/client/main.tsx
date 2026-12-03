@@ -102,10 +102,10 @@ function write(key: string, value: unknown): void {
   }
 }
 
-/** The old addresses still open the right view: /workspace/approvals is Decide, /workspace/economics is Work. */
+/** The old addresses still open the right view: /desk/approvals is Decide, /desk/economics is Work. */
 function viewFromPath(): UiState["view"] {
   const path = window.location.pathname;
-  return path.startsWith("/workspace/approvals") ? "decide" : path.startsWith("/workspace/economics") ? "work" : "today";
+  return path.startsWith("/desk/approvals") ? "decide" : path.startsWith("/desk/economics") ? "work" : "today";
 }
 
 function initial(): UiState {
@@ -370,7 +370,7 @@ function App() {
       try {
         const params = new URLSearchParams({ operation });
         if (query.trim() !== "") params.set("query", query);
-        const response = await fetch(`/workspace/inspect?${params}`);
+        const response = await fetch(`/desk/inspect?${params}`);
         const body = (await response.json()) as InspectionAnswer & { message?: string };
         return response.ok ? { ok: true, answer: body } : { ok: false, message: body.message ?? "The question could not be answered." };
       } catch {
@@ -391,7 +391,7 @@ function App() {
     },
     saveLabel: async (fields) => {
       try {
-        const response = await fetch("/workspace/label", { method: "POST", headers: { accept: "application/json" }, body: new URLSearchParams({ ...fields, return: "" }) });
+        const response = await fetch("/desk/label", { method: "POST", headers: { accept: "application/json" }, body: new URLSearchParams({ ...fields, return: "" }) });
         const body = (await response.json().catch(() => ({}))) as { ok?: boolean; message?: string };
         void loadWork();
         return response.ok && body.ok === true ? { ok: true } : { ok: false, message: body.message ?? "The label was not saved." };
@@ -521,7 +521,7 @@ function App() {
         return response.ok ? ((await response.json()) as RemoteInfo) : null;
       },
       act: async (action) => {
-        await fetch(`/workspace/remote/${action}`, { method: "POST", redirect: "manual" });
+        await fetch(`/desk/remote/${action}`, { method: "POST", redirect: "manual" });
       },
     },
     saveNote: async (input) => {
@@ -540,7 +540,7 @@ function App() {
       }
     },
     setPresenting: (on) => {
-      void fetch("/workspace/presenting", { method: "POST", redirect: "manual", body: new URLSearchParams({ on: on ? "1" : "0", return: "" }) }).then(() => {
+      void fetch("/desk/presenting", { method: "POST", redirect: "manual", body: new URLSearchParams({ on: on ? "1" : "0", return: "" }) }).then(() => {
         rev.current = "";
         void poll();
           void loadRows();

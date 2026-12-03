@@ -75,7 +75,7 @@ describe("horizon serve --desktop", () => {
   });
 
   test("a request without the session is refused", async () => {
-    for (const path of ["/workspace", "/frame", "/desk/state.json", "/diagnostics"]) {
+    for (const path of ["/desk", "/frame", "/desk/state.json", "/diagnostics"]) {
       const response = await raw(`${origin}${path}`);
       expect(response.status).toBe(401);
     }
@@ -109,7 +109,7 @@ describe("horizon serve --desktop", () => {
     expect(paired.headers.get("set-cookie")).toContain("HttpOnly");
     expect(paired.headers.get("set-cookie")).toContain("SameSite=Strict");
 
-    const page = await raw(`${origin}/workspace`, { headers: { cookie: cookie as string } });
+    const page = await raw(`${origin}/desk`, { headers: { cookie: cookie as string } });
     expect(page.status).toBe(200);
     const session = await raw(`${origin}/desk/session`, { headers: { cookie: cookie as string } });
     expect(await session.json()).toEqual({ paired: true });

@@ -146,7 +146,7 @@ ignite: cell /home/<you>/.local/share/horizon/cell
 ignite: SEA-Forge /home/<you>/.local/bin/sea-forge-server (log .../cell/sea-forge.log)
 ignite: RealityTrace /home/<you>/.cargo/bin/realitytrace
 horizon: local_operator listening on http://127.0.0.1:4319/
-horizon: workspace http://127.0.0.1:4319/workspace
+horizon: workspace http://127.0.0.1:4319/desk
 ```
 
 If it prints `ignite: ...` followed by `fix: ...`, a prerequisite is missing. Do what the `fix:` line says, then run `bun run ignite` again.

@@ -64,9 +64,9 @@ describe("presenting on the comparison page and exports", () => {
   let server: ReturnType<HorizonApplication["startServer"]>;
   let base: string;
   /** An export is a POST of a form (the person's button), so the test sends the fields the same way. */
-  const exportOf = (query: string) => fetch(`${base}/workspace/export`, { method: "POST", body: new URLSearchParams(query) });
+  const exportOf = (query: string) => fetch(`${base}/desk/export`, { method: "POST", body: new URLSearchParams(query) });
   let deskRoot: string;
-  const COMPARE = "/workspace/compare?source=personal&repo=R1&day=2026-10-30&session=sess-A";
+  const COMPARE = "/desk/compare?source=personal&repo=R1&day=2026-10-30&session=sess-A";
 
   beforeAll(async () => {
     const root = mkdtempSync(join(tmpdir(), "presenting-"));
@@ -88,7 +88,7 @@ describe("presenting on the comparison page and exports", () => {
 
   const post = (path: string, fields: Record<string, string>) =>
     fetch(`${base}${path}`, { method: "POST", redirect: "manual", body: new URLSearchParams(fields), headers: { "content-type": "application/x-www-form-urlencoded" } });
-  const presenting = (on: boolean) => post("/workspace/presenting", { on: on ? "1" : "0", return: "" });
+  const presenting = (on: boolean) => post("/desk/presenting", { on: on ? "1" : "0", return: "" });
 
   test("compare page text has no real project or repository name", async () => {
     await presenting(false);
@@ -104,7 +104,7 @@ describe("presenting on the comparison page and exports", () => {
   });
 
   test("an export is refused at this freeze, and no file is written", async () => {
-    await post("/workspace/label", { session: "sess-A", event: "x1", verdict: "fail", first_failure: `${SECRET_NAME} did not build`, return: "" });
+    await post("/desk/label", { session: "sess-A", event: "x1", verdict: "fail", first_failure: `${SECRET_NAME} did not build`, return: "" });
     await presenting(true);
     const res = await exportOf("kind=labels");
     // Writing a labelled copy of the record is a P3 effect: the row has no pending record, no
@@ -142,8 +142,8 @@ describe("presenting on the comparison page and exports", () => {
     expect((await exportOf("kind=labels")).status).toBe(403);
     // The page offers the export as a POST form with standins=1 as the default, and no GET link to the export.
     const page = await (await fetch(`${base}${COMPARE}`)).text();
-    expect(page).toContain('action="/workspace/export"');
+    expect(page).toContain('action="/desk/export"');
     expect(page).toContain('name="standins" value="1"');
-    expect(page).not.toContain('href="/workspace/export');
+    expect(page).not.toContain('href="/desk/export');
   });
 });

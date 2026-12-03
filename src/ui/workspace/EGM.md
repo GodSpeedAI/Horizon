@@ -3,7 +3,7 @@
 ## Overview
 
 The human GUI model (T09/T10). `model.ts` maps one navigation frame plus one closed `GuiView`
-into a fixed six-region document and the read model behind `/workspace.json`; `inspect.ts` attaches two
+into a fixed six-region document and the read model behind `/desk.json`; `inspect.ts` attaches two
 read-only observations (a world-debugger answer and cited Context Kernel retrieval) to the same
 frame the terminal and GUI already render. The page itself is the desk (`src/ui/desk/`): its Today,
 Decide, Work and Inspector draw this model's moves, choices, debugger answer and citations
@@ -94,7 +94,7 @@ enable an action, evaluate a gate or approve anything.
   `empty`, `unknown` and `error` show a status or alert paragraph instead
   `[desk/NextDecision.tsx:NextDecision]`.
 - An available choice with `action_id === null` is plain text prefixed `Also possible from the
-  terminal:`; an available one with an action posts to `/workspace/intent` with the operation and
+  terminal:`; an available one with an action posts to `/desk/intent` with the operation and
   focus `[desk/NextDecision.tsx:Choice]`.
 - The debugger answer is a table of labelled facts with the class and source of each value, and it
   restates "Grants no authority. Settles nothing." `[desk/Answers.tsx:DebuggerAnswer]`.

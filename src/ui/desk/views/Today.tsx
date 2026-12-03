@@ -46,7 +46,7 @@ export function Today({ ui, data, dispatch, onLink }: ViewProps): ReactNode {
       {data.home.receipt !== null ? <Receipt receipt={data.home.receipt} dispatch={dispatch} /> : null}
       {data.home.onboarding.visible ? <GettingStarted home={data.home} firstMove={ui.firstMove} /> : null}
       {data.home.onboarding.skipped ? (
-        <form method="post" action="/workspace/onboarding/resume">
+        <form method="post" action="/desk/onboarding/resume">
           <button type="submit">Show getting started again</button>
         </form>
       ) : null}

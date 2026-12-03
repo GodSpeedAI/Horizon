@@ -65,7 +65,7 @@ describe("the server", () => {
     expect((await app.application.applyAgentOp({ tool: "show_surface", surface: { id: "all_parts", title: `Panel ${SECRET}`, blocks } })).ok).toBe(true);
     const off = JSON.stringify((await app.state()).panels);
     expect(off).toContain(SECRET);
-    const on = await fetch(`${app.base}/workspace/presenting`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: "on=1" });
+    const on = await fetch(`${app.base}/desk/presenting`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: "on=1" });
     expect(on.status).toBeLessThan(400);
     const shown = JSON.stringify((await app.state()).panels);
     expect(shown).not.toContain(SECRET);

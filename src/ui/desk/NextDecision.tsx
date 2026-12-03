@@ -34,7 +34,7 @@ function Choice({ choice, focus }: { readonly choice: WorkspaceChoice; readonly 
   }
   return (
     <li data-operation={choice.operation_ref} data-status={choice.status}>
-      <form method="post" action="/workspace/intent">
+      <form method="post" action="/desk/intent">
         <input type="hidden" name="action_id" value={choice.action_id ?? ""} />
         <input type="hidden" name="operation" value={choice.operation_ref} />
         <input type="hidden" name="focus" value={focus} />

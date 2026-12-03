@@ -236,7 +236,7 @@ describe("GET /desk/decide.json through the application", () => {
       expect(card.preview.accept).toBeNull();
       expect(card.blocked).toContain("This cannot be decided here");
       // The old decision form posts nowhere any more: there is no way to decide without a preview.
-      expect((await fetch(new URL("/workspace/approval", base), { method: "POST", body: new URLSearchParams({ approval_id: "apr-live-1", decision: "approve" }) })).status).toBe(404);
+      expect((await fetch(new URL("/desk/approval", base), { method: "POST", body: new URLSearchParams({ approval_id: "apr-live-1", decision: "approve" }) })).status).toBe(404);
     });
   });
 });

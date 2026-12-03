@@ -50,7 +50,7 @@ With `--desktop` the server:
    shell holds, instead of showing the code on a terminal;
 3. adds no route: the shell loads `/desk` in the window and, once it has loaded, makes the request a person would make by typing
    the code, `POST /desk/pair`. The single-use code buys the ordinary session cookie (HttpOnly, SameSite=Strict) and the page
-   moves on to `/workspace`. If that hand-over fails, the desk's own pairing prompt is still there;
+   moves on to `/desk`. If that hand-over fails, the desk's own pairing prompt is still there;
 4. exits when its stdin closes, so a shell that dies for any reason cannot leave it running.
 
 Every route except `/health` and the desk's static bundle refuses a request without that session. Host, Origin and Sec-Fetch-Site are

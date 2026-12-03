@@ -38,7 +38,7 @@ const draw = (ui: UiState): string => renderToStaticMarkup(<Desk ui={ui} dispatc
 
 describe("desk teeth", () => {
   test("NE-03 a forged intent for a frame the server never made is refused", async () => {
-    const response = await fetch(`${base}/workspace/intent`, {
+    const response = await fetch(`${base}/desk/intent`, {
       method: "POST",
       body: new URLSearchParams({ action_id: "act.apply", frame_id: "frame:forged", frame_revision: "1" }),
       headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -49,7 +49,7 @@ describe("desk teeth", () => {
 
   test("NE-07 a stale frame POST records no intent and keeps the newer frame", async () => {
     const current = await application.workspace({ focusRef: "obj:strategy:alpha" });
-    const response = await fetch(`${base}/workspace/intent`, {
+    const response = await fetch(`${base}/desk/intent`, {
       method: "POST",
       body: new URLSearchParams({ action_id: "horizon-health", frame_id: "frame:older", frame_revision: String(current.frame.revision) }),
       headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -77,14 +77,14 @@ describe("desk teeth", () => {
   });
 
   test("a decision cannot be sent with no preview: the old one-click routes are gone", async () => {
-    for (const path of ["/workspace/approval", "/workspace/settle"]) {
+    for (const path of ["/desk/approval", "/desk/settle"]) {
       const response = await fetch(`${base}${path}`, { method: "POST", body: new URLSearchParams({ approval_id: "x", intent_id: "x", phase: "rule", decision: "approve" }) });
       expect(response.status).toBe(404);
     }
   });
 
   test("the page the desk is served in allows only its own script and style", async () => {
-    for (const path of ["/workspace", "/desk", "/workspace/approvals", "/workspace/economics"]) {
+    for (const path of ["/desk", "/desk", "/desk/approvals", "/desk/economics"]) {
       const response = await fetch(`${base}${path}`);
       const csp = response.headers.get("content-security-policy") ?? "";
       expect(csp).toContain("script-src 'self'");

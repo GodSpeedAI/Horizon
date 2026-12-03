@@ -22,7 +22,7 @@ const needsSession = (): string[] => registeredWrites().filter((path) => path !=
 describe("every route that changes something needs a paired session", () => {
   test("the router has the routes the old list missed", () => {
     const routes = registeredWrites();
-    for (const path of ["/workspace/intent", "/workspace/case", "/workspace/presenting", "/workspace/label", "/workspace/remote/start", "/workspace/remote/refresh", "/workspace/remote/stop", "/workspace/onboarding/skip", "/workspace/onboarding/resume", "/desk/note", "/desk/draft", "/desk/pair", "/desk/pair/logout"]) expect(routes, path).toContain(path);
+    for (const path of ["/desk/intent", "/desk/case", "/desk/presenting", "/desk/label", "/desk/remote/start", "/desk/remote/refresh", "/desk/remote/stop", "/desk/onboarding/skip", "/desk/onboarding/resume", "/desk/note", "/desk/draft", "/desk/pair", "/desk/pair/logout"]) expect(routes, path).toContain(path);
   });
 
   test("each refuses a request with no session cookie, and nothing is changed", async () => {
@@ -44,7 +44,7 @@ describe("every route that changes something needs a paired session", () => {
 
   test("other write methods are refused without a session too", async () => {
     for (const method of ["PUT", "PATCH", "DELETE"]) {
-      expect((await fetch(`${app.base}/workspace/presenting`, { method, headers: { "x-test-no-session": "1" } })).status, method).toBe(403);
+      expect((await fetch(`${app.base}/desk/presenting`, { method, headers: { "x-test-no-session": "1" } })).status, method).toBe(403);
     }
   });
 

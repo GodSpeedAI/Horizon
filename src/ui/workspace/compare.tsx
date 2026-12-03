@@ -2,7 +2,7 @@
 /**
  * The comparison page (design 5.7), server-rendered: "What the agent reports" next to "What the independent record shows".
  * Built from the surface2 `compare` block's shape (see `compare-model.ts`); the grammar is not touched. Two forms only:
- * the label (`POST /workspace/label`) and the Presenting switch (`POST /workspace/presenting`). Nothing here decides anything.
+ * the label (`POST /desk/label`) and the Presenting switch (`POST /desk/presenting`). Nothing here decides anything.
  * Presenting is applied to the props before they reach this file, so no real name is ever rendered while it is on.
  */
 import type { ReactNode } from "react";
@@ -115,7 +115,7 @@ function LabelControl({ props, view }: { readonly props: ComparePageProps; reado
       <h2 id="label-h">Your label for this run</h2>
       {current ? <p data-current-label={current.verdict}>Currently <strong>{current.verdict}</strong>{current.first_failure ? `: ${current.first_failure}` : ""} (by {current.operator}, {current.created_at}).</p> : <p className="state">Not labelled yet.</p>}
       {props.labelError ? <p role="alert" data-label-error>{props.labelError}</p> : null}
-      <form method="post" action="/workspace/label" className="label-form">
+      <form method="post" action="/desk/label" className="label-form">
         <input type="hidden" name="session" value={view.session.session_id} />
         <input type="hidden" name="event" value={view.session.event_id} />
         <input type="hidden" name="record_seq" value={view.session.record_seq === null ? "" : String(view.session.record_seq)} />
@@ -150,10 +150,10 @@ export function ComparePage(props: ComparePageProps): ReactNode {
         <header>
           <div className="bar">
             <h1>What really happened</h1>
-            <a href="/workspace">Back to the workspace</a>
+            <a href="/desk">Back to the workspace</a>
           </div>
           <p className="state">What the agent reports, next to what the independent record shows. Rows with no real data behind them say &quot;not recorded&quot; and why.</p>
-          <form method="post" action="/workspace/presenting" className="cmp-bar">
+          <form method="post" action="/desk/presenting" className="cmp-bar">
             <input type="hidden" name="on" value={props.presenting ? "0" : "1"} />
             <input type="hidden" name="return" value={query(selection)} />
             {props.presenting ? <span className="presenting-on" data-presenting="on">Presenting is on: project names are hidden</span> : <span data-presenting="off">Presenting is off</span>}
@@ -161,7 +161,7 @@ export function ComparePage(props: ComparePageProps): ReactNode {
           </form>
         </header>
         <main id="main" tabIndex={-1}>
-          <form method="get" action="/workspace/compare" className="cmp-bar">
+          <form method="get" action="/desk/compare" className="cmp-bar">
             <label>Record
               <select name="source" defaultValue={selection.source ?? ""}>{props.sources.map((s) => <option key={s} value={s}>{s}</option>)}</select>
             </label>
@@ -183,7 +183,7 @@ export function ComparePage(props: ComparePageProps): ReactNode {
               <tbody>
                 {props.sessions.map((s) => (
                   <tr key={`${s.runtime}/${s.session_id}`} data-session={s.session_id}>
-                    <th scope="row"><a href={`/workspace/compare?${query(selection, { session: s.session_id })}`}>{s.session_id}</a> <span className="state">({s.runtime})</span></th>
+                    <th scope="row"><a href={`/desk/compare?${query(selection, { session: s.session_id })}`}>{s.session_id}</a> <span className="state">({s.runtime})</span></th>
                     <td><span className="pill" data-outcome={s.outcome}>{s.outcome}</span></td>
                     <td className="num">{s.events}</td>
                     <td className="num">{s.checks === 0 ? NOT_RECORDED : `${s.checks - s.failed} of ${s.checks} passed`}</td>
