@@ -75,7 +75,7 @@ describe("horizon serve --desktop", () => {
   });
 
   test("a request without the session is refused", async () => {
-    for (const path of ["/desk", "/frame", "/desk/state.json", "/diagnostics"]) {
+    for (const path of ["/desk/approvals", "/frame", "/desk/state.json", "/diagnostics"]) {
       const response = await raw(`${origin}${path}`);
       expect(response.status).toBe(401);
     }
