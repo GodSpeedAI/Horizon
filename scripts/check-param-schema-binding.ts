@@ -120,16 +120,16 @@ const BINDINGS: readonly Binding[] = [
   { operation: "ask.withdraw", codeOp: "human.stop_waiting", reads: [{ file: APP, kind: "block_after", marker: 'body.op === "human.stop_waiting"', variables: ["body"] }] },
   { operation: "ask.withdraw", codeOp: "ask.withdraw", reads: [{ file: PANELS, kind: "agent_tool", marker: "ask.withdraw" }] },
   { operation: "owner.pin", reads: [{ file: APP, kind: "block_after", marker: 'body.op === "human.pin"', variables: ["body"] }] },
-  { operation: "workspace.label", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/workspace/label" && request.method === "POST"', values: ["form"] }] },
+  { operation: "workspace.label", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/label" && request.method === "POST"', values: ["form"] }] },
   { operation: "handoff.send", reads: [{ file: APP, kind: "function", marker: "async function deskHandoffCore", variables: ["body"] }] },
   { operation: "lesson.decide", reads: [{ file: APP, kind: "function", marker: "async function deskDecideCore", variables: ["body"] }] },
-  { operation: "remote.start", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/workspace/remote/start" && request.method === "POST"' }] },
-  { operation: "remote.refresh", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/workspace/remote/refresh" && request.method === "POST"' }] },
-  { operation: "remote.stop", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/workspace/remote/stop" && request.method === "POST"' }] },
+  { operation: "remote.start", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/remote/start" && request.method === "POST"' }] },
+  { operation: "remote.refresh", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/remote/refresh" && request.method === "POST"' }] },
+  { operation: "remote.stop", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/remote/stop" && request.method === "POST"' }] },
   {
     operation: "workspace.export",
     reads: [
-      { file: APP, kind: "block_after", marker: 'url.pathname === "/workspace/export" && request.method === "POST"', values: ["fields"] },
+      { file: APP, kind: "block_after", marker: 'url.pathname === "/desk/export" && request.method === "POST"', values: ["fields"] },
       { file: APP, kind: "function", marker: "async function compareData", values: ["params"] },
     ],
   },
@@ -151,8 +151,8 @@ const BINDINGS: readonly Binding[] = [
   // remote status read. Their schemas say so, and a handler that grew a parameter would show
   // up here as a field the schema does not name.
   { operation: "horizon.health", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/health"' }] },
-  { operation: "horizon.economics.read", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/workspace/economics" && request.method === "GET"' }] },
-  { operation: "horizon.remote.status", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/workspace/remote/status" && request.method === "GET"' }] },
+  { operation: "horizon.economics.read", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/economics" && request.method === "GET"' }] },
+  { operation: "horizon.remote.status", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/remote/status" && request.method === "GET"' }] },
   // The two intent commits: one names the operation it commits, the other names the transport
   // and the action the caller activated.
   {
@@ -170,11 +170,11 @@ const BINDINGS: readonly Binding[] = [
   { operation: "horizon.note.save", reads: [{ file: NOTE, kind: "zod_fields", marker: "export const NoteInput = z" }] },
   { operation: "horizon.draft.save", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/draft" && request.method === "POST"', variables: ["parsed"] }] },
   { operation: "horizon.conversation.discard", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/conversation/discard" && request.method === "POST"', variables: ["asked"] }] },
-  { operation: "horizon.case.open", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/workspace/case" && request.method === "POST"', values: ["form"] }] },
+  { operation: "horizon.case.open", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/case" && request.method === "POST"', values: ["form"] }] },
   { operation: "horizon.lesson.propose", reads: [{ file: APP, kind: "function", marker: "async function deskProposeLesson", variables: ["body"] }] },
-  { operation: "horizon.onboarding.skip", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/workspace/onboarding/skip" && request.method === "POST"' }] },
-  { operation: "horizon.onboarding.resume", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/workspace/onboarding/resume" && request.method === "POST"' }] },
-  { operation: "horizon.workspace.presenting", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/workspace/presenting" && request.method === "POST"', values: ["form"] }] },
+  { operation: "horizon.onboarding.skip", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/onboarding/skip" && request.method === "POST"' }] },
+  { operation: "horizon.onboarding.resume", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/onboarding/resume" && request.method === "POST"' }] },
+  { operation: "horizon.workspace.presenting", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/presenting" && request.method === "POST"', values: ["form"] }] },
   // The desk's decision route: one body, and the catalog says which effect each pair performs.
   { operation: "decision.hold", reads: [DESK_DECIDE] },
   { operation: "decision.release", reads: [DESK_DECIDE] },
@@ -215,18 +215,18 @@ const BINDINGS: readonly Binding[] = [
   // projects, so the read is bound to the row that owns it and the row's schema says exactly
   // what the handler reads (R4-09).
   { operation: "horizon.workspace.read", reads: [
-    { file: APP, kind: "block_after", marker: 'url.pathname === "/workspace.json"', values: ["url.searchParams"] },
+    { file: APP, kind: "block_after", marker: 'url.pathname === "/desk.json"', values: ["url.searchParams"] },
     { file: APP, kind: "block_after", marker: 'url.pathname === "/desk/state.json"', values: ["url.searchParams"] },
   ] },
   { operation: "horizon.navigation.inspect", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/frame"' }] },
-  { operation: "horizon.inspect.focus", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/workspace/inspect"', values: ["url.searchParams"] }] },
-  { operation: "horizon.inspect.neighborhood", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/workspace/inspect"', values: ["url.searchParams"] }] },
+  { operation: "horizon.inspect.focus", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/inspect"', values: ["url.searchParams"] }] },
+  { operation: "horizon.inspect.neighborhood", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/inspect"', values: ["url.searchParams"] }] },
   { operation: "horizon.compare.read", reads: [
-    { file: APP, kind: "block_after", marker: 'url.pathname === "/workspace/compare"', values: ["url.searchParams"] },
+    { file: APP, kind: "block_after", marker: 'url.pathname === "/desk/compare"', values: ["url.searchParams"] },
     { file: APP, kind: "function", marker: "async function compareData", values: ["params"] },
   ] },
   { operation: "horizon.work.read", reads: [{ file: APP, kind: "function", marker: "async function compareData", values: ["params"] }] },
-  { operation: "horizon.remote.events.read", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/workspace/remote/events"' }] },
+  { operation: "horizon.remote.events.read", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/remote/events"' }] },
   { operation: "horizon.decide.read", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/decide.json"' }] },
   { operation: "horizon.conversation.read", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/conversation"' }] },
   { operation: "horizon.draft.read", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/draft"' }] },
