@@ -8,7 +8,7 @@ import { createMemoryStore } from "@godspeedai/cognate-store-memory";
 import { createIdentityService } from "@godspeed/identity";
 import { clearedCookie, COOKIE_NAME, sessionCookie, SESSION_TTL_MS } from "../src/remote/sessions.ts";
 import { newChallenge } from "../src/remote/webauthn.ts";
-import { publicOriginOf, remoteSettings } from "../src/remote/settings.ts";
+import { assertRemoteBindingAllowed, publicOriginOf, remoteSettings } from "../src/remote/settings.ts";
 
 const T0 = 1_700_000_000_000;
 
@@ -124,5 +124,58 @@ describe("remote settings", () => {
     expect(() => publicOriginOf("https://horizon.example/path")).toThrow("origin");
     expect(() => publicOriginOf("https://user:pw@horizon.example")).toThrow("origin");
     expect(() => remoteSettings({ HORIZON_REMOTE_PORT: "99999" })).toThrow("port");
+  });
+
+  test("rootless_dev posture fails closed on non-loopback remote/tailscale binding unless hardened or --allow-rootless-remote", () => {
+    expect(() =>
+      remoteSettings({
+        HORIZON_AUTHORITY_PROFILE: "rootless_dev",
+        HORIZON_REMOTE_PUBLIC_URL: "https://devbox.tailnet.ts.net",
+      }),
+    ).toThrow(/rootless_dev/);
+    expect(() =>
+      remoteSettings({
+        HORIZON_APPROVAL_ASSURANCE: "INSECURE",
+        HORIZON_REMOTE_PUBLIC_URL: "https://devbox.tailnet.ts.net",
+      }),
+    ).toThrow(/rootless_dev/);
+
+    expect(
+      remoteSettings({
+        HORIZON_AUTHORITY_PROFILE: "rootless_dev",
+        HORIZON_REMOTE_PUBLIC_URL: "http://127.0.0.1:4320",
+      }),
+    ).toEqual({ port: 4320, publicUrl: "http://127.0.0.1:4320" });
+
+    expect(
+      remoteSettings({
+        HORIZON_AUTHORITY_PROFILE: "rootless_dev",
+        HORIZON_REMOTE_PUBLIC_URL: "https://devbox.tailnet.ts.net",
+        HORIZON_ALLOW_ROOTLESS_REMOTE: "1",
+      }),
+    ).toEqual({ port: 4320, publicUrl: "https://devbox.tailnet.ts.net" });
+
+    expect(
+      remoteSettings({
+        HORIZON_AUTHORITY_PROFILE: "hardened",
+        HORIZON_REMOTE_PUBLIC_URL: "https://devbox.tailnet.ts.net",
+      }),
+    ).toEqual({ port: 4320, publicUrl: "https://devbox.tailnet.ts.net" });
+
+    expect(() =>
+      assertRemoteBindingAllowed({
+        authorityProfile: "rootless_dev",
+        publicUrl: null,
+        bindHost: "100.64.0.1",
+      }),
+    ).toThrow(/rootless_dev/);
+    expect(() =>
+      assertRemoteBindingAllowed({
+        authorityProfile: "rootless_dev",
+        publicUrl: null,
+        bindHost: "100.64.0.1",
+        allowRootlessRemote: true,
+      }),
+    ).not.toThrow();
   });
 });
