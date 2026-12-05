@@ -1,5 +1,5 @@
 // Asserts exactly one installed copy of each @godspeedai/cognate-* package and
-// @godspeed/identity (no nested node_modules duplicates), exact version equality
+// @godspeedai/cognate-identity (no nested node_modules duplicates), exact version equality
 // with package.json (dependencies and overrides, including file: tarballs), and
 // one aligned version across all installed Cognate/identity packages.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -32,7 +32,7 @@ function isDir(p: string): boolean {
 }
 
 function isTrackedPackage(name: string): boolean {
-  return name === "@godspeed/identity" || name.startsWith("@godspeedai/cognate-");
+  return name === "@godspeedai/cognate-identity" || name.startsWith("@godspeedai/cognate-");
 }
 
 /** Visit every package directory under one node_modules, scoped or not, and recurse into its own node_modules. */
@@ -142,7 +142,7 @@ walkModules(join(root, "node_modules"));
 const failures: string[] = [];
 
 if (found.size === 0) {
-  failures.push("no @godspeedai/cognate-* or @godspeed/identity packages found (vacuous)");
+  failures.push("no @godspeedai/cognate-* or @godspeedai/cognate-identity packages found (vacuous)");
 }
 
 for (const [name, copies] of found) {
@@ -151,8 +151,8 @@ for (const [name, copies] of found) {
   }
 }
 
-if (!found.has("@godspeed/identity")) {
-  failures.push("@godspeed/identity is missing from node_modules");
+if (!found.has("@godspeedai/cognate-identity")) {
+  failures.push("@godspeedai/cognate-identity is missing from node_modules");
 }
 
 const rootPkgPath = join(root, "package.json");

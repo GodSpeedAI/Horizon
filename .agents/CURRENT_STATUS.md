@@ -1,26 +1,24 @@
 # Current status
 
-**Status revision:** 42
+**Status revision:** 43
 
-**Stage:** T2 (#138) + T4 (#140): Cell security profiles and the /desk route with environment switching
+**Stage:** T1b (#137): @godspeedai/cognate-identity 0.11.0 from npm; vendored tarballs removed
 
-**Summary:** The gateway install now writes a Hardened Gateway Cell (gateway/runtime/socket-group accounts, 0o660 godspeed-sock, `authority_profile: hardened`) and refuses to place the Workbench account inside that group, while a Rootless Dev Cell is explicit opt-in and fails closed on a non-loopback public URL. The operator surface moved from `/workspace*` to `/desk*` (remote panel under `/desk/remote/*`), the retired routes answer 404, the operation catalog and the handler-binding checks follow the new routes, and a workstation keeps one local `default` Cell whose attached Projects and client environments are metadata-only files that the desk re-reads live.
+**Summary:** @godspeed/identity is replaced by the published @godspeedai/cognate-identity at the exact version 0.11.0. All 29 vendored tarballs (identity and the 28 override tarballs, every one published at 0.11.0 on npm) are removed; overrides pin the exact registry version. scripts/check-cognate-pins.ts (CI static job and verify) fails on any non-exact @godspeedai/cognate-* spec or any bun.lock entry not resolved from the npm registry.
 
 **Verified:**
 
-- `bun run check`: exit 0 (`local_operator, 127.0.0.1:4319, horizon`)
-- `bun run scripts/check-route-census.ts`: `route census: ok — 71 answered routes are all named in the catalog`
-- `bun run scripts/check-boundaries.ts`: `boundaries: ok (.)`
-- `bun test` on the merged integration: **1794 pass, 0 fail, exit 0**
-- Targeted: `cell-security-profiles` 3 pass; `gateway-setup` 61 pass (also green at the repo's default timeout on an idle host); `t4-desk-environments` + `projects` + `environments` 88 pass; `identity-remediation-2` (PE-29 handler binding) 19 pass; `desk-reads-paired` 26 pass; `desktop-serve` 9 pass
+- bun install: lockfile regenerated, identity integrity sha512-jxa48iya... matches npm
+- bun run scripts/check-cognate-pins.ts: ok (29 lockfile entries); fails on a ^0.11.0 spec
+- bun run scripts/check-single-cognate.ts: ok (29 packages, one copy each @ 0.11.0)
+- bun x tsc --noEmit -p .: exit 0
+- bun test: 1794 pass, 16 skip, 0 fail
 
 **Limits:**
 
-- The installer shell tests can exceed bun's default 5 s per-test timeout on a loaded host; recorded in `.agents/DEBT.md` (they pass unchanged at `--timeout 60000` and at the default on an idle host).
-- The hardened socket/UID assertions are made as the invoking uid; no second-UID host run was performed.
-- `test/desktop-serve.test.ts` now names `/desk/approvals` as its gated read, because `/desk` is the intentionally open shell.
+- Not run: the python research suite, ledger/wayfinder validators and CI itself.
 
-**Next:** T5 (#141) consolidates remote WebAuthn ingress in Horizon and has the gateway client pass `require_hardened` on authority and settlement calls.
+**Next:** T5 (#141) consolidates remote WebAuthn ingress in Horizon and has the gateway client pass require_hardened on authority and settlement calls.
 
 ## Active work carried forward
 

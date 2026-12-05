@@ -54,13 +54,13 @@ function run(root: string): { code: number; stderr: string } {
 function clean(name: string, version = "0.11.0"): string {
   const root = join(work, name);
   rmSync(root, { recursive: true, force: true });
-  pkg(root, "node_modules/@godspeed/identity", "@godspeed/identity", version);
+  pkg(root, "node_modules/@godspeedai/cognate-identity", "@godspeedai/cognate-identity", version);
   pkg(root, "node_modules/@godspeedai/cognate-a", "@godspeedai/cognate-a", version);
   pkg(root, "node_modules/@godspeedai/cognate-b", "@godspeedai/cognate-b", version);
   writeRootManifest(
     root,
     {
-      "@godspeed/identity": `file:./.cognate/vendor/godspeed-identity-${version}.tgz`,
+      "@godspeedai/cognate-identity": `file:./.cognate/vendor/godspeed-identity-${version}.tgz`,
       "@godspeedai/cognate-a": version,
     },
     {
@@ -92,19 +92,19 @@ describe("check-single-cognate", () => {
     pkg(root, "node_modules/@x/y/node_modules/@godspeedai/cognate-b", "@godspeedai/cognate-b", "0.11.0");
     expect(run(root).code).toBe(1);
   });
-  test("a duplicate @godspeed/identity nested under another package fails", () => {
+  test("a duplicate @godspeedai/cognate-identity nested under another package fails", () => {
     const root = clean("dup-identity");
-    pkg(root, "node_modules/other/node_modules/@godspeed/identity", "@godspeed/identity", "0.11.0");
+    pkg(root, "node_modules/other/node_modules/@godspeedai/cognate-identity", "@godspeedai/cognate-identity", "0.11.0");
     const r = run(root);
     expect(r.code).toBe(1);
-    expect(r.stderr).toContain("@godspeed/identity installed 2x");
+    expect(r.stderr).toContain("@godspeedai/cognate-identity installed 2x");
   });
-  test("installed @godspeed/identity version skew against file: tarball declaration fails", () => {
+  test("installed @godspeedai/cognate-identity version skew against file: tarball declaration fails", () => {
     const root = clean("identity-skew");
-    pkg(root, "node_modules/@godspeed/identity", "@godspeed/identity", "0.1.0");
+    pkg(root, "node_modules/@godspeedai/cognate-identity", "@godspeedai/cognate-identity", "0.1.0");
     const r = run(root);
     expect(r.code).toBe(1);
-    expect(r.stderr).toContain("@godspeed/identity");
+    expect(r.stderr).toContain("@godspeedai/cognate-identity");
   });
   test("declared dependency version skew against installed cognate package fails", () => {
     const root = clean("dep-skew");
@@ -125,7 +125,7 @@ describe("check-single-cognate", () => {
     writeRootManifest(
       root,
       {
-        "@godspeed/identity": "file:./.cognate/vendor/godspeed-identity-0.11.0.tgz",
+        "@godspeedai/cognate-identity": "file:./.cognate/vendor/godspeed-identity-0.11.0.tgz",
         "@godspeedai/cognate-a": "^0.11.0",
       },
       {
@@ -139,24 +139,24 @@ describe("check-single-cognate", () => {
   });
   test("real tarball manifest version mismatch against installed manifest fails", () => {
     const root = clean("tarball-manifest-skew");
-    writeTarball(join(root, ".cognate/vendor/godspeed-identity-0.11.0.tgz"), "@godspeed/identity", "0.10.0");
+    writeTarball(join(root, ".cognate/vendor/godspeed-identity-0.11.0.tgz"), "@godspeedai/cognate-identity", "0.10.0");
     const r = run(root);
     expect(r.code).toBe(1);
-    expect(r.stderr).toContain("@godspeed/identity");
+    expect(r.stderr).toContain("@godspeedai/cognate-identity");
   });
   test("real aligned tarballs pass", () => {
     const root = clean("tarball-aligned");
-    writeTarball(join(root, ".cognate/vendor/godspeed-identity-0.11.0.tgz"), "@godspeed/identity", "0.11.0");
+    writeTarball(join(root, ".cognate/vendor/godspeed-identity-0.11.0.tgz"), "@godspeedai/cognate-identity", "0.11.0");
     writeTarball(join(root, ".cognate/vendor/godspeedai-cognate-a-0.11.0.tgz"), "@godspeedai/cognate-a", "0.11.0");
     writeTarball(join(root, ".cognate/vendor/godspeedai-cognate-b-0.11.0.tgz"), "@godspeedai/cognate-b", "0.11.0");
     expect(run(root).code).toBe(0);
   });
-  test("missing @godspeed/identity fails", () => {
+  test("missing @godspeedai/cognate-identity fails", () => {
     const root = clean("missing-identity");
-    rmSync(join(root, "node_modules/@godspeed/identity"), { recursive: true, force: true });
+    rmSync(join(root, "node_modules/@godspeedai/cognate-identity"), { recursive: true, force: true });
     const r = run(root);
     expect(r.code).toBe(1);
-    expect(r.stderr).toContain("@godspeed/identity");
+    expect(r.stderr).toContain("@godspeedai/cognate-identity");
   });
   test("unlisted transitive cognate package with skewed version fails", () => {
     const root = clean("transitive-skew");
