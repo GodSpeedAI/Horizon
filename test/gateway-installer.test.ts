@@ -44,6 +44,7 @@ const PLAN_ROWS = [
       "generated\troot\tgodspeed-sock\t0640\tstatus.json\t/var/lib/godspeed-sea-forge/status.json",
       "generated\troot\troot\t0644\tunits/godspeed-sea-forge.service\t/etc/systemd/system/godspeed-sea-forge.service",
       "generated\troot\troot\t0644\tunits/godspeed-horizon.service\t/etc/systemd/system/godspeed-horizon.service",
+      "generated\troot\troot\t0644\ttmpfiles/godspeed-sea-forge.conf\t/etc/tmpfiles.d/godspeed-sea-forge.conf",
       "socket\t/run/godspeed-sea-forge/sea-forge.sock",
 ];
 
@@ -61,6 +62,7 @@ function makeStage(): string {
   const stage = join(tmp("stage"), "bundle");
   mkdirSync(join(stage, "units"), { recursive: true });
   mkdirSync(join(stage, "config"), { recursive: true });
+  mkdirSync(join(stage, "tmpfiles"), { recursive: true });
   const { manifest, symlinkManifest } = stageRuntime(repo, join(stage, "runtime"), ["src", "node_modules", "domain"]);
   writeFileSync(join(stage, "runtime-manifest.sha256"), manifest);
   writeFileSync(join(stage, "runtime-symlinks.tsv"), symlinkManifest);
@@ -71,6 +73,7 @@ function makeStage(): string {
   writeFileSync(join(stage, "status.json"), "{}\n");
   writeFileSync(join(stage, "units", "godspeed-sea-forge.service"), "[Service]\n");
   writeFileSync(join(stage, "units", "godspeed-horizon.service"), "[Service]\n");
+  writeFileSync(join(stage, "tmpfiles", "godspeed-sea-forge.conf"), "d /run/godspeed-sea-forge 0750 godspeed-sea-forge godspeed-sock -\n");
   writeFileSync(join(stage, "config", "server.yaml.in"), "{}\n");
   writeFileSync(join(stage, "config", "policy.yaml"), "{}\n");
   return stage;
