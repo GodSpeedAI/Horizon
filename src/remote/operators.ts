@@ -8,7 +8,7 @@
  *
  * The literal `operator` is the single-operator development default, and exists in this mapping only.
  */
-import type { IdentityService } from "@godspeed/identity";
+import type { IdentityService } from "@godspeedai/cognate-identity";
 import type { OperatorsConfig } from "../config/types.ts";
 
 export const DEV_OPERATOR = "operator";

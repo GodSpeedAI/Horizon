@@ -1,7 +1,7 @@
 import { reconcilePending } from "./capabilities/pending-reconcile.ts";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { createIdentityService, type IdentityService } from "@godspeed/identity";
+import { createIdentityService, type IdentityService } from "@godspeedai/cognate-identity";
 import { delegatingAuthority } from "./adapters/delegating-authority.ts";
 import { identityStoreOf } from "./remote/identity-store.ts";
 import { OperatorActors, resolveOperatorsConfig, validateOperatorActors } from "./remote/operators.ts";
