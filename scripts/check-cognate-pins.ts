@@ -19,15 +19,17 @@ for (const section of ["dependencies", "devDependencies", "peerDependencies", "o
 
 // bun.lock is JSONC (trailing commas); entries look like "name": ["name@1.2.3", "", {deps}, "sha512-..."], where "" is the default registry.
 const lock = readFileSync(join(root, "bun.lock"), "utf8");
-const entry = /^\s*"(@godspeedai\/cognate-[^"/]+)":\s*\["([^"]*)",\s*"([^"]*)"/gm;
+// The key may be nested ("parent/@godspeedai/cognate-x"); the last two segments name the Cognate package.
+const entry = /^\s*"(?:[^"]*\/)?(@godspeedai\/cognate-[^"/]+)":\s*\["([^"]*)"(?:,\s*"([^"]*)")?/gm;
 let seen = 0;
 for (const m of lock.matchAll(entry)) {
   seen++;
   const [, name, ident, registry] = m;
   if (!ident!.startsWith(`${name}@`) || !EXACT.test(ident!.slice(name!.length + 1))) failures.push(`bun.lock ${name}: resolves to ${ident}, not an exact registry version`);
-  else if (registry !== "" && registry !== "https://registry.npmjs.org/") failures.push(`bun.lock ${name}: registry ${JSON.stringify(registry)} is not registry.npmjs.org`);
+  else if (registry !== undefined && registry !== "" && registry !== "https://registry.npmjs.org/") failures.push(`bun.lock ${name}: registry ${JSON.stringify(registry)} is not registry.npmjs.org`);
 }
-if (/^\s*"@godspeedai\/cognate-[^"]+":\s*"(?!\d)/m.test(lock) || /\.(tgz|tar\.gz)"/.test(lock)) failures.push("bun.lock references a file:/tarball spec");
+// Workspace-section specs ("@godspeedai/cognate-x": "file:...") are Cognate-only; tarballs of unrelated packages are not this gate's concern.
+for (const m of lock.matchAll(/^\s*"(@godspeedai\/cognate-[^"/]+)":\s*"(?!\d)([^"]*)"/gm)) failures.push(`bun.lock ${m[1]}: non-registry spec ${JSON.stringify(m[2])}`);
 if (seen === 0) failures.push("bun.lock has no @godspeedai/cognate-* entries (vacuous)");
 
 if (failures.length) {
