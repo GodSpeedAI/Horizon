@@ -326,11 +326,15 @@ describe("unit files", () => {
     expect(conf).toContain(`d ${layout.socketDir} 0750 ${FAKE.HORIZON_GATEWAY_ACCOUNT} ${FAKE.HORIZON_GATEWAY_SOCKET_GROUP} -`);
   });
 
-  test("the gateway unit falls back to systemd-tmpfiles before ExecStart, outside the sandbox", () => {
-    const pre = `ExecStartPre=+/usr/bin/systemd-tmpfiles --create ${layout.tmpfilesDir}/${TMPFILES_GATEWAY}`;
-    expect(gw).toContain(pre);
-    expect(gw.indexOf(pre)).toBeLessThan(gw.indexOf(`ExecStart=${layout.binPath}`));
+  test("the gateway unit has no ExecStartPre: even a `+` step runs inside the unit's namespace", () => {
+    expect(gw).not.toMatch(/^ExecStartPre=/m);
     expect(gw).not.toMatch(/^ExecStart=[+!]/m);
+  });
+
+  test("the installer plan creates the socket directory at install time as gateway:socket-group 0750", () => {
+    const dirRow = buildPlan(layout).find((r) => r[0] === "dir" && r[4]?.endsWith(layout.socketDir));
+    expect(dirRow).toBeDefined();
+    expect(dirRow!.slice(1, 4)).toEqual([FAKE.HORIZON_GATEWAY_ACCOUNT, FAKE.HORIZON_GATEWAY_SOCKET_GROUP, "0750"]);
   });
 
   test("the plan installs the tmpfiles entry as a generated root-owned 0644 file", () => {
