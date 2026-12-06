@@ -82,6 +82,9 @@ jobs:
       - name: Toolchain check
         run: just check-toolchain
 
+      - name: Cognate pins (exact versions, npm registry only)
+        run: bun run scripts/check-cognate-pins.ts
+
       - name: just verify-static
         run: just verify-static
 
