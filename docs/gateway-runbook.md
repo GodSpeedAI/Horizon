@@ -239,6 +239,7 @@ Rollback is a manual, owner-run step. Stop the services first:
 ```bash
 sudo systemctl disable --now godspeed-sea-forge.service godspeed-horizon.service
 sudo rm -f /etc/systemd/system/godspeed-sea-forge.service /etc/systemd/system/godspeed-horizon.service
+sudo rm -f /etc/tmpfiles.d/godspeed-sea-forge.conf
 sudo systemctl daemon-reload
 ```
 

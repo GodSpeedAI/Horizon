@@ -10,6 +10,8 @@ import {
   DEFAULT_SOCKET_GROUP,
   UNIT_GATEWAY,
   UNIT_RUNTIME,
+  TMPFILES_GATEWAY,
+  tmpfilesFiles,
   UID_PLACEHOLDER,
   buildPlan,
   decideBinaryPlacement,
@@ -302,20 +304,40 @@ describe("unit files", () => {
     expect(gw).toContain("ProtectHome=yes");
     expect(gw).toContain("PrivateTmp=yes");
     expect(gw).toContain(`ExecStart=${layout.binPath}`);
-    expect(gw).toContain(`ReadWritePaths=${layout.gatewayStateDir} ${layout.socketDir}`);
+    expect(gw).toContain(`ReadWritePaths=${layout.gatewayStateDir} -${layout.socketDir}`);
     expect(gw).toContain(`ReadOnlyPaths=${layout.gatewayStateDir}/server.yaml ${layout.gatewayStateDir}/policy.yaml`);
   });
 
-  test("the gateway unit recreates its socket directory before each start, matching the plan's dir row", () => {
-    // /run is emptied at boot; without this the sandbox cannot be set up and the gateway never starts again.
+  test("no /run path in ReadWritePaths is required to exist: each is prefixed with `-`", () => {
+    // The mount namespace is built before any Exec step, so a missing /run dir must not fail it (status=226/NAMESPACE).
+    const rw = gw.match(/^ReadWritePaths=(.*)$/m)![1]!.split(" ");
+    const runPaths = rw.filter((p) => p.replace(/^-/, "").startsWith("/run/"));
+    expect(runPaths.length).toBeGreaterThan(0);
+    for (const p of runPaths) expect(p.startsWith("-")).toBe(true);
+    expect(gw).not.toMatch(/^RuntimeDirectory=/m);
+  });
+
+  test("a tmpfiles entry recreates the socket directory with the plan's owner, group and mode", () => {
     const dirRow = buildPlan(layout).find((r) => r[0] === "dir" && r[4]?.endsWith(layout.socketDir));
     expect(dirRow).toBeDefined();
     const [, owner, group, mode] = dirRow!;
-    const pre = `ExecStartPre=+/usr/bin/install -d -o ${owner} -g ${group} -m ${mode} ${layout.socketDir}`;
+    const conf = tmpfilesFiles(layout)[TMPFILES_GATEWAY]!;
+    expect(conf).toContain(`\nd ${layout.socketDir} ${mode} ${owner} ${group} -\n`);
+    expect(conf).toContain(`d ${layout.socketDir} 0750 ${FAKE.HORIZON_GATEWAY_ACCOUNT} ${FAKE.HORIZON_GATEWAY_SOCKET_GROUP} -`);
+  });
+
+  test("the gateway unit falls back to systemd-tmpfiles before ExecStart, outside the sandbox", () => {
+    const pre = `ExecStartPre=+/usr/bin/systemd-tmpfiles --create ${layout.tmpfilesDir}/${TMPFILES_GATEWAY}`;
     expect(gw).toContain(pre);
     expect(gw.indexOf(pre)).toBeLessThan(gw.indexOf(`ExecStart=${layout.binPath}`));
-    // Only the directory step runs unsandboxed; the server's own ExecStart carries no privilege prefix.
     expect(gw).not.toMatch(/^ExecStart=[+!]/m);
+  });
+
+  test("the plan installs the tmpfiles entry as a generated root-owned 0644 file", () => {
+    const row = buildPlan(layout).find((r) => r[0] === "generated" && r[4] === `tmpfiles/${TMPFILES_GATEWAY}`);
+    expect(row).toBeDefined();
+    expect(row!.slice(1, 4)).toEqual(["root", "root", "0644"]);
+    expect(row![5]).toBe(`${layout.root}${layout.tmpfilesDir}/${TMPFILES_GATEWAY}`);
   });
 
   test("the runtime unit runs as the runtime account, requires the gateway, and is governed", () => {
@@ -480,6 +502,8 @@ describe("installer (shell) against a temporary root", () => {
     mkdirSync(copy, { recursive: true });
     for (const f of ["plan.tsv", "runtime-manifest.sha256", "runtime-symlinks.tsv", "status.json"]) writeFileSync(join(copy, f), readFileSync(join(stage, f)));
     mkdirSync(join(copy, "units"));
+    mkdirSync(join(copy, "tmpfiles"));
+    for (const f of readdirSync(join(stage, "tmpfiles"))) writeFileSync(join(copy, "tmpfiles", f), readFileSync(join(stage, "tmpfiles", f)));
     for (const f of readdirSync(join(stage, "units"))) writeFileSync(join(copy, "units", f), readFileSync(join(stage, "units", f)));
     mkdirSync(join(copy, "config"));
     for (const f of ["server.yaml.in", "policy.yaml"]) writeFileSync(join(copy, "config", f), readFileSync(join(stage, "config", f)));
