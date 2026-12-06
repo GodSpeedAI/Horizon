@@ -646,7 +646,7 @@ export async function createApplication(
   /** The operations this deployment binds. A reference outside the catalog and outside this set is Px. */
   const deploymentBoundRefs = new Set(loaded.config.operations.map((binding) => binding.operation_ref));
   // The rulebook is Horizon's DomainForge model; RealityTrace snapshots it so records carry its edition.
-  const obligationRt = realityTrace ? new RealityTraceObligation({ bin: realityTrace.bin, dataHome: realityTrace.dataHome, stateHome: realityTrace.stateHome, repoDir: `${realityTrace.repoDir}-obligations`, rulebookEntry: resolve("domain", "interaction-model.sea") }) : null;
+  const obligationRt = realityTrace ? new RealityTraceObligation({ bin: realityTrace.bin, dataHome: realityTrace.dataHome, stateHome: realityTrace.stateHome, repoDir: `${realityTrace.repoDir}-obligations`, rulebookEntry: resourcePath("domain", "interaction-model.sea") }) : null;
   if (!options.readOnly) void obligationRt?.snapshot();
   const obligationDeps: ObligationDeps = {
     store: () => runtime.runtime.store,

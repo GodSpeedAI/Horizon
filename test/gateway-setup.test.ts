@@ -10,6 +10,7 @@ import {
   DEFAULT_SOCKET_GROUP,
   UNIT_GATEWAY,
   UNIT_RUNTIME,
+  RUNTIME_ENTRIES,
   TMPFILES_GATEWAY,
   tmpfilesFiles,
   gatewayUidOf,
@@ -247,7 +248,7 @@ describe("bun is copied to a root-owned location and the unit runs that copy", (
   const rt = unitFiles(layout)[UNIT_RUNTIME]!;
 
   test("ExecStart points at the root-owned copy, not a path under /home", () => {
-    expect(rt).toContain(`ExecStart=${layout.bunPath} run src/main.ts`);
+    expect(rt).toContain(`ExecStart=${layout.bunPath} run ${layout.runtimeTree}/src/main.ts`);
     expect(layout.bunPath.startsWith("/home/")).toBe(false);
   });
 
@@ -375,6 +376,20 @@ describe("unit files", () => {
     expect(rt).toContain("NoNewPrivileges=yes");
   });
 
+  test("the runtime runs from its writable state dir and reads code and config from the read-only tree", () => {
+    expect(rt).toContain(`WorkingDirectory=${layout.runtimeStateDir}\n`);
+    expect(rt).not.toContain(`WorkingDirectory=${layout.runtimeTree}`);
+    expect(rt).toContain(`${layout.bunPath} run ${layout.runtimeTree}/src/main.ts\n`);
+    expect(rt).toContain(`Environment=HORIZON_CONFIG=${layout.runtimeTree}/config/horizon.toml\n`);
+  });
+
+  test("RUNTIME_ENTRIES stages every resource directory the resource root names that exists", () => {
+    for (const dir of ["contracts", "domain", "config"]) {
+      expect(existsSync(join(import.meta.dir, "..", dir))).toBe(true);
+      expect(RUNTIME_ENTRIES).toContain(dir);
+    }
+  });
+
   test("no unit names the operator account", () => {
     expect(gw + rt).not.toContain(FAKE.HORIZON_OPERATOR_ACCOUNT);
     expect(gw + rt).not.toContain(userInfo().username);
@@ -494,7 +509,7 @@ describe("installer (shell) against a temporary root", () => {
     const unit = readFileSync(join(stage, "units", UNIT_RUNTIME), "utf8");
     expect(unit).not.toContain(userInfo().username);
     expect(unit).toMatch(/Environment=COGNATE_WORLD_REF=world:horizon@sha256:[0-9a-f]{64}\n/);
-    expect(unit).toContain("ExecStart=/usr/local/lib/godspeed-horizon/bin/bun run src/main.ts");
+    expect(unit).toContain("ExecStart=/usr/local/lib/godspeed-horizon/bin/bun run /opt/godspeed-horizon/src/main.ts");
     expect(unit).toContain("Environment=COGNATE_SEA_FORGE_RECEIPT_RELAY=/usr/local/lib/godspeed-horizon/bin/sea-forge\n");
     expect(unit).toContain("Environment=COGNATE_SEA_FORGE_SERVER_UID=4242\n");
   });

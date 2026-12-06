@@ -31,7 +31,7 @@ export const UNIT_GATEWAY = `${PRODUCT}-sea-forge.service`;
 export const UNIT_RUNTIME = `${PRODUCT}-horizon.service`;
 export const TMPFILES_GATEWAY = `${PRODUCT}-sea-forge.conf`;
 /** Top-level entries of the repository that the deployed runtime tree needs. */
-export const RUNTIME_ENTRIES = ["src", "domain", "config", "package.json", "bun.lock", "tsconfig.json", "node_modules"];
+export const RUNTIME_ENTRIES = ["src", "contracts", "domain", "config", "package.json", "bun.lock", "tsconfig.json", "node_modules"];
 const WORLD_REF_RE = /^world:[a-z0-9-]+@sha256:[0-9a-f]{64}$/;
 
 export type Environment = "production" | "development";
@@ -303,8 +303,10 @@ export function unitFiles(l: GatewayLayout): Record<string, string> {
     `User=${l.runtimeAccount}`,
     `Group=${l.runtimeAccount}`,
     `SupplementaryGroups=${sock}`,
-    `WorkingDirectory=${l.runtimeTree}`,
-    `ExecStart=${l.bunPath} run src/main.ts`,
+    "# The code tree is read-only (ProtectSystem=strict), so the working directory is the writable state directory.",
+    `WorkingDirectory=${l.runtimeStateDir}`,
+    `ExecStart=${l.bunPath} run ${l.runtimeTree}/src/main.ts`,
+    `Environment=HORIZON_CONFIG=${l.runtimeTree}/config/horizon.toml`,
     "Environment=HORIZON_APPROVAL_ASSURANCE=governed",
     "Environment=HORIZON_AUTHORITY_PROFILE=hardened",
     `Environment=HORIZON_STORE=${l.runtimeStateDir}/app.sqlite`,
