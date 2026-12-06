@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
+import { resourcePath } from "../runtime/resource-root.ts";
 import { loadSemanticWorld, type SemanticProjection } from "@godspeedai/cognate-domainforge";
 
 export class SemanticAdapterError extends Error {
@@ -32,7 +33,7 @@ function readSources(root: string, dir = root, sources: Record<string, string> =
   return sources;
 }
 
-export function loadWorld(pinnedWorldRef: string, root = "domain", worldName = "horizon"): LoadedWorld {
+export function loadWorld(pinnedWorldRef: string, root = resourcePath("domain"), worldName = "horizon"): LoadedWorld {
   const absolute = resolve(root);
   let sources: Record<string, string>;
   try {
