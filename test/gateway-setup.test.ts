@@ -12,6 +12,7 @@ import {
   UNIT_RUNTIME,
   TMPFILES_GATEWAY,
   tmpfilesFiles,
+  gatewayUidOf,
   UID_PLACEHOLDER,
   buildPlan,
   decideBinaryPlacement,
@@ -62,7 +63,7 @@ const FAKE = {
   HORIZON_OPERATOR_ACCOUNT: "op-fake",
 };
 const layoutFor = (root: string, extra: Record<string, string> = {}, development = false): GatewayLayout =>
-  resolveLayout({ ...FAKE, HORIZON_GATEWAY_ROOT: root, ...extra }, { development, world: WORLD, operatorRef: OPERATOR });
+  resolveLayout({ ...FAKE, HORIZON_GATEWAY_ROOT: root, ...extra }, { development, world: WORLD, operatorRef: OPERATOR, gatewayUid: 997 });
 
 describe("operator identity: one value from config, shared by the unit and server.yaml", () => {
   test("the runtime unit and the gateway's delegable actor carry the configured ref", () => {
@@ -111,7 +112,7 @@ describe("socket group: the gateway's server.yaml names the runtime's group by g
 
 describe("resolveLayout defaults", () => {
   test("product-name defaults, and no default contains the launching login", () => {
-    const l = resolveLayout({}, { world: WORLD, operatorRef: OPERATOR });
+    const l = resolveLayout({}, { world: WORLD, operatorRef: OPERATOR, gatewayUid: 997 });
     expect(l.gatewayAccount).toBe(DEFAULT_GATEWAY_ACCOUNT);
     expect(l.runtimeAccount).toBe(DEFAULT_RUNTIME_ACCOUNT);
     expect(l.socketGroup).toBe(DEFAULT_SOCKET_GROUP);
@@ -344,6 +345,27 @@ describe("unit files", () => {
     expect(row![5]).toBe(`${layout.root}${layout.tmpfilesDir}/${TMPFILES_GATEWAY}`);
   });
 
+  test("the plan installs the receipt relay root:root 0755 at the runtime bin directory", () => {
+    const row = buildPlan(layout).find((r) => r[0] === "place-relay");
+    expect(row).toEqual(["place-relay", "root", "root", "0755", `${layout.root}/usr/local/lib/${DEFAULT_RUNTIME_ACCOUNT}/bin/sea-forge`]);
+    expect(layout.relayPath).toBe(`/usr/local/lib/${DEFAULT_RUNTIME_ACCOUNT}/bin/sea-forge`);
+  });
+
+  test("the runtime unit carries the relay path and the gateway's numeric uid together", () => {
+    expect(rt).toContain(`\nEnvironment=COGNATE_SEA_FORGE_RECEIPT_RELAY=${layout.relayPath}\n`);
+    expect(rt).toMatch(/\nEnvironment=COGNATE_SEA_FORGE_SERVER_UID=[1-9][0-9]*\n/);
+    expect(rt).toContain("\nEnvironment=COGNATE_SEA_FORGE_SERVER_UID=997\n");
+    expect(gw).not.toContain("RECEIPT_RELAY");
+  });
+
+  test("a non-numeric or missing gateway uid is refused by layout validation, and an absent account has no uid", () => {
+    const bad = { ...layout, gatewayUid: Number.NaN };
+    expect(validateLayout(bad).join("\n")).toContain("gateway uid");
+    expect(gatewayUidOf({ HORIZON_GATEWAY_ACCOUNT: "no-such-account-zz9" })).toBeNull();
+    expect(gatewayUidOf({ HORIZON_GATEWAY_UID: "4242" })).toBe(4242);
+    expect(gatewayUidOf({ HORIZON_GATEWAY_UID: "abc" })).toBeNull();
+  });
+
   test("the runtime unit runs as the runtime account, requires the gateway, and is governed", () => {
     expect(rt).toContain(`User=${FAKE.HORIZON_RUNTIME_ACCOUNT}`);
     expect(rt).toContain(`Requires=${UNIT_GATEWAY}`);
@@ -432,7 +454,7 @@ describe("installer (shell) against a temporary root", () => {
   const bunBin = join(tempDir("bunbin"), "bun");
   writeFileSync(bunBin, "fake bun binary\n");
   const bunSha = createHash("sha256").update(readFileSync(bunBin)).digest("hex");
-  const env = { ...process.env, HORIZON_GATEWAY_ROOT: root, ...FAKE, HORIZON_OPERATOR_ACCOUNT: "" };
+  const env = { ...process.env, HORIZON_GATEWAY_ROOT: root, ...FAKE, HORIZON_GATEWAY_UID: "4242", HORIZON_OPERATOR_ACCOUNT: "" };
 
   const seamEnv = { ...env, INSTALLER_TEST_MODE: "1", INSTALLER_TEST_PLAN_TABLE: join(stage, "plan.tsv") }; // fake accounts and a temp root are not in the fixed table
   const run = async (args: string[], e: Record<string, string | undefined> = env) => {
@@ -473,6 +495,8 @@ describe("installer (shell) against a temporary root", () => {
     expect(unit).not.toContain(userInfo().username);
     expect(unit).toMatch(/Environment=COGNATE_WORLD_REF=world:horizon@sha256:[0-9a-f]{64}\n/);
     expect(unit).toContain("ExecStart=/usr/local/lib/godspeed-horizon/bin/bun run src/main.ts");
+    expect(unit).toContain("Environment=COGNATE_SEA_FORGE_RECEIPT_RELAY=/usr/local/lib/godspeed-horizon/bin/sea-forge\n");
+    expect(unit).toContain("Environment=COGNATE_SEA_FORGE_SERVER_UID=4242\n");
   });
 
   test("checksum mismatch is refused in dry-run and in authorized mode", async () => {

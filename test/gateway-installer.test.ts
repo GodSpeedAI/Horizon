@@ -36,6 +36,7 @@ const PLAN_ROWS = [
       "worlds\troot\tgodspeed-sock\t/var/lib/godspeed-sea-forge/worlds\truntime/domain",
       "dir\tgodspeed-horizon\tgodspeed-horizon\t0700\t/var/lib/godspeed-horizon",
       "place-bun\troot\troot\t0755\t/usr/local/lib/godspeed-horizon/bin/bun",
+      "place-relay\troot\troot\t0755\t/usr/local/lib/godspeed-horizon/bin/sea-forge",
       "optional-exec\t/usr/local/lib/godspeed-horizon/bin/realitytrace",
       "place-binary\troot\troot\t0755\t/usr/local/lib/godspeed-sea-forge/bin/sea-forge-server",
       "deploy-tree\troot\troot\t/opt/godspeed-horizon",
@@ -83,11 +84,13 @@ const bin = join(tmp("bin"), "server");
 writeFileSync(bin, "fake gateway\n");
 const bun = join(tmp("bun"), "bun");
 writeFileSync(bun, "fake bun\n");
+const relay = join(tmp("relay"), "sea-forge");
+writeFileSync(relay, "fake relay\n");
 
 function verify(stage: string, opts: { digest?: string; extra?: string[]; env?: Record<string, string> } = {}) {
   const digest = opts.digest ?? stageDigest(stage);
   const r = Bun.spawnSync(
-    ["bash", SCRIPT, "--verify-only", "--stage", stage, "--binary", bin, "--sha256", sha(readFileSync(bin)), "--bun", bun, "--bun-sha256", sha(readFileSync(bun)), "--expect-stage-sha256", digest, ...(opts.extra ?? [])],
+    ["bash", SCRIPT, "--verify-only", "--stage", stage, "--binary", bin, "--sha256", sha(readFileSync(bin)), "--bun", bun, "--bun-sha256", sha(readFileSync(bun)), "--relay", relay, "--relay-sha256", sha(readFileSync(relay)), "--expect-stage-sha256", digest, ...(opts.extra ?? [])],
     { env: { ...process.env, TMPDIR: tmpdir(), ...opts.env } },
   );
   return { code: r.exitCode, out: r.stdout.toString(), err: r.stderr.toString() };
@@ -102,7 +105,7 @@ function installerTable(): string[] {
 
 describe("the stager and the installer agree on the plan", () => {
   test("buildPlan of the production layout equals the installer's PLAN_TABLE, row for row", () => {
-    const layout = resolveLayout({}, { development: false, world: { pinned: "w@sha256:0", cognate: "w" }, operatorRef: "actor:operator" });
+    const layout = resolveLayout({}, { development: false, world: { pinned: "w@sha256:0", cognate: "w" }, operatorRef: "actor:operator", gatewayUid: 997 });
     const rows = buildPlan(layout).map((r) => r.join("\t"));
     expect(rows).toEqual(installerTable());
   });
@@ -195,6 +198,31 @@ describe("installer verifies a snapshot of the stage", () => {
     const r = verify(stage);
     expect(r.code).toBe(1);
     expect(r.err).toContain("non-regular entry");
+  });
+
+  test("a relay sha256 mismatch refuses, and a relay without its digest refuses", () => {
+    const stage = makeStage();
+    const digest = stageDigest(stage);
+    const run = (args: string[]) => {
+      const r = Bun.spawnSync(["bash", SCRIPT, "--verify-only", "--stage", stage, "--binary", bin, "--sha256", sha(readFileSync(bin)), "--bun", bun, "--bun-sha256", sha(readFileSync(bun)), ...args, "--expect-stage-sha256", digest], { env: { ...process.env, TMPDIR: tmpdir() } });
+      return { code: r.exitCode, err: r.stderr.toString() };
+    };
+    const wrong = run(["--relay", relay, "--relay-sha256", "0".repeat(64)]);
+    expect(wrong.code).toBe(1);
+    expect(wrong.err).toContain("relay");
+    expect(wrong.err).toContain("not copied");
+    const missing = run(["--relay", relay]);
+    expect(missing.code).toBe(1);
+    expect(missing.err).toContain("--relay-sha256 is required");
+  });
+
+  test("a symlinked --relay is refused (pass the resolved path)", () => {
+    const stage = makeStage();
+    const link = join(tmp("relay-link"), "sea-forge");
+    symlinkSync(relay, link);
+    const r = verify(stage, { extra: ["--relay", link, "--relay-sha256", sha(readFileSync(relay))] });
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("symlink");
   });
 
   test("a symlinked --binary is refused (pass the resolved path)", () => {

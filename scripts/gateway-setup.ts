@@ -65,6 +65,10 @@ export interface GatewayLayout {
   /** Where systemd-tmpfiles reads local configuration; the gateway's runtime directory entry goes here. */
   tmpfilesDir: string;
   bunPath: string;
+  /** SEA-Forge CLI copy that runs `receipt-relay` for Cognate; root-owned, in the runtime's bin directory. */
+  relayPath: string;
+  /** Numeric uid of the gateway account, resolved at stage time; Cognate pins relay peers to it. */
+  gatewayUid: number;
   realityTraceBin: string;
   world: WorldIdentity;
 }
@@ -75,7 +79,7 @@ export type PlanRow = string[];
 /** Explicit configuration: env overrides, product-name defaults. Nothing is derived from the launching user. */
 export function resolveLayout(
   env: Record<string, string | undefined>,
-  options: { development?: boolean; world: WorldIdentity; operatorRef: string },
+  options: { development?: boolean; world: WorldIdentity; operatorRef: string; gatewayUid: number },
 ): GatewayLayout {
   const pick = (v: string | undefined) => (v?.trim() ? v.trim() : undefined);
   const socketDir = pick(env.HORIZON_GATEWAY_SOCKET_DIR) ?? `/run/${DEFAULT_GATEWAY_ACCOUNT}`;
@@ -99,6 +103,8 @@ export function resolveLayout(
     unitDir: pick(env.HORIZON_UNIT_DIR) ?? "/etc/systemd/system",
     tmpfilesDir: pick(env.HORIZON_TMPFILES_DIR) ?? "/etc/tmpfiles.d",
     bunPath: pick(env.HORIZON_BUN_PATH) ?? `${runtimeBinDir}/bun`,
+    relayPath: pick(env.HORIZON_RELAY_PATH) ?? `${runtimeBinDir}/sea-forge`,
+    gatewayUid: options.gatewayUid,
     realityTraceBin: pick(env.HORIZON_REALITYTRACE_BIN) ?? `${runtimeBinDir}/realitytrace`,
     world: options.world,
     operatorRef: options.operatorRef,
@@ -161,6 +167,7 @@ export function validateLayout(l: GatewayLayout): string[] {
     ["unit directory", l.unitDir],
     ["tmpfiles directory", l.tmpfilesDir],
     ["bun", l.bunPath],
+    ["receipt relay", l.relayPath],
     ["RealityTrace binary", l.realityTraceBin],
   ];
   for (const [label, p] of paths) {
@@ -173,10 +180,12 @@ export function validateLayout(l: GatewayLayout): string[] {
   if (inside(l.runtimeTree, l.gatewayStateDir) || inside(l.runtimeTree, l.socketDir)) errors.push("the runtime tree must not sit inside the socket or gateway state directory");
   for (const [label, p] of [
     ["bun", l.bunPath],
+    ["receipt relay", l.relayPath],
     ["RealityTrace binary", l.realityTraceBin],
   ] as const) {
     if (/^\/(home|root)(\/|$)/.test(p)) errors.push(`${label} '${p}' is under /home or /root; the runtime unit uses ProtectHome=yes, so install it outside them`);
   }
+  if (!Number.isInteger(l.gatewayUid) || l.gatewayUid <= 0) errors.push(`gateway uid '${l.gatewayUid}' must be a positive integer`);
   const stateDirs = [l.socketDir, l.gatewayStateDir, l.runtimeStateDir, l.binDir];
   if (new Set(stateDirs).size !== stateDirs.length) errors.push("socket, gateway state and binary directories must be distinct");
   return errors;
@@ -189,7 +198,7 @@ export function buildPlan(l: GatewayLayout): PlanRow[] {
   const sock = l.socketGroup;
   const gw = l.gatewayAccount;
   const rt = l.runtimeAccount;
-  const runtimeBinDirs = [...new Set([dirname(l.bunPath), dirname(l.realityTraceBin)])];
+  const runtimeBinDirs = [...new Set([dirname(l.bunPath), dirname(l.relayPath), dirname(l.realityTraceBin)])];
   const rows: PlanRow[] = [
     ["account", gw, "gateway"],
     ["account", rt, "runtime"],
@@ -209,6 +218,7 @@ export function buildPlan(l: GatewayLayout): PlanRow[] {
     ["worlds", "root", sock, phys(l, `${l.gatewayStateDir}/worlds`), "runtime/domain"],
     ["dir", rt, rt, "0700", phys(l, l.runtimeStateDir)],
     ["place-bun", "root", "root", "0755", phys(l, l.bunPath)],
+    ["place-relay", "root", "root", "0755", phys(l, l.relayPath)],
     ["optional-exec", phys(l, l.realityTraceBin)],
     ["place-binary", "root", "root", "0755", phys(l, l.binPath)],
     ["deploy-tree", "root", "root", phys(l, l.runtimeTree)],
@@ -303,6 +313,8 @@ export function unitFiles(l: GatewayLayout): Record<string, string> {
     `Environment=COGNATE_SEA_FORGE_SOCKET=${l.socketPath}`,
     `Environment=COGNATE_SEA_FORGE_OPERATOR=${l.operatorRef}`,
     `Environment=COGNATE_WORLD_REF=${l.world.cognate}`,
+    `Environment=COGNATE_SEA_FORGE_RECEIPT_RELAY=${l.relayPath}`,
+    `Environment=COGNATE_SEA_FORGE_SERVER_UID=${l.gatewayUid}`,
     `Environment=COGNATE_REALITYTRACE_BIN=${l.realityTraceBin}`,
     `Environment=COGNATE_REALITYTRACE_DATA_HOME=${l.runtimeStateDir}/realitytrace/data`,
     `Environment=COGNATE_REALITYTRACE_STATE_HOME=${l.runtimeStateDir}/realitytrace/state`,
@@ -689,6 +701,19 @@ export function resetStageDir(stageDir: string): void {
   mkdirSync(stageDir, { recursive: true });
 }
 
+/**
+ * The gateway account's numeric uid, from `id -u` at stage time; null when the account does not exist. HORIZON_GATEWAY_UID
+ * overrides it for tests that stage with fake account names.
+ */
+export function gatewayUidOf(env: Record<string, string | undefined>): number | null {
+  const forced = env.HORIZON_GATEWAY_UID?.trim();
+  if (forced) return /^[1-9][0-9]*$/.test(forced) ? Number(forced) : null;
+  const account = env.HORIZON_GATEWAY_ACCOUNT?.trim() || DEFAULT_GATEWAY_ACCOUNT;
+  const r = Bun.spawnSync(["id", "-u", "--", account]);
+  const out = r.stdout.toString().trim();
+  return r.exitCode === 0 && /^[1-9][0-9]*$/.test(out) ? Number(out) : null;
+}
+
 async function stage(args: string[]): Promise<number> {
   const flag = (name: string) => {
     const i = args.indexOf(name);
@@ -706,7 +731,12 @@ async function stage(args: string[]): Promise<number> {
     console.error(`gateway-stage: cannot establish the world or operator identity: ${error instanceof Error ? error.message : String(error)}`);
     return 1;
   }
-  const layout = resolveLayout(process.env, { development, world, operatorRef });
+  const gatewayUid = gatewayUidOf(process.env);
+  if (gatewayUid === null) {
+    console.error(`gateway-stage: the gateway account '${process.env.HORIZON_GATEWAY_ACCOUNT?.trim() || DEFAULT_GATEWAY_ACCOUNT}' does not exist, so its uid cannot be put in the runtime unit; create the account (the installer does) or run the stage on a host that has it`);
+    return 1;
+  }
+  const layout = resolveLayout(process.env, { development, world, operatorRef, gatewayUid });
   const errors = validateLayout(layout);
   if (errors.length > 0) {
     for (const e of errors) console.error(`gateway-stage: ${e}`);
@@ -738,7 +768,7 @@ async function stage(args: string[]): Promise<number> {
   for (const e of result.excluded.slice(0, 20)) console.log(`    excluded ${e}`);
   console.log(`  world: pinned ${world.pinned.slice(0, 22)}..., cognate ref carried by the runtime unit`);
   console.log(`  bundle digest: ${stageDigest(stageDir)}`);
-  console.log("next (privileged, you run it): see `just gateway-install <sea-forge-server> <sha256> <bun> <bun-sha256>`");
+  console.log("next (privileged, you run it): see `just gateway-install <sea-forge-server> <sha256> <bun> <bun-sha256> <relay> <relay-sha256>`");
   return 0;
 }
 
