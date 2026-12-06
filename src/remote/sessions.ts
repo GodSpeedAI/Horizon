@@ -1,10 +1,10 @@
 /**
  * Phone session cookie helpers. Sessions themselves are durable records in the shared identity
- * service (`@godspeed/identity`): the server keeps only the SHA-256 of the token, a session resolves
+ * service (`@godspeedai/cognate-identity`): the server keeps only the SHA-256 of the token, a session resolves
  * to a durable operator, and it is bound to a device and a generation. Nothing about a session is
  * held in memory here.
  */
-import { DEFAULT_SESSION_TTL_MS } from "@godspeed/identity";
+import { DEFAULT_SESSION_TTL_MS } from "@godspeedai/cognate-identity";
 
 export const SESSION_TTL_MS = DEFAULT_SESSION_TTL_MS;
 export const COOKIE_NAME = "__Host-hz_remote";

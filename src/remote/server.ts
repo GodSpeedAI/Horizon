@@ -19,7 +19,7 @@ import {
   type IdentityService,
   type ResolvedSession,
   type SessionRecord,
-} from "@godspeed/identity";
+} from "@godspeedai/cognate-identity";
 import { auditRemote, addDevice, listDevices, updateDevice, type RemoteDevice } from "../capabilities/remote-records.ts";
 import { checkPurpose } from "../capabilities/workspace-records.ts";
 import type { WorkspaceChrome, WorkspaceMove, WorkspaceReceipt } from "../ui/workspace/model.ts";

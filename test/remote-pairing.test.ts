@@ -5,7 +5,7 @@
 import { describe, expect, test } from "bun:test";
 import { PAIRING_TTL_MS, Pairing } from "../src/remote/pairing.ts";
 import { createMemoryStore } from "@godspeedai/cognate-store-memory";
-import { createIdentityService } from "@godspeed/identity";
+import { createIdentityService } from "@godspeedai/cognate-identity";
 import { clearedCookie, COOKIE_NAME, sessionCookie, SESSION_TTL_MS } from "../src/remote/sessions.ts";
 import { newChallenge } from "../src/remote/webauthn.ts";
 import { assertRemoteBindingAllowed, publicOriginOf, remoteSettings } from "../src/remote/settings.ts";
