@@ -33,6 +33,7 @@ Two rules follow from this:
 - Copies the SEA-Forge server binary to `/usr/local/lib/godspeed-sea-forge/bin/sea-forge-server` (root-owned, 0755)
   after verifying its sha256.
 - Copies Bun to `/usr/local/lib/godspeed-horizon/bin/bun` (root-owned, 0755) after verifying its sha256.
+- Copies the SEA-Forge CLI (0.6.0 or later, which provides `receipt-relay`) to `/usr/local/lib/godspeed-horizon/bin/sea-forge` (root-owned, 0755) after verifying its sha256 (`--relay`, `--relay-sha256`). The runtime unit sets `COGNATE_SEA_FORGE_RECEIPT_RELAY` to that path and `COGNATE_SEA_FORGE_SERVER_UID` to the gateway account's uid, read with `id -u` at stage time (staging fails if the account does not exist). Cognate refuses the relay unless every directory up to `/` is root-owned and not group/other-writable; the installer checks that on apply and in `--check`.
 - Deploys a root-owned copy of the Horizon runtime tree to `/opt/godspeed-horizon`, checked against a manifest.
   Agents cannot edit it. Changing Horizon's code means redeploying.
 - Renders the gateway's `server.yaml` from a template, using the uid of `godspeed-horizon` read at install time, and
@@ -49,6 +50,8 @@ Nothing runs privileged commands by itself. The only privileged step is the `sud
 | SEA-Forge sha256 | `9d2487cd18fceb6c377d5fb26f739c28251862c55663cfde64ab6c6072a32c85` |
 | Bun binary (used as `~/.local/bin/bun`, resolves to the nub path) | `$BUN` |
 | Bun sha256 (Bun 1.4.0) | `33d56b070be6a9e3da0ab013038b43d1645d0534ca811ecdba4472599117eb4b` |
+| SEA-Forge CLI 0.6.0 (provides `receipt-relay`) | `$RELAY` |
+| Relay sha256 | from the `SHA256SUMS` of the release you verified; `sha256sum "$RELAY"` must equal it |
 | Stage directory | `$STAGE` |
 | Stage digest | printed by `just gateway-stage`; the value from before the snapshot change (`3e714a19...`) is no longer valid |
 | Socket | `/run/godspeed-sea-forge/sea-forge.sock` (group `godspeed-sock`, mode 0660) |
@@ -76,6 +79,7 @@ Set these once in your login shell. The variables expand before `sudo` runs, so 
 export STAGE="$HOME/.cache/godspeed/gateway-stage"
 export SEA_FORGE_BIN="<path to your sea-rs checkout>/target/release/sea-forge-server"
 export BUN="$HOME/.local/bin/bun"
+export RELAY="<path to the checksum-verified sea-forge 0.6.0 CLI>"
 ```
 
 1. Stage the bundle, which is unprivileged:
@@ -104,10 +108,12 @@ export BUN="$HOME/.local/bin/bun"
      --replace-binary \
      --bun "$BUN" \
      --bun-sha256 33d56b070be6a9e3da0ab013038b43d1645d0534ca811ecdba4472599117eb4b \
+     --relay "$RELAY" \
+     --relay-sha256 <sha256 of $RELAY> \
      --expect-stage-sha256 "$STAGE_DIGEST"
    ```
 
-   As root the installer first copies the stage, `--binary` and `--bun` into a private `mktemp -d` under `/run` (or
+   As root the installer first copies the stage, `--binary`, `--bun` and `--relay` into a private `mktemp -d` under `/run` (or
    `/root`), removed on exit. Digest, manifest and hash checks and every install step read only that copy, so an agent
    changing the stage or the binaries while it runs has no effect. The digest covers every regular file in the stage
    outside `runtime/`, plus `runtime-manifest.sha256` and `runtime-symlinks.tsv` (every directory and symlink), which pin `runtime/` exactly.
@@ -119,7 +125,7 @@ export BUN="$HOME/.local/bin/bun"
 
    ```bash
    scripts/install-sea-forge-gateway.sh --verify-only --stage "$STAGE" --binary "$SEA_FORGE_BIN" --sha256 <hex> \
-     --bun "$BUN" --bun-sha256 <hex> --expect-stage-sha256 "$STAGE_DIGEST"
+     --bun "$BUN" --bun-sha256 <hex> --relay "$RELAY" --relay-sha256 <hex> --expect-stage-sha256 "$STAGE_DIGEST"
    ```
 
    It ends with `verify-only: ok` or a `refusing:` line.
@@ -227,7 +233,7 @@ so the check reports a note there instead of a result. As your login, the check 
   an unlisted, missing or changed file. **`runtime directories differ`**, **`runtime symlinks differ`**, **`runtime path or symlink target with a newline`**, **`absolute symlink`**, **`escapes the runtime tree`**:
   a link was added, retargeted or points outside the tree. **`non-regular entry`**: a device, fifo, socket or (outside
   `runtime/`) symlink is in the stage. All mean the stage was altered or is stale. Do not apply; re-run `just gateway-stage`
-  and review the new plan. **`is a symlink`** for `--binary`/`--bun`: pass the resolved path (`readlink -f`).
+  and review the new plan. **`is a symlink`** for `--binary`/`--bun`/`--relay`: pass the resolved path (`readlink -f`).
 - **Stage digest mismatch.** You re-ran `just gateway-stage` after the dry run. Use the new digest in `--expect-stage-sha256`.
 - **Refused: invoking login is in the socket group or a service account.** Your login must not be in `godspeed-sock`, and
   must not be a service account. Remove that membership and re-stage.
@@ -245,7 +251,7 @@ sudo systemctl daemon-reload
 
 Back up `/var/lib/godspeed-sea-forge/policy.yaml` and any evidence you want to keep before removing the state
 directories. Then remove `/run/godspeed-sea-forge`, `/var/lib/godspeed-sea-forge`, `/opt/godspeed-horizon`, and the
-root-owned binary and Bun copies under `/usr/local/lib/godspeed-*`. Finally remove the accounts with `userdel` and the
+root-owned binary, Bun and relay copies under `/usr/local/lib/godspeed-*`. Finally remove the accounts with `userdel` and the
 socket group with `groupdel`. The installer header lists the same steps.
 
 ## Known open items

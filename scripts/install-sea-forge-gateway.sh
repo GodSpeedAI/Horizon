@@ -12,12 +12,12 @@
 #   4. `sudo ... --authorize-privileged`: applies the plan as root (idempotent; never overwrites an authoritative file)
 #
 # Usage:
-#   install-sea-forge-gateway.sh [--dry-run] [--check] [--verify-only --expect-stage-sha256 HEX [--binary ... --bun ...]] [--stage DIR]
+#   install-sea-forge-gateway.sh [--dry-run] [--check] [--verify-only --expect-stage-sha256 HEX [--binary ... --bun ... --relay ...]] [--stage DIR]
 #       [--authorize-privileged --binary PATH --sha256 HEX --bun PATH --bun-sha256 HEX
-#        --expect-stage-sha256 HEX [--replace-binary]]
+#        --relay PATH --relay-sha256 HEX --expect-stage-sha256 HEX [--replace-binary]]
 #
-# Snapshot (threat: agents run as the owner's login and can write the stage and the --binary/--bun sources at any time,
-# including while this script runs as root): every mode that reads the stage first copies the stage dir, --binary and --bun
+# Snapshot (threat: agents run as the owner's login and can write the stage and the --binary/--bun/--relay sources at any time,
+# including while this script runs as root): every mode that reads the stage first copies the stage dir, --binary, --bun and --relay
 # into a fresh private directory (mktemp -d under /run or /root as root, removed on exit) with symlinks copied as links.
 # Every check and install step reads only that snapshot: the digest, the manifest check, the hashes and the plan.
 # The stage digest is sha256 over sorted `sha256  path` lines of every regular file in the stage outside runtime/
@@ -41,6 +41,9 @@
 #   dir       bin dirs root:root 0755; socket dir GATEWAY:socket 0750;
 #             gateway root (= SEA_FORGE_ROOT, holds server.yaml) GATEWAY:GATEWAY 711;
 #             runtime state RUNTIME:RUNTIME 0700
+#   relay     the SEA-Forge CLI that provides `receipt-relay`, copied to root:root 0755 at the runtime bin directory after
+#             sha256 verification (--relay PATH --relay-sha256 HEX). Cognate realpaths it and refuses it unless every
+#             ancestor up to / is root-owned and not group/other-writable; the installer checks that on apply and in --check.
 #   bun       the owner runs this step: a Bun you already trust is copied to root:root 0755 at the runtime
 #             bun path after sha256 verification (--bun PATH --bun-sha256 HEX); nothing is downloaded
 #   place     sea-forge-server copied root:root 0755 after sha256 verification (refused on mismatch;
@@ -69,6 +72,7 @@
 #   sudo rm -rf /run/godspeed-sea-forge                # socket directory
 #   sudo rm -rf /opt/godspeed-horizon /opt/godspeed-horizon.previous-* /opt/godspeed-horizon.manifest.sha256
 #   sudo rm -rf /usr/local/lib/godspeed-sea-forge      # server binary (sidecars included)
+#   sudo rm -f /usr/local/lib/godspeed-horizon/bin/sea-forge*   # receipt relay (sidecars included)
 #   # back up /etc/godspeed-sea-forge (policy and evidence) and /var/lib/godspeed-* first, then remove them
 #   sudo userdel godspeed-horizon; sudo userdel godspeed-sea-forge; sudo groupdel godspeed-sock 2>/dev/null || true
 set -euo pipefail
@@ -83,6 +87,8 @@ BINARY=""
 SHA256=""
 BUN_BINARY=""
 BUN_SHA256=""
+RELAY_BINARY=""
+RELAY_SHA256=""
 EXPECT_STAGE=""
 REPLACE_BINARY=0
 SIDECARS=0
@@ -98,6 +104,8 @@ while [ $# -gt 0 ]; do
     --sha256) SHA256="${2:?--sha256 needs a hex digest}"; shift ;;
     --bun) BUN_BINARY="${2:?--bun needs a path}"; shift ;;
     --bun-sha256) BUN_SHA256="${2:?--bun-sha256 needs a hex digest}"; shift ;;
+    --relay) RELAY_BINARY="${2:?--relay needs a path}"; shift ;;
+    --relay-sha256) RELAY_SHA256="${2:?--relay-sha256 needs a hex digest}"; shift ;;
     --expect-stage-sha256) EXPECT_STAGE="${2:?--expect-stage-sha256 needs a hex digest}"; shift ;;
     --replace-binary) REPLACE_BINARY=1 ;;
     -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d'; exit 0 ;;
@@ -133,6 +141,7 @@ STAGE_SRC="${STAGE%"${STAGE##*[!/]}"}" # no trailing slash, so the symlink test 
 STAGE="$STAGE_SRC"
 BINARY_SRC="$BINARY"
 BUN_SRC="$BUN_BINARY"
+RELAY_SRC="$RELAY_BINARY"
 STAGED=1
 for f in plan.tsv runtime-manifest.sha256 runtime-symlinks.tsv status.json units/godspeed-sea-forge.service units/godspeed-horizon.service tmpfiles/godspeed-sea-forge.conf runtime; do
   [ -e "$STAGE/$f" ] || STAGED=0
@@ -184,6 +193,7 @@ snapshot_file() {
 }
 if [ -n "$BINARY" ]; then snapshot_file binary "$BINARY_SRC" "$SNAP/binary"; BINARY="$SNAP/binary"; fi
 if [ -n "$BUN_BINARY" ]; then snapshot_file bun "$BUN_SRC" "$SNAP/bun"; BUN_BINARY="$SNAP/bun"; fi
+if [ -n "$RELAY_BINARY" ]; then snapshot_file relay "$RELAY_SRC" "$SNAP/relay"; RELAY_BINARY="$SNAP/relay"; fi
 # Whatever mode bits the agent set on the originals never reach root's working copy: owner-only, no setuid/setgid/sticky.
 chmod -R u+rwX,go-rwx -- "$SNAP"
 find "$SNAP" ! -type l -exec chmod ugo-s,-t {} +
@@ -192,7 +202,7 @@ if [ "$VERIFY" = 1 ] && [ "${INSTALLER_TEST_MODE:-}" = 1 ] && [ -n "${INSTALLER_
   && [ "$(id -u)" != 0 ] && [ "$(id -ru)" != 0 ] && [ "${EUID:-1}" != 0 ]; then
   env -u TMPDIR -u SNAP bash "$INSTALLER_TEST_HOOK_AFTER_SNAPSHOT" "$STAGE_SRC"
 fi
-# SNAPSHOT-END: STAGE_SRC, BINARY_SRC and BUN_SRC are used for messages only from here on.
+# SNAPSHOT-END: STAGE_SRC, BINARY_SRC, BUN_SRC and RELAY_SRC are used for messages only from here on.
 
 # staged_file REL: a staged path root reads must be a regular file in the snapshot, inside the stage, never a symlink.
 staged_file() {
@@ -291,6 +301,7 @@ PLAN_TABLE=(
   $'worlds\troot\tgodspeed-sock\t/var/lib/godspeed-sea-forge/worlds\truntime/domain'
   $'dir\tgodspeed-horizon\tgodspeed-horizon\t0700\t/var/lib/godspeed-horizon'
   $'place-bun\troot\troot\t0755\t/usr/local/lib/godspeed-horizon/bin/bun'
+  $'place-relay\troot\troot\t0755\t/usr/local/lib/godspeed-horizon/bin/sea-forge'
   $'optional-exec\t/usr/local/lib/godspeed-horizon/bin/realitytrace'
   $'place-binary\troot\troot\t0755\t/usr/local/lib/godspeed-sea-forge/bin/sea-forge-server'
   $'deploy-tree\troot\troot\t/opt/godspeed-horizon'
@@ -347,7 +358,7 @@ check_plan_sources() {
   for row in "${PLAN_ROWS[@]}"; do
     IFS=$'\t' read -r -a F <<< "$row"
     case "${F[0]}" in
-      account|group|member|dir|place-bun|optional-exec|place-binary|socket) ;;
+      account|group|member|dir|place-bun|place-relay|optional-exec|place-binary|socket) ;;
       deploy-tree) [ -d "$STAGE/runtime" ] ;;
       config-file) staged_file "${F[5]:-}" ;;
       generated) staged_file "${F[4]:-}" ;;
@@ -384,6 +395,18 @@ if [ -n "$BUN_BINARY" ]; then
     refuse "sha256 of bun $BUN_SRC does not match the approved sha256; not copied"
   fi
   BUN_NOTE="$BUN_SRC verified (snapshot) sha256 $BUN_ACTUAL"
+fi
+
+# The runtime's receipt relay (the SEA-Forge CLI, which provides `receipt-relay`): supplied and verified like bun.
+RELAY_NOTE="not given (pass --relay PATH --relay-sha256 HEX)"
+if [ -n "$RELAY_BINARY" ]; then
+  [ -n "$RELAY_SHA256" ] || refuse "--relay-sha256 is required with --relay"
+  RELAY_SHA256="$(printf '%s' "$RELAY_SHA256" | tr 'A-F' 'a-f')"
+  RELAY_ACTUAL="$(sha256sum -- "$RELAY_BINARY" | cut -d' ' -f1)"
+  if [ "$RELAY_ACTUAL" != "$RELAY_SHA256" ]; then
+    refuse "sha256 of relay $RELAY_SRC does not match the approved sha256; not copied"
+  fi
+  RELAY_NOTE="$RELAY_SRC verified (snapshot) sha256 $RELAY_ACTUAL"
 fi
 
 # ---- execution helpers ------------------------------------------------------------------------------
@@ -455,6 +478,30 @@ row_place_bun() {
   fi
   say "bun: owner runs this step; the copy is verified, never downloaded"
   place_file bun "$BUN_BINARY" "$BUN_SHA256" "$owner" "$group" "$mode" "$dest"
+}
+
+# Cognate realpaths the relay and refuses it unless every component up to / is owned by root or the process euid with no
+# group or other write bit. The runtime's euid is not root, so only root ownership is accepted here.
+relay_ancestors_ok() {
+  local p="$1" mode owner bad=0
+  while [ "$p" != / ] && [ "$p" != . ]; do
+    p="$(dirname -- "$p")"
+    owner="$(stat -c '%U' -- "$p" 2>/dev/null)" || { echo "  BAD     relay ancestor $p cannot be read" >&2; return 1; }
+    mode="$(stat -c '%a' -- "$p")"
+    if [ "$owner" != root ] || [ $(( 8#$mode & 8#022 )) -ne 0 ]; then echo "  BAD     relay ancestor $p is $owner $mode (needs root and no group/other write)" >&2; bad=1; fi
+  done
+  return "$bad"
+}
+
+row_place_relay() {
+  local owner="$1" group="$2" mode="$3" dest="$4"
+  if [ -z "$RELAY_BINARY" ]; then
+    say "relay $dest: no relay given (pass --relay PATH --relay-sha256 HEX; the SEA-Forge CLI that provides receipt-relay)"
+    if [ "$APPLY" = 1 ]; then refuse "no relay given: pass --relay PATH --relay-sha256 HEX"; fi
+    return
+  fi
+  place_file relay "$RELAY_BINARY" "$RELAY_SHA256" "$owner" "$group" "$mode" "$dest"
+  if [ "$APPLY" = 1 ]; then relay_ancestors_ok "$dest" || refuse "an ancestor of $dest is not root-owned and unwritable by group/other; Cognate would refuse the relay"; fi
 }
 
 row_optional_exec() {
@@ -626,12 +673,13 @@ run_check() {
     case "${F[0]}" in
       account) id -u -- "${F[1]}" >/dev/null 2>&1 && echo "  ok      account ${F[1]} exists" || { fails=$((fails+1)); echo "  MISSING account ${F[1]}"; } ;;
       member) id -nG "${F[1]}" 2>/dev/null | tr ' ' '\n' | grep -qx "${F[2]}" && echo "  ok      ${F[1]} in ${F[2]}" || { fails=$((fails+1)); echo "  MISSING ${F[1]} not in ${F[2]}"; } ;;
-      dir|config-file|generated|place-binary|place-bun)
+      dir|config-file|generated|place-binary|place-bun|place-relay)
         case "${F[0]}" in
           dir) check_row_stat "${F[1]}" "${F[2]}" "${F[3]}" "${F[4]}" || fails=$((fails+1)) ;;
           config-file) check_row_stat "${F[1]}" "${F[2]}" "${F[3]}" "${F[4]}" || fails=$((fails+1)) ;;
           generated) check_row_stat "${F[1]}" "${F[2]}" "${F[3]}" "${F[5]}" || fails=$((fails+1)) ;;
           place-binary|place-bun) check_row_stat "${F[1]}" "${F[2]}" "${F[3]}" "${F[4]}" || fails=$((fails+1)) ;;
+          place-relay) check_row_stat "${F[1]}" "${F[2]}" "${F[3]}" "${F[4]}" || fails=$((fails+1)); relay_ancestors_ok "${F[4]}" || fails=$((fails+1)) ;;
         esac ;;
       optional-exec) [ -x "${F[1]}" ] && echo "  ok      ${F[1]} present" || echo "  note    ${F[1]} absent (RealityTrace not installed by this installer)" ;;
       deploy-tree)
@@ -667,6 +715,7 @@ run_plan() {
       member) row_member "${F[1]}" "${F[2]}" ;;
       dir) row_dir "${F[1]}" "${F[2]}" "${F[3]}" "${F[4]}" ;;
       place-bun) row_place_bun "${F[1]}" "${F[2]}" "${F[3]}" "${F[4]}" ;;
+      place-relay) row_place_relay "${F[1]}" "${F[2]}" "${F[3]}" "${F[4]}" ;;
       optional-exec) row_optional_exec "${F[1]}" ;;
       place-binary) row_place_binary "${F[1]}" "${F[2]}" "${F[3]}" "${F[4]}" ;;
       deploy-tree) row_deploy_tree "${F[1]}" "${F[2]}" "${F[3]}" ;;
@@ -690,11 +739,13 @@ echo "stage: $STAGE_SRC (verified from a private snapshot)"
 echo "stage digest: $STAGE_DIGEST"
 echo "binary: $BINARY_NOTE"
 echo "bun: $BUN_NOTE"
+echo "relay: $RELAY_NOTE"
 if [ "$APPLY" = 1 ]; then echo "privileged plan:"; else echo "privileged plan (display only; root re-verifies the snapshot, digest and every plan row against its fixed table at apply time):"; fi
 
 if [ "$APPLY" = 1 ]; then
   [ -n "$BINARY" ] || refuse "--binary and --sha256 are required with --authorize-privileged"
   [ -n "$BUN_BINARY" ] || refuse "--bun and --bun-sha256 are required with --authorize-privileged"
+  [ -n "$RELAY_BINARY" ] || refuse "--relay and --relay-sha256 are required with --authorize-privileged"
   # The operator who ran sudo must not become a gateway, runtime or socket-group member.
   invoker="${SUDO_USER:-root}"
   if [ "$invoker" != root ] && id -u -- "$invoker" >/dev/null 2>&1; then
@@ -726,6 +777,8 @@ qarg --binary "$BINARY_SRC" "path to sea-forge-server"
 qarg --sha256 "$SHA256" "sha256"
 qarg --bun "$BUN_SRC" "path to a trusted bun"
 qarg --bun-sha256 "$BUN_SHA256" "sha256 of bun"
+qarg --relay "$RELAY_SRC" "path to the SEA-Forge CLI (receipt-relay)"
+qarg --relay-sha256 "$RELAY_SHA256" "sha256 of the relay"
 qarg --expect-stage-sha256 "$STAGE_DIGEST" ""
 printf '\n'
 echo "the installer renders server.yaml (runtime uid from id -u) and places policy.yaml in the gateway root; --check verifies them."
