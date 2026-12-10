@@ -28,278 +28,281 @@
       "interface_version": "2",
       "owner": "GodSpeedAI/SEA-Forge",
       "repository": "https://github.com/GodSpeedAI/SEA-Forge.git",
-      "pinned_commit": null,
-      "pinned_commit_date": null,
-      "artifact_path": null,
+      "pinned_commit": "07af27e996c2f6d2f298ecf4b5d181872d5c84ec",
+      "pinned_commit_date": "2026-12-10",
+      "artifact_path": "crates/sea-forge-authority/src/cep.rs",
       "artifact_symbol": null,
-      "artifact_paths": [],
-      "publication_status": "specified_not_published",
+      "artifact_paths": [
+        "crates/sea-forge-authority/src/cep.rs",
+        "crates/sea-forge-ledger/src/types.rs"
+      ],
+      "publication_status": "published",
       "horizon_mints": false,
       "horizon_binding": "HorizonAuthorityDecision.decision_ref",
-      "horizon_view": "SEA-Forge serializes a `godspeed.authority_decision` envelope (`decision_envelope` in sea-forge-authority cep.rs) but does not commit or sign it. The ledger commits the in-memory AuthorityDecision payload, and the Merkle inclusion proof authenticates that payload only, so no envelope fact is authenticated. Horizon reads none of these facts until SEA-Forge publishes a committed or signed envelope, or a pinned projection that authenticates every consumed fact. Until then this interface is specified_not_published and every governed path that would consume it fails closed (governance refused at startup).",
+      "horizon_view": "SEA-Forge commits the `godspeed.authority_decision` envelope as its own ledger entry (`authority_decision_envelope`, `decision_envelope`/`seal_envelope` in sea-forge-authority cep.rs), signs a checkpoint over it per decision (sea-forge-ledger types.rs), proves inclusion of the entry, and publishes its signing key beside the socket (`<socket>.ledger-trust.json`). The `authority_request` answer carries that proof bundle; Cognate's verifier (runtime-bun `verifyAuthorityDecision`, reached through the client option Horizon passes at startup) checks all six `horizon_checks` against the key Horizon pins on first governed use, and a granting decision whose proof is missing or invalid becomes `unknown`. The record's `operation_digest` has no envelope field of its own: it is bridged by `action_request_hash`, the hash of the exact request envelope Horizon sent, which `operation_id` and `request_ref` name. Every fact below is bound to its owner component at the pinned commit and checked there by scripts/check-external-interface-facts.ts. This interface is published.",
       "required_facts": [
         {
           "fact": "envelope_id",
           "meaning": "the envelope's own identifier",
-          "binds": "unbound:owner_projection_not_published",
-          "component": null,
+          "binds": "envelope:profile",
+          "component": "envelope",
           "source": null
         },
         {
           "fact": "cep_version",
           "meaning": "the envelope protocol version",
-          "binds": "unbound:owner_projection_not_published",
-          "component": null,
+          "binds": "envelope:profile",
+          "component": "envelope",
           "source": null
         },
         {
           "fact": "envelope_kind",
           "meaning": "that the envelope is an authority decision",
-          "binds": "unbound:owner_projection_not_published",
-          "component": null,
+          "binds": "envelope:profile",
+          "component": "envelope",
           "source": null
         },
         {
           "fact": "created_at",
           "meaning": "when the owner decided",
-          "binds": "unbound:owner_projection_not_published",
-          "component": null,
+          "binds": "envelope:profile",
+          "component": "envelope",
           "source": null
         },
         {
           "fact": "created_by",
           "meaning": "the producer that wrote the envelope",
-          "binds": "unbound:owner_projection_not_published",
-          "component": null,
+          "binds": "envelope:profile",
+          "component": "envelope",
           "source": null
         },
         {
           "fact": "decision",
           "meaning": "the disposition the authority reached: allow, deny, boundary, degraded or unknown",
-          "binds": "unbound:owner_projection_not_published",
-          "component": null,
+          "binds": "HorizonAuthorityDecision.decision",
+          "component": "envelope",
           "source": null
         },
         {
           "fact": "decision_id",
           "meaning": "the decision's own identifier",
-          "binds": "unbound:owner_projection_not_published",
-          "component": null,
+          "binds": "HorizonAuthorityDecision.decision_ref",
+          "component": "envelope",
           "source": null
         },
         {
           "fact": "operation_id",
           "meaning": "the exact operation the decision is about",
-          "binds": "unbound:owner_projection_not_published",
-          "component": null,
+          "binds": "envelope:profile",
+          "component": "envelope",
           "source": null
         },
         {
           "fact": "request_ref",
           "meaning": "the request envelope the decision answers",
-          "binds": "unbound:owner_projection_not_published",
-          "component": null,
+          "binds": "envelope:profile",
+          "component": "envelope",
           "source": null
         },
         {
           "fact": "ledger_entry",
           "meaning": "the identifier of the committed ledger entry that carries the decision",
-          "binds": "unbound:owner_projection_not_published",
-          "component": null,
+          "binds": "envelope:ledger_chain",
+          "component": "envelope",
           "source": null
         },
         {
           "fact": "policy_bundle_hash",
           "meaning": "the hash of the policy bundle the decision was evaluated against",
-          "binds": "unbound:owner_projection_not_published",
-          "component": null,
+          "binds": "HorizonAuthorityDecision.policy_digest",
+          "component": "envelope",
           "source": null
         },
         {
           "fact": "action_request_hash",
           "meaning": "the hash of the exact action the decision is about",
-          "binds": "unbound:owner_projection_not_published",
-          "component": null,
+          "binds": "envelope:profile",
+          "component": "envelope",
           "source": null
         },
         {
           "fact": "identity_binding_hash",
           "meaning": "the hash of the identity binding the decision carries",
-          "binds": "unbound:owner_projection_not_published",
-          "component": null,
+          "binds": "envelope:profile",
+          "component": "envelope",
           "source": null
         },
         {
           "fact": "policy_basis",
           "meaning": "the policy references a constrained disposition was evaluated against",
-          "binds": "unbound:owner_projection_not_published",
-          "component": null,
+          "binds": "envelope:disposition",
+          "component": "envelope",
           "source": null,
           "conditional": "only when the disposition is constrained (boundary or degraded)"
         },
         {
           "fact": "scope",
           "meaning": "the scope the decision covers",
-          "binds": "unbound:owner_projection_not_published",
-          "component": null,
+          "binds": "envelope:profile",
+          "component": "envelope",
           "source": null
         },
         {
           "fact": "authority",
           "meaning": "the authority's identifier and the subject actor the decision binds",
-          "binds": "unbound:owner_projection_not_published",
-          "component": null,
+          "binds": "envelope:profile",
+          "component": "envelope",
           "source": null
         },
         {
           "fact": "constraints",
           "meaning": "the constraints a constrained disposition carries",
-          "binds": "unbound:owner_projection_not_published",
-          "component": null,
+          "binds": "envelope:disposition",
+          "component": "envelope",
           "source": null,
           "conditional": "only when the decision is boundary"
         },
         {
           "fact": "compensating_controls",
           "meaning": "the controls that stand in for a degraded disposition",
-          "binds": "unbound:owner_projection_not_published",
-          "component": null,
+          "binds": "envelope:disposition",
+          "component": "envelope",
           "source": null,
           "conditional": "only when the decision is degraded"
         },
         {
           "fact": "approval_expires_at",
           "meaning": "when an approval the decision consumed stops being current",
-          "binds": "unbound:owner_projection_not_published",
-          "component": null,
+          "binds": "HorizonAuthorityDecision.expires_at",
+          "component": "envelope",
           "source": null,
           "conditional": "only when an approval was consumed"
         },
         {
           "fact": "approved_by",
           "meaning": "who approved the decision, when an approval was consumed",
-          "binds": "unbound:owner_projection_not_published",
-          "component": null,
+          "binds": "HorizonAuthorityDecision.approver_ref",
+          "component": "envelope",
           "source": null,
           "conditional": "only when an approval was consumed"
         },
         {
           "fact": "entry_hash",
           "meaning": "the committed entry's own hash",
-          "binds": "unbound:owner_projection_not_published",
-          "component": null,
+          "binds": "envelope:ledger_chain",
+          "component": "ledger_entry",
           "source": null
         },
         {
           "fact": "previous_entry_hash",
           "meaning": "the committed entry's predecessor hash, which chains it to the ledger",
-          "binds": "unbound:owner_projection_not_published",
-          "component": null,
+          "binds": "envelope:ledger_chain",
+          "component": "ledger_entry",
           "source": null
         },
         {
           "fact": "payload_hash",
           "meaning": "the hash of the committed payload",
-          "binds": "unbound:owner_projection_not_published",
-          "component": null,
+          "binds": "envelope:ledger_chain",
+          "component": "ledger_entry",
           "source": null
         },
         {
           "fact": "append_ordinal",
           "meaning": "the entry's position in the ledger",
-          "binds": "unbound:owner_projection_not_published",
-          "component": null,
+          "binds": "envelope:ledger_chain",
+          "component": "ledger_entry",
           "source": null
         },
         {
           "fact": "committed_at",
           "meaning": "when the owner committed the entry",
-          "binds": "unbound:owner_projection_not_published",
-          "component": null,
+          "binds": "envelope:ledger_chain",
+          "component": "ledger_entry",
           "source": null
         },
         {
           "fact": "writer_identity_ref",
           "meaning": "the writer that committed the entry",
-          "binds": "unbound:owner_projection_not_published",
-          "component": null,
+          "binds": "envelope:ledger_chain",
+          "component": "ledger_entry",
           "source": null
         },
         {
           "fact": "subject_refs",
           "meaning": "the subjects the committed entry is about",
-          "binds": "unbound:owner_projection_not_published",
-          "component": null,
+          "binds": "envelope:ledger_chain",
+          "component": "ledger_entry",
           "source": null
         },
         {
           "fact": "canonicalization",
           "meaning": "the canonicalization the payload hash was taken over",
-          "binds": "unbound:owner_projection_not_published",
-          "component": null,
+          "binds": "envelope:ledger_chain",
+          "component": "ledger_entry",
           "source": null
         },
         {
           "fact": "hash_algorithm",
           "meaning": "the hash algorithm the entry and the chain use",
-          "binds": "unbound:owner_projection_not_published",
-          "component": null,
+          "binds": "envelope:ledger_chain",
+          "component": "ledger_entry",
           "source": null
         },
         {
           "fact": "checkpoint_hash",
           "meaning": "the signed checkpoint's own hash",
-          "binds": "unbound:owner_projection_not_published",
-          "component": null,
+          "binds": "envelope:checkpoint",
+          "component": "checkpoint",
           "source": null
         },
         {
           "fact": "mmr_root",
           "meaning": "the checkpoint's Merkle root, which the inclusion proof is checked against",
-          "binds": "unbound:owner_projection_not_published",
-          "component": null,
+          "binds": "envelope:checkpoint",
+          "component": "checkpoint",
           "source": null
         },
         {
           "fact": "signing_algorithm",
           "meaning": "the algorithm the checkpoint's signature was taken with",
-          "binds": "unbound:owner_projection_not_published",
-          "component": null,
+          "binds": "envelope:checkpoint",
+          "component": "checkpoint",
           "source": null
         },
         {
           "fact": "signing_key_id",
           "meaning": "the key the owner signed the checkpoint with",
-          "binds": "unbound:owner_projection_not_published",
-          "component": null,
+          "binds": "envelope:checkpoint",
+          "component": "checkpoint",
           "source": null
         },
         {
           "fact": "signature",
           "meaning": "the owner's signature over the checkpoint hash",
-          "binds": "unbound:owner_projection_not_published",
-          "component": null,
+          "binds": "envelope:checkpoint",
+          "component": "checkpoint",
           "source": null
         },
         {
           "fact": "mmr_leaf_index",
           "meaning": "the entry's position in the Merkle mountain range, which the inclusion proof is taken at",
-          "binds": "unbound:owner_projection_not_published",
-          "component": null,
+          "binds": "envelope:inclusion",
+          "component": "ledger_entry",
           "source": null
         },
         {
           "fact": "leaf_index",
           "meaning": "the leaf position the inclusion proof starts from",
-          "binds": "unbound:owner_projection_not_published",
-          "component": null,
+          "binds": "envelope:inclusion",
+          "component": "inclusion",
           "source": null
         },
         {
           "fact": "proof_hashes",
           "meaning": "the sibling hashes along the inclusion path up to the checkpoint root",
-          "binds": "unbound:owner_projection_not_published",
-          "component": null,
+          "binds": "envelope:inclusion",
+          "component": "inclusion",
           "source": null
         }
       ],
@@ -311,9 +314,26 @@
         "the checkpoint's signature verifies against the owner's trust set at the pinned commit",
         "the checkpoint's Merkle inclusion proof covers the entry the envelope names"
       ],
-      "failure_rule": "A decision Horizon cannot resolve against the pinned interface is not authority. The operation is refused; it is never satisfied by a local policy, a session, or a grant. A decision whose signature does not verify against the owner's trust set at the pinned commit is refused whatever it says. The envelope carries no amount and no authority epoch, so Horizon checks the record's amount and epoch against the policy bundle and the trust set the decision names, never against a field the envelope does not have; an artifact that does not carry a fact the record needs is refused, not read around.",
+      "failure_rule": "A decision Horizon cannot resolve against the pinned interface is not authority. The operation is refused; it is never satisfied by a local policy, a session, or a grant. A decision whose signature does not verify against the owner's trust set at the pinned commit is refused whatever it says. The envelope carries no amount and no authority epoch, so Horizon checks the record's amount and epoch against the policy bundle and the trust set the decision names, never against a field the envelope does not have; an artifact that does not carry a fact the record needs is refused, not read around. The record's `operation_digest` is bridged by `action_request_hash` — the hash of the exact request envelope Horizon sent for that operation — never by a field the envelope does not carry.",
       "dependency": null,
-      "components": {}
+      "components": {
+        "envelope": {
+          "file": "crates/sea-forge-authority/src/cep.rs",
+          "struct": null
+        },
+        "ledger_entry": {
+          "file": "crates/sea-forge-ledger/src/types.rs",
+          "struct": "LedgerEntry"
+        },
+        "checkpoint": {
+          "file": "crates/sea-forge-ledger/src/types.rs",
+          "struct": "LedgerCheckpoint"
+        },
+        "inclusion": {
+          "file": "crates/sea-forge-ledger/src/types.rs",
+          "struct": "MerkleProof"
+        }
+      }
     },
     {
       "interface_id": "sea_forge.action_grant",

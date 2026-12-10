@@ -11,7 +11,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, cpSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { checkExternalInterfaceFacts, structBody } from "../scripts/check-external-interface-facts.ts";
+import { checkExternalInterfaceFacts, resolveOwnerCheckout, structBody } from "../scripts/check-external-interface-facts.ts";
 import { createApplication } from "../src/app.ts";
 import {
   EXECUTOR_CALLER_AUTHENTICATION,
@@ -46,24 +46,33 @@ function authorityDecision() {
 }
 
 describe("the external-interface contract", () => {
-  test("PE-44: the authority decision is unpublished, so no owner struct is read for it and the contract check still passes", () => {
-    const result = checkExternalInterfaceFacts(ROOT, { quiet: true });
+  test("PE-44: the authority decision is published at a pinned commit, every fact names an owner component, and the contract check passes against it", () => {
+    const decision = authorityDecision();
+    expect(decision.publication_status).toBe("published");
+    for (const fact of decision.required_facts) {
+      expect(fact.component, fact.fact).not.toBeNull();
+      expect(decision.components?.[fact.component!], fact.fact).toBeDefined();
+    }
+    // The facts checker reads the owner's source at the pin, so it needs a SEA-Forge checkout: CI provides one at
+    // the pin in the static job (which is the gate); a test shard without one says so instead of failing on absence.
+    const checkout = resolveOwnerCheckout(ROOT);
+    if (checkout === null) {
+      console.log("skipped: no SEA-Forge checkout available to verify the pinned facts (CI checks this in the static job)");
+      return;
+    }
+    const result = checkExternalInterfaceFacts(ROOT, { quiet: true, sourceRoot: checkout });
     expect(result.failures).toEqual([]);
     expect(result.ok).toBe(true);
-    const decision = authorityDecision();
-    expect(decision.publication_status).toBe("specified_not_published");
-    for (const fact of decision.required_facts) {
-      expect(fact.component, fact.fact).toBeNull();
-    }
   });
 
-  test("PE-45: the Merkle inclusion fields are present as facts the owner must carry, and bind to nothing until it publishes the proof", () => {
+  test("PE-45: the Merkle inclusion fields are present as facts the owner must carry, bound to the inclusion check and their owner structs", () => {
     const decision = authorityDecision();
     const byName = new Map(decision.required_facts.map((fact) => [fact.fact, fact]));
-    for (const name of ["leaf_index", "proof_hashes", "mmr_leaf_index"]) {
-      expect(byName.get(name), name).toMatchObject({ component: null, binds: "unbound:owner_projection_not_published" });
+    for (const name of ["leaf_index", "proof_hashes"]) {
+      expect(byName.get(name), name).toMatchObject({ component: "inclusion", binds: "envelope:inclusion" });
     }
-    expect(decision.components).toEqual({});
+    expect(byName.get("mmr_leaf_index")).toMatchObject({ component: "ledger_entry", binds: "envelope:inclusion" });
+    expect(Object.keys(decision.components ?? {}).sort()).toEqual(["checkpoint", "envelope", "inclusion", "ledger_entry"]);
   });
 
   test("PE-46: every fact binds to a declared record field or a listed envelope check, and the Horizon kinds carry Horizon names", () => {
@@ -203,9 +212,22 @@ test("the enrolment rows name distinct requester, approver and executor principa
   expect((classify(manifest, "device.pair.authorize") as Operation).separationOfDuty).toEqual({ requester: "prospective_device", approver: "operator_with_active_controller", executor: "device_credential" });
 });
 
-describe("governed mode waits for the owner's publication", () => {
-  test("NE-42: governed mode is refused at startup while the authority decision is unpublished", async () => {
-    await expect(createApplication({ governance: { mode: "sea-forge" } as never, realityTrace: null })).rejects.toThrow("specified_not_published");
+describe("governed mode requires a writable pin", () => {
+  test("NE-42: a read-only open in governed mode is refused at startup, because it cannot pin the ledger trust the published decision requires", async () => {
+    // A desk root with a launch secret and agent key already written, as a read-only open beside a running desk finds.
+    const desk = await startDeskApp({});
+    const root = desk.root;
+    await desk.stop();
+    const savedAgentKey = process.env.HORIZON_AGENT_KEY_FILE;
+    process.env.HORIZON_AGENT_KEY_FILE = path.join(root, "agent.key");
+    try {
+      await expect(
+        createApplication({ configPath: path.join(root, "horizon.toml"), readOnly: true, governance: { mode: "sea-forge" } as never, realityTrace: null }),
+      ).rejects.toThrow(/read-only/);
+    } finally {
+      if (savedAgentKey === undefined) delete process.env.HORIZON_AGENT_KEY_FILE;
+      else process.env.HORIZON_AGENT_KEY_FILE = savedAgentKey;
+    }
   });
 });
 
