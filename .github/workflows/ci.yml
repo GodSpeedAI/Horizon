@@ -71,6 +71,16 @@ jobs:
         with:
           fetch-depth: 0
 
+      # The published sea_forge.authority_decision interface (#190) is verified against SEA-Forge source at the
+      # pinned commit in contracts/identity/v1/external-interfaces.json. Keep this ref in step with pinned_commit.
+      - name: Checkout SEA-Forge at the pinned interface commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: GodSpeedAI/SEA-Forge
+          ref: 07af27e996c2f6d2f298ecf4b5d181872d5c84ec
+          path: sea-forge-pin
+          fetch-depth: 1
+
       - name: Setup
         uses: ./.github/actions/setup-horizon
         with:
@@ -86,6 +96,8 @@ jobs:
         run: bun run scripts/check-cognate-pins.ts
 
       - name: just verify-static
+        env:
+          HORIZON_SEA_FORGE_ROOT: ${{ github.workspace }}/sea-forge-pin
         run: just verify-static
 
       - name: Build desk

@@ -13,6 +13,13 @@ setup:
 check:
     bun run scripts/check.ts
 
+# The identity contracts against the design and against the owner's pinned source (#190): the external-interface
+# facts checker reads SEA-Forge at the pinned commit out of HORIZON_SEA_FORGE_ROOT (~/projects/sea-rs locally, a
+# checkout at the pin in CI), so a published interface whose facts drift fails here instead of silently.
+contract-checks:
+    bun run scripts/check-design-contract-consistency.ts
+    bun run scripts/check-external-interface-facts.ts
+
 # Desktop (Tauri v2) shell. `desktop-sidecar` compiles the server for this host and stages it where Tauri bundles it.
 # `desktop-build` then builds the installer bundles; CI (desktop.yml) does the same per platform.
 desktop-sidecar:
@@ -138,12 +145,12 @@ status:
 # `verify` is T04's declared gate (`.agents/plans/horizon.plan.yaml` T04.gate lists
 # `just check`, `just boundaries`, `just verify`), so it carries every required proof:
 # the baseline checks AND the adversarial teeth. It reads the ACTIVE frozen artifact set.
-verify: check boundaries idm-integrity test ledger wayfinder teeth
+verify: check contract-checks boundaries idm-integrity test ledger wayfinder teeth
     @echo "verify: ok (active frozen artifacts: requirements/ledger.yaml + .wayfinder/answer-key.md)"
 
 # CI runs `verify` as two parallel parts: the bun suite in shards (`bun run scripts/ci-test-shard.ts <i> <n>`)
 # and everything else here. Together they are exactly `verify`; the aggregate job fails if either part does.
-verify-static: check boundaries idm-integrity test-py ledger wayfinder teeth
+verify-static: check contract-checks boundaries idm-integrity test-py ledger wayfinder teeth
     @echo "verify-static: ok (everything in verify except the bun suite)"
 
 check-toolchain:
