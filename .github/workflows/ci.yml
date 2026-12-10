@@ -78,10 +78,14 @@ jobs:
         with:
           repository: GodSpeedAI/SEA-Forge
           ref: 07af27e996c2f6d2f298ecf4b5d181872d5c84ec
-          # Outside the workspace: `just boundaries` scans this tree for duplicate
-          # semantic authority (.sea files) and would flag SEA-Forge's own models.
-          path: ../sea-forge-pin
+          path: sea-forge-pin
           fetch-depth: 1
+
+      # Move the pinned checkout outside the workspace (checkout action refuses
+      # outside paths): `just boundaries` scans this tree for duplicate semantic
+      # authority (.sea files) and would flag SEA-Forge's own models.
+      - name: Move SEA-Forge pin outside the workspace
+        run: mv sea-forge-pin ../sea-forge-pin
 
       - name: Setup
         uses: ./.github/actions/setup-horizon
