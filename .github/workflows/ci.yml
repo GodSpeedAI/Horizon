@@ -78,7 +78,9 @@ jobs:
         with:
           repository: GodSpeedAI/SEA-Forge
           ref: 07af27e996c2f6d2f298ecf4b5d181872d5c84ec
-          path: sea-forge-pin
+          # Outside the workspace: `just boundaries` scans this tree for duplicate
+          # semantic authority (.sea files) and would flag SEA-Forge's own models.
+          path: ../sea-forge-pin
           fetch-depth: 1
 
       - name: Setup
@@ -97,7 +99,7 @@ jobs:
 
       - name: just verify-static
         env:
-          HORIZON_SEA_FORGE_ROOT: ${{ github.workspace }}/sea-forge-pin
+          HORIZON_SEA_FORGE_ROOT: ${{ github.workspace }}/../sea-forge-pin
         run: just verify-static
 
       - name: Build desk
