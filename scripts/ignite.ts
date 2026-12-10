@@ -32,6 +32,7 @@ import {
   validateGateway,
   type AccountFact,
 } from "./gateway-identity.ts";
+import { LEDGER_SIGNING_KEY_ID } from "./gateway-setup.ts";
 import { REMOTE_DEFAULT_PORT, assertRemoteBindingAllowed, publicOriginOf } from "../src/remote/settings.ts";
 
 const args = process.argv.slice(2);
@@ -214,6 +215,8 @@ if (verdict.insecure) {
       root: cell,
       identity: { bindings: [{ uid, actor_id: "cognate-service", roles: ["service"] }, { uid: UNBOUND_UID, actor_id: "operator", roles: ["operator"] }] },
       gateway: { uid, actor: "cognate-service", delegable_actors: ["operator"] },
+      // Same signing block the hardened gateway renders (#190): the dev cell proves verification end to end.
+      ledger_signing: { key_dir: join(cell, "ledger-signing"), key_id: LEDGER_SIGNING_KEY_ID },
       cep_authority: {
         enabled: true,
         policy: CELL_POLICY,
