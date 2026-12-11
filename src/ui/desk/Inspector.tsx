@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import type { NoteView } from "../../capabilities/notes.ts";
 import type { Action, UiState } from "./attention.ts";
-import { dayLabel, plainWords, type DeskSettlement, type DeskState } from "./model.ts";
+import { dayLabel, isLegacyCase, plainWords, type DeskCase, type DeskSettlement, type DeskState } from "./model.ts";
 import { SettlementEntry } from "./SettlementSurface.tsx";
 import { DEBUGGER_QUESTIONS, InspectPanel, type InspectIo } from "./Answers.tsx";
 import { NoteBody, NoteEditor, TagList, type NoteIo, type OpenLink } from "./NoteEditor.tsx";
@@ -14,7 +14,7 @@ import { statusWord, sourceBadge, timeOf } from "./Conversation.tsx";
 
 export type Selected =
   | { readonly kind: "note"; readonly note: NoteView }
-  | { readonly kind: "case"; readonly case_ref: string; readonly purpose: string; readonly opened_at: string; readonly notes: readonly NoteView[]; readonly settlements?: readonly DeskSettlement[] }
+  | { readonly kind: "case"; readonly case_ref: string; readonly purpose: string; readonly opened_at: string; readonly source?: DeskCase["source"]; readonly legacy?: boolean; readonly state?: string; readonly notes: readonly NoteView[]; readonly settlements?: readonly DeskSettlement[] }
   | { readonly kind: "day"; readonly day: string; readonly count: number }
   | { readonly kind: "tag"; readonly name: string; readonly count: number }
   | { readonly kind: "activity"; readonly text: string; readonly at: string; readonly source: string }
@@ -74,9 +74,10 @@ export function Inspector({ ui, dispatch, io, onLink }: InspectorProps): ReactNo
       ) : selected.kind === "row" ? (
         <RowInspector row={selected.row} move={selected.move} />
       ) : selected.kind === "case" ? (
-        <div data-selected="case">
+        <div data-selected="case" {...(isLegacyCase(selected) ? { "data-legacy": "true" } : {})}>
           <h3>{selected.purpose}</h3>
           <p className="muted">Opened {selected.opened_at.slice(0, 10)}</p>
+          {isLegacyCase(selected) ? <p>Read-only legacy case. Shown as recorded; it is not a keeper case, and no new local case is written for it.</p> : null}
           <PinControl ui={ui} dispatch={dispatch} id={selected.case_ref} kind="case" title={selected.purpose} content={selected.purpose} rev={selected.purpose} />
           {selected.settlements === undefined ? (
             <>

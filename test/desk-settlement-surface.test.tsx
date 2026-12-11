@@ -31,7 +31,7 @@ import {
 import { caseOverview, caseSteps, runGet, runList, type CaseKeeper, type Outcome } from "../src/adapters/sea-forge-case.ts";
 import { keeperRunReferenceReader, runReferenceReader } from "../src/adapters/sea-evidence-reader.ts";
 import { settlementsForCase } from "../src/adapters/sea-settlements.ts";
-import { openCase } from "../src/capabilities/workspace-records.ts";
+import { seedLegacyCase } from "./support/legacy-case.ts";
 import { saveNote } from "../src/capabilities/notes.ts";
 import { buildStructuralFrame } from "../src/domain/frame.ts";
 import type { LoadedWorld } from "../src/adapters/semantic.ts";
@@ -380,7 +380,8 @@ describe("#225 inspector rendering (AC1, AC3, AC4, AC5)", () => {
     const html = drawInspector(deskState({ cases: [keeperCase([entry]), legacy] }), "case:case-1");
     const said = text(html);
     expect(said).toContain("case keeper is not running");
-    // And the legacy case inspector is unchanged: purpose, pin, the existing steps words.
+    // And the legacy case inspector still shows purpose, pin and the existing steps words
+    // (labelled read-only legacy since #227; the steps words are unchanged).
     const legacyHtml = drawInspector(deskState({ cases: [legacy] }), "case:legacy-1");
     expect(text(legacyHtml)).toContain("An old Horizon case");
     expect(text(legacyHtml)).toContain("holds no steps for this case here yet");
@@ -429,7 +430,7 @@ describe("#225 keeper down at the server: Horizon history remains readable (AC5)
     const app = await startDeskApp({ approvals: { socketPath: join(tmpdir(), "horizon-225-missing-keeper.sock"), service: { actor_id: "cognate-service", role: "service" }, operator: { actor_id: "actor:operator", role: "operator" }, timeoutMs: 1_500 } });
     try {
       const who = { tenant: app.application.caller.tenant, operator: app.application.caller.actor.id };
-      await openCase(app.application.runtime.runtime.store, { tenant: who.tenant, operator: who.operator, purpose: "Legacy local case", now: new Date() });
+      await seedLegacyCase(app.application.runtime.runtime.store, { tenant: who.tenant, operator: who.operator });
       // The test app's clock is frozen at 2026-11-06 (test/support/desk-app.ts).
       await saveNote(app.application.runtime.runtime.store, { ...who, input: { body: "A note that outlives the keeper" }, now: new Date("2026-11-06T12:00:00Z"), timeZone: "UTC" });
       const state = await app.state();
