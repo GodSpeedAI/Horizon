@@ -21,6 +21,8 @@ import {
   operatorRefFromConfig,
   renderPolicyYaml,
   SOCKET_GID_PLACEHOLDER,
+  LEDGER_SIGNING_KEY_ID,
+  ledgerTrustFingerprint,
   renderServerYaml,
   serverConfig,
   validateServerConfig,
@@ -108,6 +110,52 @@ describe("socket group: the gateway's server.yaml names the runtime's group by g
     const files = worldFiles(join(repoRoot, "domain"));
     expect(validateServerConfig({ ...serverConfig(l, files, 4242), socket_gid: 0 }).join("|")).toMatch(/not root/);
     expect(validateServerConfig({ ...serverConfig(l, files, 4242), socket_gid: 1002 })).toEqual([]);
+  });
+});
+
+describe("ledger_signing: the generated gateway configures SEA-Forge's per-decision checkpoint signing (#190 D5)", () => {
+  test("serverConfig renders ledger_signing under the gateway state dir with the fixed key id", () => {
+    const l = layoutFor("/tmp/sign-root");
+    const cfg = serverConfig(l, ["interaction-model.sea"], 4242);
+    expect(cfg.ledger_signing).toEqual({ key_dir: `${l.gatewayStateDir}/ledger-signing`, key_id: "horizon-gateway-1" });
+    expect(LEDGER_SIGNING_KEY_ID).toBe("horizon-gateway-1");
+    expect(renderServerYaml(cfg)).toContain('"ledger_signing"');
+    expect(validateServerConfig(cfg)).toEqual([]);
+  });
+
+  test("the plan creates the signing key directory gateway-owned 0700 inside the gateway state dir", () => {
+    const l = layoutFor("/tmp/sign-root");
+    const row = buildPlan(l).find((r) => r[4] === `/tmp/sign-root${l.gatewayStateDir}/ledger-signing`);
+    expect(row?.slice(1, 4)).toEqual([FAKE.HORIZON_GATEWAY_ACCOUNT, FAKE.HORIZON_GATEWAY_ACCOUNT, "0700"]);
+  });
+
+  test("validation mirrors SEA-Forge config.rs: absolute key_dir, key_id grammar, no unknown keys, block required", () => {
+    const l = layoutFor("/tmp/sign-root");
+    const base = serverConfig(l, ["interaction-model.sea"], 4242);
+    const withSigning = (ledger_signing: unknown) => ({ ...base, ledger_signing }) as ReturnType<typeof serverConfig>;
+    expect(validateServerConfig(withSigning(undefined)).join("|")).toMatch(/ledger_signing/);
+    expect(validateServerConfig(withSigning({ key_dir: "relative/keys", key_id: "horizon-gateway-1" })).join("|")).toMatch(/absolute/);
+    for (const key_id of ["", ".lead", "../x", "has space", "a/b", "x".repeat(65)]) {
+      expect(validateServerConfig(withSigning({ key_dir: "/var/lib/godspeed-sea-forge/ledger-signing", key_id })).join("|")).toMatch(/key_id/);
+    }
+    expect(validateServerConfig(withSigning({ key_dir: "/var/lib/godspeed-sea-forge/ledger-signing", key_id: "ok_key-1.2", extra: 1 })).join("|")).toMatch(/extra|unknown/);
+    expect(validateServerConfig(withSigning({ key_dir: "/var/lib/godspeed-sea-forge/ledger-signing", key_id: "ok_key-1.2" }))).toEqual([]);
+  });
+
+  test("ignite's dev cell emits the same ledger_signing block (proving verification, not a refusal)", () => {
+    const ignite = readFileSync(join(repoRoot, "scripts", "ignite.ts"), "utf8");
+    expect(ignite).toContain("ledger_signing:");
+    expect(ignite).toContain("ledger-signing");
+  });
+
+  test("ledgerTrustFingerprint is the SHA-256 of the raw published public key bytes", () => {
+    const public_key = "00".repeat(32);
+    const expected = "66687aadf862bd776c8fc18b8e9f8e20089714856ee233b3902a591d0d5f2925";
+    expect(ledgerTrustFingerprint({ key_id: "horizon-gateway-1", algorithm: "ed25519", public_key })).toBe(expected);
+    expect(ledgerTrustFingerprint(JSON.stringify({ key_id: "horizon-gateway-1", algorithm: "ed25519", public_key }))).toBe(expected);
+    expect(() => ledgerTrustFingerprint({ key_id: "horizon-gateway-1", algorithm: "rsa", public_key })).toThrow(/algorithm/);
+    expect(() => ledgerTrustFingerprint({ key_id: "horizon-gateway-1", algorithm: "ed25519", public_key: "zz" })).toThrow(/public_key/);
+    expect(() => ledgerTrustFingerprint("not json")).toThrow(/ledger-trust|JSON/);
   });
 });
 

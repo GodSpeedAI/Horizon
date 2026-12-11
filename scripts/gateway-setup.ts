@@ -214,6 +214,8 @@ export function buildPlan(l: GatewayLayout): PlanRow[] {
     ["dir", gw, gw, "711", phys(l, l.gatewayStateDir)],
     ["dir", gw, gw, "0700", phys(l, `${l.gatewayStateDir}/realitytrace/data`)],
     ["dir", gw, gw, "0700", phys(l, `${l.gatewayStateDir}/realitytrace/state`)],
+    // The ledger signing key directory (#190 D5): the gateway creates `<key_id>.key` (0600) inside it at startup.
+    ["dir", gw, gw, "0700", phys(l, `${l.gatewayStateDir}/ledger-signing`)],
     // Root-owned copy of the pinned world, read by the gateway through the socket group (cep_authority base).
     ["worlds", "root", sock, phys(l, `${l.gatewayStateDir}/worlds`), "runtime/domain"],
     ["dir", rt, rt, "0700", phys(l, l.runtimeStateDir)],
@@ -354,9 +356,20 @@ export interface ServerBinding {
 }
 
 /** The keys scripts/ignite.ts writes for a cell (identity, gateway, cep_authority), with the gateway's identities. */
+/** The gateway ledger signing key id (#190 D5/R5): recorded in every checkpoint and the published trust file. */
+export const LEDGER_SIGNING_KEY_ID = "horizon-gateway-1";
+
+/** SEA-Forge `ledger_signing` (config.rs): the gateway signs a checkpoint per authority decision and publishes the public key beside the socket. */
+export interface LedgerSigningConfig {
+  /** Absolute directory holding `<key_id>.key`; the plan creates it gateway-owned 0700 under the gateway state dir. */
+  key_dir: string;
+  key_id: string;
+}
+
 export interface ServerConfig {
   authority_profile?: "hardened" | "rootless_dev";
   socket_path: string;
+  ledger_signing?: LedgerSigningConfig;
   /** Group allowed to connect to the socket (a numeric gid, rendered at install). Absent means owner-only. */
   socket_gid?: number | string;
   root: string;
@@ -389,6 +402,9 @@ export function serverConfig(l: GatewayLayout, files: string[], runtimeUid: numb
     socket_path: l.socketPath,
     // Rendered at install from the socket group's gid (install-sea-forge-gateway.sh). The runtime account reaches the socket through this group.
     socket_gid: SOCKET_GID_PLACEHOLDER,
+    // Per-decision signed checkpoints (#190 D5): without this block the gateway answers proof_unavailable and the
+    // governed runtime (which verifies every granting decision against the pinned key) refuses it. Always emitted.
+    ledger_signing: { key_dir: `${l.gatewayStateDir}/ledger-signing`, key_id: LEDGER_SIGNING_KEY_ID },
     root: l.gatewayStateDir,
     identity: {
       bindings: [
@@ -427,6 +443,22 @@ export function validateServerConfig(c: ServerConfig, options: { excludedUids?: 
     errors.push("hardened gateway server.yaml requires socket_gid (0o660 godspeed-sock)");
   } else if (c.socket_gid !== SOCKET_GID_PLACEHOLDER && (typeof c.socket_gid !== "number" || c.socket_gid === 0 || !Number.isInteger(c.socket_gid))) {
     errors.push("socket_gid must be the socket group's numeric gid, not root");
+  }
+  // ledger_signing mirrors SEA-Forge config.rs validation, plus Horizon's requirement that the block be present:
+  // a gateway without it answers proof_unavailable, and the governed runtime refuses unverified granting decisions.
+  if (c.ledger_signing === undefined) {
+    errors.push("hardened gateway server.yaml requires ledger_signing (the governed runtime verifies every granting decision against its key)");
+  } else {
+    if (!isAbsolute(c.ledger_signing.key_dir)) {
+      errors.push("ledger_signing.key_dir must be an absolute path");
+    }
+    const keyId = c.ledger_signing.key_id;
+    if (typeof keyId !== "string" || keyId.length === 0 || keyId.length > 64 || keyId.startsWith(".") || !/^[A-Za-z0-9._-]+$/.test(keyId)) {
+      errors.push("ledger_signing.key_id must be 1..=64 characters of [A-Za-z0-9._-] and not start with '.'");
+    }
+    for (const k of Object.keys(c.ledger_signing)) {
+      if (k !== "key_dir" && k !== "key_id") errors.push(`ledger_signing has an unknown key '${k}' (SEA-Forge refuses unknown keys)`);
+    }
   }
   const uids = new Set<number>();
   const actors = new Map<string, ServerBinding>();
@@ -468,6 +500,33 @@ export function validateServerConfig(c: ServerConfig, options: { excludedUids?: 
   }
   for (const w of c.cep_authority.worlds) if (!w.files.includes(w.entry)) errors.push(`world entry '${w.entry}' is not among its files`);
   return errors;
+}
+
+/**
+ * The owner-compare fingerprint of a published ledger-trust document (#190 D6): SHA-256 hex of the raw 32-byte
+ * Ed25519 public key named by `public_key` (lowercase hex in `<socket>.ledger-trust.json`). Accepts the parsed
+ * document or its JSON text. Malformed trust is refused, never fingerprinted leniently. Mirrored by the installer's
+ * `--fingerprint-trust` (python3 stdlib); the two must agree, and a test pins them together.
+ */
+export function ledgerTrustFingerprint(trust: unknown): string {
+  let doc: unknown = trust;
+  if (typeof trust === "string") {
+    try {
+      doc = JSON.parse(trust);
+    } catch {
+      throw new Error("ledger-trust document is not valid JSON");
+    }
+  }
+  if (doc === null || typeof doc !== "object" || Array.isArray(doc)) throw new Error("ledger-trust document must be a JSON object");
+  const { key_id, algorithm, public_key } = doc as Record<string, unknown>;
+  if (typeof key_id !== "string" || key_id.length === 0 || keyIdBad(key_id)) throw new Error("ledger-trust key_id is not a valid signing key id");
+  if (algorithm !== "ed25519") throw new Error(`ledger-trust algorithm must be 'ed25519', got ${JSON.stringify(algorithm)}`);
+  if (typeof public_key !== "string" || !/^[0-9a-f]{64}$/.test(public_key)) throw new Error("ledger-trust public_key must be 64 lowercase hex characters (the 32-byte Ed25519 public key)");
+  return sha256(Buffer.from(public_key, "hex"));
+}
+
+function keyIdBad(keyId: string): boolean {
+  return keyId.length > 64 || keyId.startsWith(".") || !/^[A-Za-z0-9._-]+$/.test(keyId);
 }
 
 /** The commit-intent resource the policy names, read from the same constant ignite uses. */

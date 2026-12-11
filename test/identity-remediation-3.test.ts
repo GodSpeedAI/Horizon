@@ -67,18 +67,19 @@ const PUBLISHED_FACTS = [
 const byId = new Map(fixtures.cases.map((entry) => [entry.id, entry]));
 
 describe("the round-4 review's corrections", () => {
-  test("the decision interface names its facts but no artifact, since the owner does not commit its envelope, and unpublished interfaces fail closed (PE-34)", () => {
+  test("the decision interface is published at a pinned commit with every fact bound, and the unpublished interfaces fail closed (PE-34)", () => {
     const decision = interfaces.interfaces.find((entry) => entry.interface_id === "sea_forge.authority_decision")!;
-    // The decision is specified_not_published (round-6 review): SEA-Forge commits the payload, not the
-    // envelope, so the interface names no commit and no artifact, and every fact is unbound.
-    expect(decision.publication_status).toBe("specified_not_published");
-    expect(decision.pinned_commit).toBeNull();
-    expect(decision.artifact_path).toBeNull();
+    // The decision is published (SEA-Forge#190): SEA-Forge commits the envelope as its own ledger entry and signs
+    // checkpoints over it, so the interface names the pinned commit and its artifact files, and every fact binds to
+    // a record field or a declared envelope check — never to `unbound:`.
+    expect(decision.publication_status).toBe("published");
+    expect(decision.pinned_commit).toMatch(/^[0-9a-f]{40}$/);
+    expect(decision.artifact_path).toBe("crates/sea-forge-authority/src/cep.rs");
     expect(decision.required_facts.map((fact) => fact.fact)).toEqual(PUBLISHED_FACTS);
-    for (const fact of decision.required_facts) expect(fact.binds, fact.fact).toBe("unbound:owner_projection_not_published");
+    for (const fact of decision.required_facts) expect(fact.binds, fact.fact).not.toStartWith("unbound:");
     // The two the owner has not published name no commit and no artifact, because there is
     // nothing to point at, and they fail closed.
-    for (const id of ["sea_forge.action_grant", "sea_forge.human_entitlement", "sea_forge.authority_decision"]) {
+    for (const id of ["sea_forge.action_grant", "sea_forge.human_entitlement"]) {
       const entry = interfaces.interfaces.find((candidate) => candidate.interface_id === id)!;
       expect(entry.publication_status, id).toBe("specified_not_published");
       expect(entry.pinned_commit, id).toBeNull();

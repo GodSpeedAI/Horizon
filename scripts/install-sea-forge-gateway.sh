@@ -12,6 +12,7 @@
 #   4. `sudo ... --authorize-privileged`: applies the plan as root (idempotent; never overwrites an authoritative file)
 #
 # Usage:
+#   install-sea-forge-gateway.sh --fingerprint-trust PATH   (print the SHA-256 fingerprint of a published ledger-trust public key; installs nothing)
 #   install-sea-forge-gateway.sh [--dry-run] [--check] [--verify-only --expect-stage-sha256 HEX [--binary ... --bun ... --relay ...]] [--stage DIR]
 #       [--authorize-privileged --binary PATH --sha256 HEX --bun PATH --bun-sha256 HEX
 #        --relay PATH --relay-sha256 HEX --expect-stage-sha256 HEX [--replace-binary]]
@@ -57,6 +58,9 @@
 #             An existing file is never overwritten: a differing render is written beside it as *.generated-<UTC>.
 #   generated status.json, and the two systemd units into the unit directory, plus the tmpfiles.d entry that recreates the socket directory at boot; a differing old file is kept as a sidecar
 #   socket    checked only; the server creates the socket
+#   ledger-signing dir  gateway-owned 0700 under the gateway root: holds the signing key the gateway loads or
+#             creates at startup (#190 D5). The generated server.yaml carries the matching ledger_signing block;
+#             at apply the installer prints the published key's SHA-256 fingerprint when a trust file exists.
 #
 # The gateway root is 0711 (gateway-owned). The gateway's own hardening enforces this mode on every start, so the
 # installer expects it. The config files are root-owned and 0640 (group socket, read-only), so the gateway can read
@@ -90,6 +94,7 @@ BUN_SHA256=""
 RELAY_BINARY=""
 RELAY_SHA256=""
 EXPECT_STAGE=""
+FINGERPRINT_TRUST=""
 REPLACE_BINARY=0
 SIDECARS=0
 
@@ -107,12 +112,46 @@ while [ $# -gt 0 ]; do
     --relay) RELAY_BINARY="${2:?--relay needs a path}"; shift ;;
     --relay-sha256) RELAY_SHA256="${2:?--relay-sha256 needs a hex digest}"; shift ;;
     --expect-stage-sha256) EXPECT_STAGE="${2:?--expect-stage-sha256 needs a hex digest}"; shift ;;
+    --fingerprint-trust) FINGERPRINT_TRUST="${2:?--fingerprint-trust needs a trust file}"; shift ;;
     --replace-binary) REPLACE_BINARY=1 ;;
     -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d'; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
 done
+# The published ledger-trust fingerprint (#190 D6): SHA-256 of the raw 32-byte public key in the gateway's
+# `<socket>.ledger-trust.json`, printed for the owner to compare against the runtime's pinned copy. Mirrors
+# ledgerTrustFingerprint() in gateway-setup.ts (a test pins the two together); malformed trust is refused.
+print_ledger_trust_fingerprint() {
+  python3 - "$1" <<'PY'
+import hashlib, json, re, sys
+path = sys.argv[1]
+try:
+    with open(path, encoding="utf-8") as f:
+        doc = json.load(f)
+except FileNotFoundError:
+    print(f"ledger-trust fingerprint: no such trust file: {path}", file=sys.stderr); sys.exit(1)
+except Exception as e:
+    print(f"ledger-trust fingerprint: cannot parse ledger-trust file {path} as JSON: {e}", file=sys.stderr); sys.exit(1)
+if not isinstance(doc, dict):
+    print("ledger-trust fingerprint: trust document must be a JSON object", file=sys.stderr); sys.exit(1)
+key_id, algorithm, public_key = doc.get("key_id"), doc.get("algorithm"), doc.get("public_key")
+if not isinstance(key_id, str) or not key_id or len(key_id) > 64 or key_id.startswith(".") or not re.fullmatch(r"[A-Za-z0-9._-]+", key_id):
+    print("ledger-trust fingerprint: key_id is not a valid signing key id", file=sys.stderr); sys.exit(1)
+if algorithm != "ed25519":
+    print(f"ledger-trust fingerprint: algorithm must be 'ed25519', got {algorithm!r}", file=sys.stderr); sys.exit(1)
+if not isinstance(public_key, str) or not re.fullmatch(r"[0-9a-f]{64}", public_key):
+    print("ledger-trust fingerprint: public_key must be 64 lowercase hex characters", file=sys.stderr); sys.exit(1)
+print(f"ledger-trust fingerprint (sha256 of public key): {hashlib.sha256(bytes.fromhex(public_key)).hexdigest()}")
+print(f"key_id {key_id} ({path})")
+PY
+}
+if [ -n "$FINGERPRINT_TRUST" ]; then
+  if [ "$VERIFY$APPLY$CHECK$DRY" != "0000" ]; then echo "--fingerprint-trust installs and checks nothing; do not combine it with --dry-run, --check, --verify-only or --authorize-privileged" >&2; exit 2; fi
+  # A read-only print of one file the owner names: no stage, no snapshot, no install. Runs before any root/stage gate.
+  print_ledger_trust_fingerprint "$FINGERPRINT_TRUST"
+  exit $?
+fi
 [ "$VERIFY" = 1 ] && [ "$APPLY" = 1 ] && { echo "--verify-only cannot be combined with --authorize-privileged (it installs nothing; run them separately)" >&2; exit 2; }
 if [ -n "${INSTALLER_TEST_MODE:-}" ] && [ "$APPLY" = 1 ]; then echo "INSTALLER_TEST_MODE cannot be combined with --authorize-privileged" >&2; exit 2; fi
 if [ "$(id -u)" = 0 ] || [ "$(id -ru)" = 0 ] || [ "${EUID:-1}" = 0 ]; then
@@ -298,6 +337,7 @@ PLAN_TABLE=(
   $'dir\tgodspeed-sea-forge\tgodspeed-sea-forge\t711\t/var/lib/godspeed-sea-forge'
   $'dir\tgodspeed-sea-forge\tgodspeed-sea-forge\t0700\t/var/lib/godspeed-sea-forge/realitytrace/data'
   $'dir\tgodspeed-sea-forge\tgodspeed-sea-forge\t0700\t/var/lib/godspeed-sea-forge/realitytrace/state'
+  $'dir\tgodspeed-sea-forge\tgodspeed-sea-forge\t0700\t/var/lib/godspeed-sea-forge/ledger-signing'
   $'worlds\troot\tgodspeed-sock\t/var/lib/godspeed-sea-forge/worlds\truntime/domain'
   $'dir\tgodspeed-horizon\tgodspeed-horizon\t0700\t/var/lib/godspeed-horizon'
   $'place-bun\troot\troot\t0755\t/usr/local/lib/godspeed-horizon/bin/bun'
@@ -762,6 +802,18 @@ run_plan
 if [ "$APPLY" = 1 ]; then
   if [ "$SIDECARS" -gt 0 ]; then
     echo "note: $SIDECARS authoritative config file(s) differ from this checkout; the generated versions sit beside them (*.generated-<UTC>). Compare and merge by hand."
+  fi
+  # Print the published ledger-trust fingerprint for owner compare (#190 D6) when a gateway has already published
+  # one beside the socket; a fresh install publishes it at first gateway start, and the line below says how to print it then.
+  socket_path=""
+  for row in "${PLAN_ROWS[@]}"; do IFS=$'\t' read -r -a F <<< "$row"; [ "${F[0]}" = socket ] && socket_path="${F[1]}"; done
+  if [ -n "$socket_path" ]; then
+    trust_file="${socket_path}.ledger-trust.json"
+    if [ -f "$trust_file" ]; then
+      print_ledger_trust_fingerprint "$trust_file" || echo "note: $trust_file exists but does not parse as a ledger-trust file; compare it by hand" >&2
+    else
+      echo "ledger-trust fingerprint: none published yet at $trust_file (the gateway publishes it at startup); after starting the gateway, run: $0 --fingerprint-trust $trust_file"
+    fi
   fi
   echo "done. Units are installed, not started. Next: sudo systemctl daemon-reload, then start the gateway, then the runtime."
   exit 0

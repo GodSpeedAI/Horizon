@@ -20,6 +20,13 @@ export interface DelegationOptions {
   readonly serverPrincipalId: string;
   /** The gateway client; only `decide` is used. Tests inject a fake. */
   readonly client: Pick<SeaForgeAuthority, "decide">;
+  /**
+   * Where a non-operator's (direct) decision goes, when given instead of the wrapped authority's own `decide`.
+   * The app passes its ledger-trust-verified client here for environment-derived governance, whose inner authority
+   * Cognate builds without proof verification (#190): direct granting decisions must verify exactly like delegated
+   * ones. The wrapped authority still serves every non-`decide` method through the proxy below.
+   */
+  readonly directClient?: Pick<SeaForgeAuthority, "decide">;
 }
 
 /** The human a governed operation is run for, when it is a session operator; otherwise null. */
@@ -32,7 +39,7 @@ function sessionOperator(operation: GovernedOperation, serverPrincipalId: string
 export function delegatingAuthority(inner: GovernanceAuthority, options: DelegationOptions): GovernanceAuthority {
   const decide = async (operation: GovernedOperation, worldRef: string, approval?: Parameters<GovernanceAuthority["decide"]>[2]): Promise<GovernanceDecision> => {
     const operator = sessionOperator(operation, options.serverPrincipalId);
-    if (operator === null) return inner.decide(operation, worldRef, approval);
+    if (operator === null) return (options.directClient ?? inner).decide(operation, worldRef, approval);
     const actorId = options.actors()?.actorFor(operator.id);
     if (actorId === undefined) return { disposition: "unknown", reason: `no SEA-Forge actor is configured for operator ${operator.id}; refusing rather than falling back to another identity` };
     if (actorId === options.service.actor_id) return { disposition: "unknown", reason: "the gateway service identity cannot act as the human operator" };

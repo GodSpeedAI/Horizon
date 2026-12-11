@@ -6,7 +6,7 @@ import { delegatingAuthority } from "./adapters/delegating-authority.ts";
 import { identityStoreOf } from "./remote/identity-store.ts";
 import { OperatorActors, resolveOperatorsConfig, validateOperatorActors } from "./remote/operators.ts";
 import { statSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import type { Caller } from "@godspeedai/cognate-runtime-api";
 import { governanceFromEnv, SeaForgeAuthority, type GovernanceOptions } from "@godspeedai/cognate-runtime-bun";
 import { loadWorld, type LoadedWorld } from "./adapters/semantic.ts";
@@ -471,6 +471,24 @@ function deskCardKind(card: { readonly kind: string; readonly id: string }): str
 }
 
 /**
+ * Where the verified SEA-Forge client reads the gateway's published ledger trust and pins its own copy (#190 D6/R2).
+ * `publishedPath` is SEA-Forge's per-socket file: `<socket dir>/<socket basename>.ledger-trust.json`.
+ * `pinPath` lives beside the runtime store (`<store dir>/trust/sea-forge.json`), written on first governed use by the
+ * runtime account (0600, in a 0700 dir Cognate creates) — which is why a read-only open, which must write nothing and
+ * pin nothing, refuses governed mode at startup instead of running unverified. No socket, no trust: undefined.
+ */
+export function seaForgeLedgerTrustPaths(
+  socketPath: string,
+  storePath: string,
+): { readonly publishedPath: string; readonly pinPath: string } | undefined {
+  if (!socketPath.trim()) return undefined;
+  return {
+    publishedPath: join(dirname(socketPath), `${basename(socketPath)}.ledger-trust.json`),
+    pinPath: join(dirname(resolve(storePath)), "trust", "sea-forge.json"),
+  };
+}
+
+/**
  * Compose the walking skeleton.
  *
  * Configuration comes from `config/horizon.toml` (or `configPath`); the store comes
@@ -573,6 +591,12 @@ export async function createApplication(
   const caller: Caller = { actor: loaded.operator.principal, tenant: loaded.operator.tenant };
   const frames = createFrameRegister();
   const configured = options.governance ?? governanceFromEnv(process.env);
+  // Fail closed in read-only mode (#190 R2): a governed decision is accepted only after its signed proof verifies
+  // against the trust pinned beside the store, and pinning writes on first use. A read-only open writes nothing, so
+  // it cannot pin — refusing governed mode explicitly is the only honest reading; never run governed unverified.
+  if (configured.mode === "sea-forge" && options.readOnly) {
+    throw new Error("SEA-Forge governance is refused in read-only mode: governed decisions must verify against the ledger trust pinned beside the store, and a read-only open cannot pin it. Start the desk writable to use governed mode.");
+  }
   // Fail closed: governed mode consumes SEA-Forge's authority decision, which the owner has not published (external-interfaces.json).
   if (configured.mode === "sea-forge" && !options.unpublishedAuthorityForTests && interfacePublicationStatus(AUTHORITY_DECISION_INTERFACE) !== "published") {
     throw new Error("SEA-Forge governance is refused: sea_forge.authority_decision is specified_not_published, so Horizon cannot read a committed decision. Governance stays off until SEA-Forge publishes it.");
@@ -585,10 +609,30 @@ export async function createApplication(
   let operatorActors: OperatorActors | null = null;
   const serviceActor = approvals?.service ?? { actor_id: process.env.COGNATE_SEA_FORGE_ACTOR?.trim() || "cognate-service", role: "service" };
   const delegationSocket = options.seaForgeSocket ?? approvals?.socketPath ?? process.env.COGNATE_SEA_FORGE_SOCKET?.trim() ?? "";
+  // The verified client (#190): every granting decision from this client stands only if its committed proof verifies
+  // against the gateway's published key, pinned beside the store on first use. Without the paths Cognate accepts
+  // decisions as before with `decisionVerified: false` — which governed mode must never silently become.
+  // The store this application opens: an explicit option wins, else the loaded config's store, which already
+  // carries a non-empty HORIZON_STORE override (loadConfig ignores an empty one). The ledger-trust pin, the
+  // RealityTrace default repo and the store open below all derive from this one path, never the raw env value.
+  const openedStorePath = options.storePath ?? loaded.config.runtime_store;
+  const ledgerTrust = seaForgeLedgerTrustPaths(delegationSocket, openedStorePath);
+  // The receipt relay pair, when the environment configures it (governanceFromEnv has already validated the pairing):
+  // the direct path below routes through this client, so it carries the same relay the env-derived authority would.
+  const relayPath = process.env.COGNATE_SEA_FORGE_RECEIPT_RELAY?.trim();
+  const relayUid = process.env.COGNATE_SEA_FORGE_SERVER_UID?.trim();
+  const receiptRelay = relayPath && relayUid ? { binaryPath: relayPath, serverUid: Number(relayUid) } : undefined;
   // One gateway client serves delegation, resolution, the inbox listing and closure: the Cognate SDK owns the wire.
   const seaForge =
     approvals !== undefined || (configured.mode === "sea-forge" && configured.authority !== undefined)
-      ? new SeaForgeAuthority({ socketPath: delegationSocket, actor: serviceActor, requestIdPrefix: "horizon", ...(approvals?.timeoutMs === undefined ? {} : { timeoutMs: approvals.timeoutMs }) })
+      ? new SeaForgeAuthority({
+          socketPath: delegationSocket,
+          actor: serviceActor,
+          requestIdPrefix: "horizon",
+          ...(approvals?.timeoutMs === undefined ? {} : { timeoutMs: approvals.timeoutMs }),
+          ...(ledgerTrust === undefined ? {} : { ledgerTrust }),
+          ...(receiptRelay === undefined || options.governance !== undefined ? {} : { receiptRelay }),
+        })
       : undefined;
   const governance: GovernanceOptions =
     configured.mode === "sea-forge"
@@ -603,6 +647,11 @@ export async function createApplication(
                   actors: () => operatorActors,
                   serverPrincipalId: caller.actor.id,
                   client: options.delegationClient ?? seaForge!,
+                  // Direct path (#190): governance derived from the environment carries Cognate's own unverified
+                  // client, so non-operator decides route through the ledger-trust client above. An explicitly
+                  // supplied authority (the test seam) keeps deciding directly, and its non-decide methods
+                  // (evidence, settlement, relay receipts) stay reachable through the wrapper either way.
+                  ...(options.governance === undefined && options.delegationClient === undefined ? { directClient: seaForge! } : {}),
                 }),
               }),
         }
@@ -615,11 +664,11 @@ export async function createApplication(
       ? undefined
       : options.realityTrace === null
         ? undefined
-        : (options.realityTrace ?? realityTraceFromEnv(process.env, defaultRealityTraceRepo(options.storePath ?? process.env.HORIZON_STORE ?? loaded.config.runtime_store)));
+        : (options.realityTrace ?? realityTraceFromEnv(process.env, defaultRealityTraceRepo(openedStorePath)));
   // Design v3, section 2: one local writer per desk database. The store is opened and the writer lock taken before any runtime, recovery
   // worker, projection runner or poller is built, so a second desk on the same store is refused before it touches the outbox. A read-only
   // open reads through a guard that refuses writes, and takes no lock and gives none up.
-  const storeFile = assertStoreBoundary(loaded.config, options.storePath ?? loaded.config.runtime_store);
+  const storeFile = assertStoreBoundary(loaded.config, openedStorePath);
   // The process-level lock file comes before any open of the store: opening a store at an older schema migrates it, so a second desk
   // must be refused before that open (R3-4). The store's own record lock below stays as a second check.
   let storeLock: StoreLockFile | undefined;

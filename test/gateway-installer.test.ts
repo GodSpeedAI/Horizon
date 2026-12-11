@@ -33,6 +33,7 @@ const PLAN_ROWS = [
       "dir\tgodspeed-sea-forge\tgodspeed-sea-forge\t711\t/var/lib/godspeed-sea-forge",
       "dir\tgodspeed-sea-forge\tgodspeed-sea-forge\t0700\t/var/lib/godspeed-sea-forge/realitytrace/data",
       "dir\tgodspeed-sea-forge\tgodspeed-sea-forge\t0700\t/var/lib/godspeed-sea-forge/realitytrace/state",
+      "dir\tgodspeed-sea-forge\tgodspeed-sea-forge\t0700\t/var/lib/godspeed-sea-forge/ledger-signing",
       "worlds\troot\tgodspeed-sock\t/var/lib/godspeed-sea-forge/worlds\truntime/domain",
       "dir\tgodspeed-horizon\tgodspeed-horizon\t0700\t/var/lib/godspeed-horizon",
       "place-bun\troot\troot\t0755\t/usr/local/lib/godspeed-horizon/bin/bun",
@@ -546,5 +547,36 @@ describe("deployed copy is verified again after the copy", () => {
       expect(existsSync(dst)).toBe(false);
       expect(readdirSync(join(dst, "..")).filter((n) => n.includes(".new-"))).toEqual([]);
     }
+  });
+});
+
+describe("ledger-trust fingerprint (#190 D6): the published public key's SHA-256 for owner compare", () => {
+  const trust = (obj: unknown) => {
+    const p = join(tmp("trust"), "sea-forge.sock.ledger-trust.json");
+    writeFileSync(p, typeof obj === "string" ? obj : JSON.stringify(obj));
+    return p;
+  };
+
+  test("--fingerprint-trust prints the SHA-256 of the raw public key, agreeing with gateway-setup.ts", async () => {
+    const { ledgerTrustFingerprint } = await import("../scripts/gateway-setup.ts");
+    const doc = { key_id: "horizon-gateway-1", algorithm: "ed25519", public_key: "07".repeat(32) };
+    const r = Bun.spawnSync(["bash", SCRIPT, "--fingerprint-trust", trust(doc)]);
+    expect(r.exitCode).toBe(0);
+    expect(r.stdout.toString()).toContain(`ledger-trust fingerprint (sha256 of public key): ${ledgerTrustFingerprint(doc)}`);
+    expect(r.stdout.toString()).toContain("key_id horizon-gateway-1");
+  });
+
+  test("--fingerprint-trust refuses a malformed trust file and a missing file", () => {
+    const bad = Bun.spawnSync(["bash", SCRIPT, "--fingerprint-trust", trust({ key_id: "x", algorithm: "rsa", public_key: "00" })]);
+    expect(bad.exitCode).toBe(1);
+    expect(bad.stderr.toString()).toMatch(/algorithm|public_key/);
+    const missing = Bun.spawnSync(["bash", SCRIPT, "--fingerprint-trust", join(tmp("notrust"), "nope.json")]);
+    expect(missing.exitCode).toBe(1);
+  });
+
+  test("the apply path prints the fingerprint from the socket's trust file when one exists", () => {
+    const script = readFileSync(SCRIPT, "utf8");
+    expect(script).toContain("print_ledger_trust_fingerprint");
+    expect(script).toContain(".ledger-trust.json");
   });
 });
