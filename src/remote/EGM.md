@@ -22,7 +22,9 @@ vendored QR encoder.
 
 - `server.ts`: `REMOTE_SCHEMA = "horizon.remote/1"` `[server.ts:REMOTE_SCHEMA]`; `RemoteDeps` — the
   reads and write paths the listener borrows from the application (`workspace`, `chrome`, `position`,
-  `approvalIntent`, `resolveApproval`, `commitAction`, `settle`, `openCase`)
+  `approvalIntent`, `resolveApproval`, `commitAction`, `settle`, `openCase` — the keeper-only
+  case-open delegation; the same-named local Horizon writer was retired in #227, so a phone open
+  never writes a local case record and never falls back to one when the keeper is absent)
   `[server.ts:RemoteDeps]`; `RemoteStatus`
   (`state: "off" | "waiting" | "expired" | "connected" | "restoring"`, `generation`, `expires_at`,
   `device`, `public_url`, `reachable`) `[server.ts:RemoteStatus]`; `labelOf(userAgent)`
@@ -152,7 +154,8 @@ vendored QR encoder.
   and `settle` `[server.ts:route]` `[server.ts:command]`.
 - Delegated application writes: `deps.openCase`, `deps.commitAction`, `deps.resolveApproval` and
   `deps.settle` are invoked under the operator's identity, so a phone action is the cockpit action
-  `[server.ts:RemoteDeps]`.
+  `[server.ts:RemoteDeps]`. `deps.openCase` reaches the case keeper only (#227): opening a case
+  from the phone writes no local `horizon-cases` record, in success or in refusal.
 - Timers: `Bun.serve` interval every second drives the SSE tick and heartbeat, cleared on stream cancel
   `[server.ts:events]`.
 - Randomness and hashing: `randomBytes` for tokens, pairing secrets and CSP nonces; `randomUUID` for

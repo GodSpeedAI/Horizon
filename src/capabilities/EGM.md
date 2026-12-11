@@ -61,8 +61,11 @@ register and leaves authority and settlement to SEA-Forge and the obligation flo
   `[contract-upgrade.ts:SuspendedIntentError]`.
 - `workspace-records.ts`: `CASE_COLLECTION = "horizon-cases"`, `ONBOARDING_COLLECTION =
   "horizon-onboarding"`, `CASE_PURPOSE_MAX = 200` `[workspace-records.ts:CASE_PURPOSE_MAX]`;
-  `OpenCase`, `PurposeCheck`, `checkPurpose`, `openCase`, `latestCase`, `setOnboardingSkipped`,
-  `onboardingSkipped` `[workspace-records.ts:checkPurpose]`.
+  `OpenCase`, `PurposeCheck`, `checkPurpose`, `latestCase`, `setOnboardingSkipped`,
+  `onboardingSkipped` `[workspace-records.ts:checkPurpose]`. `horizon-cases` is a legacy
+  read-only collection since #227: the local case writer (`openCase`) was hard-deleted, rows
+  stay readable under their original keys through `latestCase`, and new cases exist only
+  through the case keeper.
 - `remote-records.ts`: `DEVICE_COLLECTION = "horizon-remote-devices"`, `AUDIT_COLLECTION =
   "horizon-remote-audit"` `[remote-records.ts:DEVICE_COLLECTION]`; `RemoteDevice` with
   `credential_id`, base64url `public_key`, `sign_count`, `generation`, `revoked_at`
@@ -108,16 +111,17 @@ register and leaves authority and settlement to SEA-Forge and the obligation flo
 - Durable store commits: intent events and the intent index `[navigation-intent.ts:appendIntentRecord]`,
   attempt events and the audit record `[navigation-intent.ts:appendIntentAttempt]`, the pending record
   plus its capacity reservation in one commit `[pending-intent.ts:reservePendingIntent]`, settlement
-  event plus record `[navigation-settlement.ts:appendSettlement]`, case and onboarding upserts
-  `[workspace-records.ts:openCase]`, device rows and remote audit rows
+  event plus record `[navigation-settlement.ts:appendSettlement]`, onboarding upserts
+  `[workspace-records.ts:setOnboardingSkipped]` (legacy `horizon-cases` rows are read only since
+  #227 — no case write remains here), device rows and remote audit rows
   `[remote-records.ts:auditRemote]`, the store marker `[capacity-ledger.ts:markStore]`, suspension
   records `[contract-upgrade.ts:activateContract]`.
 - Store reads/streams: `readStream(INTENT_STREAM)`, `readStream(INTENT_ATTEMPT_STREAM)`,
   `readStream(SETTLEMENT_STREAM)`, `listRecords("runs")` and `readStream("run-<id>")`
   `[contract-upgrade.ts:listRunSummaries]`.
 - Clock and identifier generation: `new Date().toISOString()` `[navigation-intent.ts:appendIntentRecord]`,
-  `randomUUID()` for event ids and `case:${randomUUID()}` / `remote-audit:${randomUUID()}`
-  `[workspace-records.ts:openCase]` `[remote-records.ts:auditRemote]`; `activateContract` takes an
+  `randomUUID()` for event ids and `remote-audit:${randomUUID()}`
+  `[remote-records.ts:auditRemote]` (the retired local case writer's `case:${randomUUID()}` is gone, #227); `activateContract` takes an
   explicit `now: Date` `[contract-upgrade.ts:activateContract]`.
 - Process-level memoization: `backfillIntentIndex` indexes pre-existing intents once per store per
   process via a `WeakSet` `[navigation-intent.ts:backfillIntentIndex]`.

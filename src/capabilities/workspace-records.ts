@@ -1,17 +1,20 @@
 /**
- * Durable first-run state for the cockpit: the operator's cases and the operator's skip choice.
+ * Durable first-run state for the cockpit: the operator's skip choice, the presenting switch,
+ * and the legacy local cases recorded before the case keeper replaced the local writer (#227).
  *
- * Both are record collections, so a read is one listing and a write is a versioned upsert. Nothing
+ * Legacy cases are read-only forever: this module only reads them (`latestCase`); no production
+ * code writes `horizon-cases` any more, and opening a case never writes a local record. Nothing
  * else about onboarding is stored: each step is derived from configuration and from these records.
  */
-import { randomUUID } from "node:crypto";
-import type { DurableStore, Json } from "@godspeedai/cognate-events";
+import type { DurableStore } from "@godspeedai/cognate-events";
 
+/** Legacy local cases: read-only since #227. Rows stay readable under their original keys; no writer remains. */
 export const CASE_COLLECTION = "horizon-cases";
 export const ONBOARDING_COLLECTION = "horizon-onboarding";
 /** The purpose is one line; longer text is refused, never silently cut. */
 export const CASE_PURPOSE_MAX = 200;
 
+/** A legacy local case row, in the shape the retired local writer left it. Kept for reading only. */
 export interface OpenCase {
   readonly case_ref: string;
   readonly purpose: string;
@@ -28,7 +31,7 @@ export interface OpenCase {
 
 export type PurposeCheck = { readonly ok: true; readonly purpose: string } | { readonly ok: false; readonly code: "empty" | "too_long" };
 
-/** Trim, then require one non-empty line within the limit. The result is what gets stored. */
+/** Trim, then require one non-empty line within the limit. The result is what the caller passes on. */
 export function checkPurpose(raw: unknown): PurposeCheck {
   const purpose = typeof raw === "string" ? raw.trim() : "";
   if (purpose === "") return { ok: false, code: "empty" };
@@ -36,26 +39,7 @@ export function checkPurpose(raw: unknown): PurposeCheck {
   return { ok: true, purpose };
 }
 
-export async function openCase(
-  store: DurableStore,
-  options: { readonly tenant: string; readonly operator: string; readonly attributed_operator?: string; readonly purpose: string; readonly now: Date },
-): Promise<OpenCase> {
-  const value: OpenCase = {
-    case_ref: `case:${randomUUID()}`,
-    purpose: options.purpose,
-    opened_at: options.now.toISOString(),
-    operator: options.operator,
-    ...(options.attributed_operator === undefined ? {} : { attributed_operator: options.attributed_operator }),
-    tenant: options.tenant,
-  };
-  await store.commit({
-    appends: [],
-    records: [{ collection: CASE_COLLECTION, id: value.case_ref, expectedVersion: 0, value: value as unknown as { readonly [key: string]: Json } }],
-  });
-  return value;
-}
-
-/** The most recently opened case for this tenant, or null when none has been opened. */
+/** The most recently opened legacy case for this tenant, or null when none has been opened. */
 export async function latestCase(store: DurableStore, tenant: string): Promise<OpenCase | null> {
   let latest: OpenCase | null = null;
   for (const row of await store.listRecords(CASE_COLLECTION, { tenant })) {
