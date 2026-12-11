@@ -170,6 +170,12 @@ export function ConversationView({ ui, dispatch, panels, conversation, onConfirm
     setProblem(result.ok ? null : result.message);
   };
   const retry = async (row: ConversationRow): Promise<void> => {
+    // A hand-off row that still carries its draft retries by previewing that same draft again:
+    // Confirm then sends the identical hand off (the kept step replays, nothing is added twice).
+    if ((row.kind === "handoff" || row.kind === "handoff-proposal") && row.refs.draft_id !== undefined) {
+      onConfirm(row);
+      return;
+    }
     if (row.refs.case_id === undefined || conversation.retryStart === undefined) return;
     setBusyRow(row.row_id);
     const result = await conversation.retryStart(row.refs.case_id);

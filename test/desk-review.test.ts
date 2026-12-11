@@ -65,13 +65,15 @@ const review = async (assign: boolean, stepId: string) => {
 };
 
 describe("Run a review", () => {
-  test("run a review is refused at this freeze: no review step is added", async () => {
+  test("run a review adds the review step and gives nothing to an agent", async () => {
     adds.length = 0;
+    converse.length = 0;
     const result = await review(false, "draft_note");
-    // The preview still names what could be reviewed; the send is refused before any step is added (R5-01).
-    expect(result.status).toBe(403);
-    expect(result.body.outcome).toBe("refused");
-    expect(adds).toHaveLength(0);
+    // The preview names what could be reviewed; the gate is lifted (2026-12-11, Slice A), so
+    // the send adds the review step.
+    expect(result.status).toBe(200);
+    expect(result.body.ok).toBe(true);
+    expect(adds).toHaveLength(1);
     expect(converse).toHaveLength(0);
   });
 
@@ -82,21 +84,25 @@ describe("Run a review", () => {
     expect(adds).toHaveLength(0);
   });
 
-  test("a review assigned to an agent is refused too, and no agent is given anything", async () => {
+  test("a review assigned to an agent adds the step and gives it to the agent with the reviewed assignment", async () => {
     converse.length = 0;
+    adds.length = 0;
     const result = await review(true, "draft_note");
-    expect(result.status).toBe(403);
-    expect(converse).toHaveLength(0);
+    expect(result.status).toBe(200);
+    expect(adds).toHaveLength(1);
+    expect(converse).toHaveLength(1);
+    expect(converse[0]).toMatchObject({ reviews: `assign:${CASE}:draft_note` });
   });
 
-  test("an ordinary Hand off is refused and passes no reviewed assignment", async () => {
+  test("an ordinary Hand off assigned to an agent passes no reviewed assignment", async () => {
     converse.length = 0;
     adds.length = 0;
     const { draftId } = (await app.get("/desk/draft")) as { draftId: string };
     const preview = await (await app.post("/desk/handoff/preview", { draft_id: draftId, text: "Fix the checkout total" })).json();
     const sent = await app.post("/desk/handoff", { draft_id: draftId, text: "Fix the checkout total", plan_precondition: preview.preview.plan_precondition, assign: true });
-    expect(sent.status).toBe(403);
-    expect(adds).toHaveLength(0);
-    expect(converse).toHaveLength(0);
+    expect(sent.status).toBe(200);
+    expect(adds).toHaveLength(1);
+    expect(converse).toHaveLength(1);
+    expect(converse[0]).not.toHaveProperty("reviews");
   });
 });

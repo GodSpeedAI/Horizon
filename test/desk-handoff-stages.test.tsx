@@ -53,7 +53,7 @@ afterAll(async () => {
   keeper.stop();
 });
 
-async function refusedSend(text: string, assign: boolean): Promise<{ status: number; body: Record<string, any> }> {
+async function sendHandoff(text: string, assign: boolean): Promise<{ status: number; body: Record<string, any> }> {
   plan = [];
   replies.clear();
   const { draftId } = await app.get("/desk/draft");
@@ -62,9 +62,9 @@ async function refusedSend(text: string, assign: boolean): Promise<{ status: num
   return { status: sent.status, body: (await sent.json()) as Record<string, any> };
 }
 /**
- * A row as the desk writes one. The send path that produced these rows is refused at this freeze
- * (R5-01), so the stages are built here from the row model the desk's conversation keeps; the
- * component below is what these tests are about.
+ * A row as the desk writes one. The first test below drives a real send (the gate is lifted,
+ * 2026-12-11 Slice A) and reads the row the desk settled; the rest build rows from the row
+ * model the desk's conversation keeps.
  */
 const rowOf = (name: string, stages: readonly RowStage[], status: "done" | "partial"): ConversationRow => ({
   row_id: `row-${name}`,
@@ -82,18 +82,23 @@ const draw = (rows: ConversationRow[]): string => renderToStaticMarkup(<Desk ui=
 const words = (html: string): string => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
 describe("hand off stages", () => {
-  test("a refused send leaves one hand off row, refused, with no stage claimed", async () => {
+  test("a sent hand off leaves one done hand off row with Sent, Started and Given to an agent done", async () => {
     advanceFails = false; assignFails = false; finished = false;
-    const { status, body } = await refusedSend("Fix the totals", true);
-    expect(status).toBe(403);
-    expect(body.outcome).toBe("refused");
-    // Nothing reached the case keeper, so no stage is shown as done.
-    expect(plan).toEqual([]);
+    const { status, body } = await sendHandoff("Fix the totals", true);
+    expect(status).toBe(200);
+    expect(body.ok).toBe(true);
+    // The step reached the case keeper and the case was started.
+    expect(plan).toHaveLength(1);
     const rows = ((await app.get("/desk/conversation")).rows as ConversationRow[]).filter((r) => r.kind === "handoff" && r.words === "Fix the totals");
-    const refused = rows.filter((r) => r.status === "refused");
-    expect(refused.length).toBeGreaterThanOrEqual(1);
-    expect(refused[0]!.stages).toBeUndefined();
-    expect(refused[0]!.outcome).toContain("refused at this release");
+    const done = rows.filter((r) => r.status === "done");
+    expect(done.length).toBeGreaterThanOrEqual(1);
+    expect(done[0]!.stages?.map((g) => [g.name, g.status])).toEqual([
+      ["Sent", "done"],
+      ["Started", "done"],
+      ["Given to an agent", "done"],
+      ["Result seen", "unseen"],
+    ]);
+    expect(done[0]!.outcome).toContain("Handed off:");
   });
 
   test("everything worked: Sent, Started and Given to an agent are done, and Result seen is not seen yet", () => {
