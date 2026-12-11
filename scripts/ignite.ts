@@ -19,6 +19,7 @@ import { createHash } from "node:crypto";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { CELL_POLICY } from "../src/adapters/sea-forge-case.ts";
+import { installSeedTemplates } from "./seed-data/install-templates.ts";
 import { loadWorld } from "../src/adapters/semantic.ts";
 import { DEFAULT_OPERATOR_REF } from "../src/config/load.ts";
 import { NAVIGATION_INTENT_COMMIT } from "../src/capabilities/navigation-intent.ts";
@@ -135,6 +136,12 @@ ${approve ? "    requires_approval: true\n" : ""}    actor_role: service
 `,
   );
 }
+
+// The case templates a fresh cell offers (`case_entry_options`): materialized through the same copy path
+// the seed port uses, so an ignite cell never starts with an empty catalog (#224 R5). Re-running keeps
+// matching bytes and replaces only files this checkout changed.
+const installedTemplates = installSeedTemplates(cell);
+if (installedTemplates.length > 0) console.log(`ignite: installed case templates: ${installedTemplates.join(", ")}`);
 
 // Gateway identity: explicit configuration, never derived from the launching process.
 const gatewayFile = join(cell, "gateway.json");

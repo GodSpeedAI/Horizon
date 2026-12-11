@@ -772,7 +772,8 @@ schemas:
   params.horizon_case_open:
     fields:
       - { name: purpose, type: string }
-    rule: "The person's reason for opening the case. It is required: an empty purpose is refused."
+      - { name: template_ref, type: string }
+    rule: "The kind of case chosen from the keeper's offered templates, and the person's reason for opening it. The template choice is required; the purpose is passed only when the chosen template declares a purpose parameter, and is refused when empty for such a template."
 
   # The phone's own parameter schemas. The desktop's surface intent names a transport and a node;
   # the phone names the frame it rendered against and the action it was offered. The phone's

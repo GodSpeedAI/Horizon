@@ -153,9 +153,23 @@ export interface InspectionAnswer {
   readonly retrieval: WorkspaceRetrieval | null;
 }
 
+/** One kind of case the keeper offers (`case_entry_options`), as the open-case form offers it. */
+export interface CaseTemplateOption {
+  readonly template_ref: string;
+  readonly description: string | null;
+  /** Whether the template declares a `purpose` parameter the form's purpose line is passed as. */
+  readonly hasPurpose: boolean;
+}
+
 export interface HomeState {
   readonly onboarding: { readonly visible: boolean; readonly skipped: boolean; readonly steps: readonly WorkspaceOnboardingStep[] };
   readonly caseError: string | null;
+  /** The case keeper's own words behind `caseError` (preflight blockers, a refusal's reason), verbatim. */
+  readonly caseErrorText: string | null;
+  /** The templates a new case can start from; empty when none is available. */
+  readonly caseTemplates: readonly CaseTemplateOption[];
+  /** Why no case can be opened (keeper not set up, unreachable, no templates), in words for the form. */
+  readonly caseTemplatesUnavailable: string | null;
   readonly moves: readonly WorkspaceMove[];
   readonly receipt: { readonly intent_id: string; readonly found: boolean; readonly move: WorkspaceMove | null } | null;
   readonly assurance: string;

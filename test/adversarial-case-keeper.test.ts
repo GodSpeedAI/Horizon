@@ -219,7 +219,7 @@ describe("case keeper adversarial: a write is never lost or doubled", () => {
     await listCases(keeper);
     await commit(keeper, commitRequest);
     expect(live!.received[0]).not.toHaveProperty("on_behalf_of");
-    expect(live!.received[1]).toMatchObject({ verb: "case_commit", actor: service, on_behalf_of: operator, preconditions: pre });
+    expect(live!.received[1]).toMatchObject({ verb: "case_commit", actor: service, on_behalf_of: operator, preconditions: pre, policy: CELL_POLICY });
   });
 
   test("a dry run changes nothing and returns the digest to carry into the real call", async () => {

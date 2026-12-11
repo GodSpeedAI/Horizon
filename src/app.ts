@@ -16,7 +16,7 @@ import { ECONOMICS_SCHEMA } from "./economics/model.ts";
 import type { LoadedConfig, OperatorsConfig } from "./config/types.ts";
 import { assertStoreBoundary, createHorizonRuntime, openReadOnlyStore, type HorizonRuntime } from "./runtime/create.ts";
 import { appendIntentAttempt, appendIntentRecord, createFrameRegister, NAVIGATION_INTENT_COMMIT, navigationIntentComponent, readIntentAttempts, readIntentRecords, type FrameRegister, type IntentAttempt } from "./capabilities/navigation-intent.ts";
-import { checkPurpose, latestCase, onboardingSkipped, openCase, setOnboardingSkipped } from "./capabilities/workspace-records.ts";
+import { checkPurpose, latestCase, onboardingSkipped, setOnboardingSkipped } from "./capabilities/workspace-records.ts";
 import { CONTRACT_VERSION, contractVersionOf } from "./capabilities/capacity-ledger.ts";
 import { activateContract } from "./capabilities/contract-upgrade.ts";
 import { decideLesson, listLessons, proposeLesson } from "./capabilities/lessons.ts";
@@ -102,7 +102,7 @@ import { BAD_REQUEST_ID_WORDS, REQUEST_ID_REQUIRED_WORDS, REUSED_REQUEST_WORDS, 
 import { answerRowOf, appendRow, discardRow, listConversation, newRowRecord, panelRowOf, planAppend, planUpdate, settleDraftRow } from "./capabilities/conversation.ts";
 import { answerEcho, cleanAgentName, MAX_WAITING_PROPOSALS, TOO_MANY_PROPOSALS, WAITING_FOR_AGENT, type ConversationRow, type RowSource, type RowStage } from "./ui/desk/conversation-model.ts";
 import { listLabels, putLabel, type RunLabel } from "./capabilities/labels.ts";
-import { CASE_COLLECTION, presentingOn, setPresenting } from "./capabilities/workspace-records.ts";
+import { CASE_COLLECTION, presentingOn, setPresenting, UI_STATE_COLLECTION } from "./capabilities/workspace-records.ts";
 import { NoteRefused, getNote, listCase, listDay, listDays, listTags, noteHistory, saveNote, search as searchNotes, type Who } from "./capabilities/notes.ts";
 import { assign as assignToAgent, assignmentId, deriveCaseHandoff, keyState, workshopAccess, type Access } from "./adapters/workshop.ts";
 import { refused as attemptRefused, requestIdFor } from "./adapters/request-id.ts";
@@ -114,11 +114,11 @@ import { boardWrites, deskScopeOf, loadBoard, movedStoredQuestion, PANEL_LOAD_WO
 import { currentDraft, handoffItem, handoffRequestId, handoffStepId, nextDraft, saveDraft, stepNameOf, validDraftId, DRAFT_TEXT_MAX } from "./capabilities/handoff.ts";
 import { readableTitle } from "./ui/desk/banned-words.ts";
 import { agentRowsOf, agentSearchOf, agentStateOf, WITHHELD_WORDS } from "./ui/desk/agent-view.ts";
-import { caseTitle, matches, partsOf, plainWords, sourcesOf, type DeskCase, type DecideState, type DecisionCardData, type PanelsData, type DeskState, type HomeState, type SearchResult } from "./ui/desk/model.ts";
+import { caseTitle, matches, partsOf, plainWords, sourcesOf, type CaseTemplateOption, type DeskCase, type DecideState, type DecisionCardData, type PanelsData, type DeskState, type HomeState, type SearchResult } from "./ui/desk/model.ts";
 import { confirmedDecision, failedDecision } from "./ui/desk/decision-words.ts";
 import { buildDecide, waitingCount, type CaseApprovals, type HumanStepInput } from "./ui/desk/decide-build.ts";
 import { conflictLogLines } from "./ui/desk/conflict-model.ts";
-import { addItem, advance as caseAdvance, detailsOf, entryOptions, approvalList, caseDigest, caseSteps, decide as caseKeeperDecide, humanTaskComplete, listCases, type CaseKeeper, type CaseLine } from "./adapters/sea-forge-case.ts";
+import { addItem, advance as caseAdvance, commit as caseCommit, detailsOf, entryOptions, approvalList, caseDigest, caseSteps, decide as caseKeeperDecide, humanTaskComplete, listCases, preflight as casePreflight, reasonOf, type CaseKeeper, type CaseLine, type RecordDigest, type TemplateLine } from "./adapters/sea-forge-case.ts";
 import { activeHolds, checkReason, putHold, recordDecision } from "./capabilities/decisions.ts";
 import { recordRefusal } from "./capabilities/refusals.ts";
 import { caseItems, costSource, orderWork, sessionItems, type AcceptedKnowledge, type WorkData } from "./ui/desk/work-build.ts";
@@ -1649,11 +1649,20 @@ export async function createApplication(
     const committed = (await readIntentRecords(store)).some((entry) => entry.event.tenant === caller.tenant);
     const current = await latestCase(store, caller.tenant);
     const skipped = await onboardingSkipped(store, caller.tenant, caller.actor.id);
+    // A case running at the keeper is the open case; a legacy local case is shown only while none is (#224).
+    let openCaseChrome = current === null ? null : { case_ref: current.case_ref, purpose: current.purpose, opened_at: current.opened_at };
+    if (caseKeeper !== null) {
+      const listed = await keeperCases();
+      if (listed?.kind === "ok") {
+        const open = listed.value.cases.filter(isOpenCase).sort((a, b) => (a.created_at < b.created_at ? 1 : -1))[0] ?? null;
+        if (open !== null) openCaseChrome = { case_ref: `case:${open.case_id}`, purpose: await titleOf(open), opened_at: open.created_at };
+      }
+    }
     return {
       approvalAssurance: approvalAssuranceOf(process.env.HORIZON_APPROVAL_ASSURANCE),
       status: statusOf({ worldRef: world.worldRef, governed: status.governed, realitytrace: status.realitytrace, approvals: status.approvals, operator: caller.actor.id }),
-      onboarding: onboardingOf({ governed: status.governed, realitytrace: status.realitytrace, caseOpen: current !== null, committed, skipped }),
-      openCase: current === null ? null : { case_ref: current.case_ref, purpose: current.purpose, opened_at: current.opened_at },
+      onboarding: onboardingOf({ governed: status.governed, realitytrace: status.realitytrace, caseOpen: openCaseChrome !== null, committed, skipped }),
+      openCase: openCaseChrome,
       caseError: options.caseError ?? null,
       receipt: options.receipt ? await receiptFor(options.receipt) : null,
       moves: await recentMoves(),
@@ -1821,7 +1830,6 @@ export async function createApplication(
   // description is read once per template (and again, at most every 30 s, while some template is still unknown).
   const caseTemplate = new Map<string, string | null>();
   const templateWords = new Map<string, string | null>();
-  let templatesAt = 0;
   async function titleOf(c: CaseLine): Promise<string> {
     const fallback = caseTitle(c.summary, c.created_at);
     if (caseKeeper === null) return fallback;
@@ -1832,10 +1840,9 @@ export async function createApplication(
     }
     const ref = caseTemplate.get(c.case_id) ?? null;
     if (ref === null) return fallback;
-    if (!templateWords.has(ref) && Date.now() - templatesAt > 30_000) {
-      templatesAt = Date.now();
-      const options = await entryOptions(caseKeeper);
-      if (options.kind === "ok") for (const t of options.value.templates) templateWords.set(t.template_ref, t.description);
+    if (!templateWords.has(ref)) {
+      const { templates } = await templateLines();
+      for (const t of templates) templateWords.set(t.template_ref, t.description);
     }
     const description = templateWords.get(ref);
     return readableTitle(description, ref) ?? fallback;
@@ -1852,6 +1859,165 @@ export async function createApplication(
     return [...own, ...theirs].sort((a, b) => (a.opened_at < b.opened_at ? 1 : -1));
   }
 
+  // ---- Opening a managed case (#224): the keeper's preflight, then its commit. No local case is ever created here. ----
+
+  type CaseErrorCode = "empty" | "too_long" | "template_required" | "template_unknown" | "keeper_unavailable" | "no_templates" | "preflight" | "refused" | "stale" | "unreachable" | "pending";
+  type CaseOpenResult = { readonly kind: "ok"; readonly case_id: string } | { readonly kind: "error"; readonly code: CaseErrorCode; readonly words: string; readonly text: string | null };
+  const caseOpenError = (code: CaseErrorCode, words: string, text: string | null = null): CaseOpenResult => ({ kind: "error", code, words, text });
+
+  const NO_TEMPLATES_WORDS = "No case templates available. Nothing can be opened until a template is installed.";
+  let templateLinesCache: { readonly at: number; readonly templates: readonly TemplateLine[] } | null = null;
+  let templateLinesInflight: Promise<{ readonly templates: readonly TemplateLine[]; readonly unavailable: string | null }> | null = null;
+  /**
+   * The keeper's offered templates, asked at most every 30 s (a poll must not hammer the keeper), shared by
+   * case titles and the open-case form so the keeper is asked once, however many titles ask at once. A
+   * failure is not cached: the form says why it is unavailable now and recovers on the next poll.
+   */
+  async function templateLines(): Promise<{ readonly templates: readonly TemplateLine[]; readonly unavailable: string | null }> {
+    if (caseKeeper === null) return { templates: [], unavailable: "The case keeper is not set up here, so no case can be opened from this desk." };
+    if (templateLinesCache !== null && Date.now() - templateLinesCache.at < 30_000) {
+      return { templates: templateLinesCache.templates, unavailable: templateLinesCache.templates.length === 0 ? NO_TEMPLATES_WORDS : null };
+    }
+    if (templateLinesInflight !== null) return templateLinesInflight;
+    templateLinesInflight = (async () => {
+      const outcome = await entryOptions(caseKeeper);
+      if (outcome.kind !== "ok") return { templates: [], unavailable: outcome.words };
+      templateLinesCache = { at: Date.now(), templates: outcome.value.templates };
+      return { templates: outcome.value.templates, unavailable: outcome.value.templates.length === 0 ? NO_TEMPLATES_WORDS : null };
+    })();
+    try {
+      return await templateLinesInflight;
+    } finally {
+      templateLinesInflight = null;
+    }
+  }
+
+  /** What the open-case form can offer: the shared template list, with purpose declared per template. */
+  async function caseTemplateOptions(): Promise<{ readonly templates: CaseTemplateOption[]; readonly unavailable: string | null }> {
+    const { templates, unavailable } = await templateLines();
+    return { templates: templates.map((t): CaseTemplateOption => ({ template_ref: t.template_ref, description: t.description, hasPurpose: "purpose" in t.parameters })), unavailable };
+  }
+
+  interface CaseOpenSlot {
+    readonly state: "pending" | "refused" | "done";
+    readonly request_id: string;
+    readonly base: string;
+    readonly template_ref: string;
+    readonly params: Readonly<Record<string, string>>;
+    readonly preconditions: { readonly records: readonly RecordDigest[] };
+  }
+
+  const caseOpenLocks = new Map<string, Promise<void>>();
+  async function withCaseOpenLock<T>(key: string, run: () => Promise<T>): Promise<T> {
+    const prior = caseOpenLocks.get(key) ?? Promise.resolve();
+    let release: () => void = () => undefined;
+    const current = new Promise<void>((resolve) => (release = resolve));
+    caseOpenLocks.set(key, prior.then(() => current));
+    await prior;
+    try {
+      return await run();
+    } finally {
+      release();
+    }
+  }
+
+  /**
+   * Open one managed case through the keeper: preflight first (a dry run that changes nothing), then commit
+   * under a persisted request id. The attempt `{request_id, template_ref, params, preconditions}` is stored in
+   * `horizon-ui-state` BEFORE the commit, so a retry after a lost reply resends the byte-identical body under
+   * the same id and the keeper replays instead of opening a second case; the id is bumped only after a definite
+   * refusal (`request-id.ts`). `templateRef` undefined is the phone path, which has no template choice: the
+   * first offered template declaring a purpose parameter, else the first offered. The desk always passes its
+   * explicit choice ("" when the form sent none, refused as `template_required`).
+   */
+  async function openManagedCase(input: { readonly templateRef?: string; readonly purpose: string }): Promise<CaseOpenResult> {
+    if (input.templateRef === "") return caseOpenError("template_required", "Choose a kind of case.");
+    if (caseKeeper === null) return caseOpenError("keeper_unavailable", "The case keeper is not set up here, so no case can be opened. Nothing was changed.");
+    const options = await entryOptions(caseKeeper);
+    if (options.kind !== "ok") {
+      if (options.kind === "unreachable") return caseOpenError("unreachable", options.words);
+      if (options.kind === "stale") return caseOpenError("stale", options.words);
+      return caseOpenError("refused", options.words, options.reason);
+    }
+    const templates = options.value.templates;
+    if (templates.length === 0) return caseOpenError("no_templates", "No case templates available, so no case can be opened. Nothing was changed.");
+    const selected =
+      input.templateRef !== undefined
+        ? templates.find((t) => t.template_ref === input.templateRef) ?? null
+        : (templates.find((t) => "purpose" in t.parameters) ?? templates[0]!);
+    if (selected === null) return caseOpenError("template_unknown", "That kind of case is not offered. Choose one from the list.");
+    // The purpose line goes only where the template declares a purpose parameter (R3); the desk form disables
+    // the field with a visible hint for a template that does not, so it is never silently dropped there.
+    let params: Readonly<Record<string, string>> = {};
+    if ("purpose" in selected.parameters) {
+      const check = checkPurpose(input.purpose);
+      if (!check.ok) return caseOpenError(check.code, check.code === "empty" ? "The case cannot be blank." : "Keep the case to 200 characters or fewer.");
+      params = { purpose: check.purpose };
+    }
+    const preview = await casePreflight(caseKeeper, selected.template_ref, params);
+    if (preview.kind === "unreachable") return caseOpenError("unreachable", preview.words);
+    if (preview.kind === "stale") return caseOpenError("stale", preview.words);
+    if (preview.kind === "refused") return caseOpenError("refused", preview.words, preview.reason);
+    if (!preview.value.ok) return caseOpenError("preflight", "The case cannot be opened yet.", reasonOf({ errors: preview.value.errors }));
+    const planPrecondition = preview.value.plan_precondition;
+    if (planPrecondition === null) return caseOpenError("preflight", "The case cannot be opened yet.", "The case keeper gave no plan version code, so the case cannot be opened safely.");
+    const records: readonly RecordDigest[] = [planPrecondition];
+    const store = runtime.runtime.store;
+    const fingerprint = createHash("sha256").update(`${selected.template_ref}\n${Object.entries(params).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => `${k}=${v}`).join("\n")}`).digest("hex").slice(0, 16);
+    const slotKey = `case-open:${caller.tenant}:${caller.actor.id}:${fingerprint}`;
+    const sameRecords = (a: readonly RecordDigest[] | undefined): boolean => a !== undefined && JSON.stringify(a) === JSON.stringify(records);
+    return withCaseOpenLock(slotKey, async (): Promise<CaseOpenResult> => {
+      const row = await store.getRecord(UI_STATE_COLLECTION, slotKey);
+      const slot = (row?.value ?? null) as unknown as CaseOpenSlot | null;
+      let base: string;
+      let requestId: string;
+      if (slot !== null && slot.state === "pending" && slot.template_ref === selected.template_ref && sameRecords(slot.preconditions?.records)) {
+        // The earlier attempt's reply was lost (or never arrived): resend its body byte-identical, same id.
+        base = slot.base;
+        requestId = slot.request_id;
+        params = slot.params;
+      } else if (slot !== null && slot.state === "pending") {
+        // Same choices, but the plan changed under an attempt whose outcome is unknown. Sending a different
+        // body under that id would be refused as reused; say so instead of guessing which case exists.
+        return caseOpenError("pending", "An earlier attempt to open a case like this may already have been made. Check the cases list; opening again with the same choices finishes that attempt.");
+      } else {
+        base = slot !== null && slot.state === "refused" ? slot.base : `horizon:case-open:${randomUUID()}`;
+        requestId = await requestIdFor(store, caller.tenant, base);
+        const pending: CaseOpenSlot = { state: "pending", request_id: requestId, base, template_ref: selected.template_ref, params, preconditions: { records } };
+        await store.commit({ appends: [], records: [{ collection: UI_STATE_COLLECTION, id: slotKey, expectedVersion: row?.version ?? 0, value: pending as unknown as { readonly [key: string]: Json } }] });
+      }
+      const committed = await caseCommit(caseKeeper, { template_ref: selected.template_ref, params, request_id: requestId, preconditions: { records } });
+      const settle = async (state: CaseOpenSlot["state"]): Promise<void> => {
+        const current = await store.getRecord(UI_STATE_COLLECTION, slotKey);
+        const kept: CaseOpenSlot = { state, request_id: requestId, base, template_ref: selected.template_ref, params, preconditions: { records } };
+        await store.commit({ appends: [], records: [{ collection: UI_STATE_COLLECTION, id: slotKey, expectedVersion: current?.version ?? 0, value: kept as unknown as { readonly [key: string]: Json } }] }).catch(() => undefined);
+      };
+      if (committed.kind === "ok") {
+        const caseId = committed.value.case_id;
+        if (typeof caseId !== "string") {
+          await attemptRefused(store, caller.tenant, base, requestId);
+          await settle("refused");
+          return caseOpenError("refused", "The case keeper answered without a case number, so no case was opened. Nothing was changed.", reasonOf(committed.value));
+        }
+        await settle("done");
+        keeperCaseCache = null;
+        return { kind: "ok", case_id: caseId };
+      }
+      if (committed.kind === "stale") {
+        await attemptRefused(store, caller.tenant, base, requestId);
+        await settle("refused");
+        return caseOpenError("stale", committed.words);
+      }
+      if (committed.kind === "refused") {
+        await attemptRefused(store, caller.tenant, base, requestId);
+        await settle("refused");
+        return caseOpenError("refused", committed.words, committed.reason);
+      }
+      // Unreachable: the commit may have landed. The slot stays pending so the retry resends the same body.
+      return caseOpenError("unreachable", committed.words);
+    });
+  }
+
   async function deskState(params: URLSearchParams): Promise<DeskState> {
     const store = runtime.runtime.store;
     const now = clock();
@@ -1860,7 +2026,8 @@ export async function createApplication(
     const status = cockpitStatus();
     const openCaseNow = await latestCase(store, caller.tenant);
     const casesNow = await deskCases();
-    // With no case opened in Horizon, the newest case still running at the case keeper is the open case.
+    // The newest case still running at the case keeper is the open case; a legacy local case (kept readable
+    // and labelled) is the open case only while no keeper case is running (#224: it must not shadow one).
     const keeperOpen = casesNow.find((c) => c.source === "case keeper" && (c.state === "Running" || c.state === "Waiting for your approval")) ?? null;
     const presenting = await presentingOn(store, caller.tenant, caller.actor.id);
     const workshop = loaded.config.workshop ? keyState(loaded.config.workshop, now) : ({ state: "missing", days_left: null } as const);
@@ -1879,7 +2046,7 @@ export async function createApplication(
         org: caller.tenant,
         setup: loaded.setup ?? null,
         rules: world.worldRef === "" ? "" : statusOf({ worldRef: world.worldRef, governed: status.governed, realitytrace: status.realitytrace, approvals: status.approvals, operator: caller.actor.id }).world,
-        openCase: openCaseNow ? { case_ref: openCaseNow.case_ref, purpose: openCaseNow.purpose } : keeperOpen ? { case_ref: keeperOpen.case_ref, purpose: keeperOpen.purpose } : null,
+        openCase: keeperOpen ? { case_ref: keeperOpen.case_ref, purpose: keeperOpen.purpose } : openCaseNow ? { case_ref: openCaseNow.case_ref, purpose: openCaseNow.purpose } : null,
         waiting: waitingCount(decide),
         parts: health.parts,
         keyWarning: health.keyWarning,
@@ -1891,7 +2058,7 @@ export async function createApplication(
       cases: casesNow,
       tags: await listTags(store, deskWho),
       notes: await listDay(store, deskWho, day),
-      caseNotes: openCaseNow ?? keeperOpen ? await listCase(store, deskWho, (openCaseNow?.case_ref ?? keeperOpen!.case_ref)) : [],
+      caseNotes: keeperOpen ?? openCaseNow ? await listCase(store, deskWho, (keeperOpen?.case_ref ?? openCaseNow!.case_ref)) : [],
       activity: moves
         .filter((move) => move.at !== null && new Intl.DateTimeFormat("en-CA", { timeZone: deskTimeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(move.at)) === day)
         .map((move) => ({ id: `move:${move.intent_id}`, at: move.at as string, source: "Cases" as const, text: `${move.operation_ref}: ${move.decided.text}` }))
@@ -1987,11 +2154,18 @@ export async function createApplication(
     const committed = (await readIntentRecords(store)).some((entry) => entry.event.tenant === caller.tenant);
     const skipped = await onboardingSkipped(store, caller.tenant, caller.actor.id);
     const caseParam = params.get("case_error");
+    const caseCodes = ["empty", "too_long", "template_required", "template_unknown", "keeper_unavailable", "no_templates", "preflight", "refused", "stale", "unreachable", "pending"] as const;
+    const caseError = (caseCodes as readonly string[]).includes(caseParam ?? "") ? caseParam : null;
+    const caseErrorTextRaw = params.get("case_error_text");
+    const templateOptions = await caseTemplateOptions();
     const receiptId = params.get("receipt");
     const receipt = receiptId ? await receiptFor(receiptId) : null;
     return {
       onboarding: onboardingOf({ governed: status.governed, realitytrace: status.realitytrace, caseOpen, committed, skipped }),
-      caseError: caseParam === "empty" || caseParam === "too_long" ? caseParam : null,
+      caseError,
+      caseErrorText: caseError !== null && caseErrorTextRaw !== null && caseErrorTextRaw.trim() !== "" ? caseErrorTextRaw.slice(0, 300) : null,
+      caseTemplates: templateOptions.templates,
+      caseTemplatesUnavailable: templateOptions.unavailable,
       moves,
       receipt: receipt === null ? null : { intent_id: receipt.intent_id, found: receipt.found, move: receipt.move },
       assurance: approvalAssuranceOf(process.env.HORIZON_APPROVAL_ASSURANCE),
@@ -3348,10 +3522,14 @@ export async function createApplication(
       return { operation, class: row?.class ?? "PX", fields, refusal };
     },
     commitAction: (actionId, intentId, who) => commitForSession(actionId, intentId, who),
-    // The device acts; the operator its enrolment belongs to is recorded beside it as
-    // attribution. The two are never collapsed into one field (R5-03).
+    // The device acts; the operator its enrolment belongs to is attribution, recorded in the remote audit
+    // beside the device, never collapsed into the actor the keeper is asked as (R5-03). Opening goes through
+    // the keeper like the desk's (#224): preflight, then commit under a persisted request id — no local case.
     openCase: async (purpose, who, attribution) => {
-      await openCase(runtime.runtime.store, { tenant: caller.tenant, operator: who.actor.id, attributed_operator: attribution.operator, purpose, now: new Date() });
+      void who;
+      void attribution;
+      const result = await openManagedCase({ purpose });
+      return result.kind === "ok" ? { ok: true, case_id: result.case_id } : { ok: false, code: result.code, message: result.text ?? result.words };
     },
   });
 
@@ -3810,10 +3988,18 @@ export async function createApplication(
           if (url.pathname === "/desk/case" && request.method === "POST") {
             const form = await request.formData().catch(() => null);
             if (form === null) return Response.json({ code: "invalid_argument", message: "CASE: body is not a form" }, { status: 400 });
-            const check = checkPurpose(form.get("purpose"));
-            if (!check.ok) return Response.redirect(`/desk?case_error=${check.code}#getting-started`, 303);
-            await openCase(runtime.runtime.store, { tenant: caller.tenant, operator: caller.actor.id, purpose: check.purpose, now: new Date() });
-            return Response.redirect("/desk#getting-started", 303);
+            const purposeField = form.get("purpose");
+            const templateField = form.get("template_ref");
+            const result = await openManagedCase({
+              templateRef: typeof templateField === "string" ? templateField.trim() : "",
+              purpose: typeof purposeField === "string" ? purposeField : "",
+            });
+            if (result.kind === "ok") return Response.redirect("/desk#getting-started", 303);
+            // The keeper's own words travel with the redirect when they say more than the form's fixed words
+            // for the code (preflight blockers, a refusal's reason, an unreachable commit's maybe-written tail).
+            const includeText = result.text !== null || result.code === "refused" || result.code === "unreachable";
+            const text = includeText ? (result.text ?? result.words).replace(/\s+/g, " ").trim().slice(0, 300) : "";
+            return Response.redirect(`/desk?case_error=${result.code}${text === "" ? "" : `&case_error_text=${encodeURIComponent(text)}`}#getting-started`, 303);
           }
           if (url.pathname === "/desk/onboarding/skip" && request.method === "POST") {
             await setOnboardingSkipped(runtime.runtime.store, { tenant: caller.tenant, operator: caller.actor.id, skipped: true, now: new Date() });

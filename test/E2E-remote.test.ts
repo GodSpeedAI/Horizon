@@ -16,6 +16,7 @@ import { seedOperationalFixture } from "./support/operational-fixture.ts";
 import { writeConfig, horizonDocument } from "./support/config.ts";
 import { testCodeFor } from "./support/write-token.ts";
 import { p3AuthorityDouble } from "./support/p3-authority-double.ts";
+import { PURPOSE_TEMPLATE, startManagedKeeper, type ManagedKeeper } from "./support/managed-case-keeper.ts";
 
 const IPHONE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
 
@@ -45,6 +46,7 @@ suite("phone remote control, end to end in Chromium", () => {
   let desktopPage: Page;
   let phone: { context: BrowserContext; page: Page; authenticator: string; cdp: Awaited<ReturnType<BrowserContext["newCDPSession"]>>; requests: string[] };
   let secondPhone: typeof phone;
+  let keeper: ManagedKeeper;
   let link = "";
   let savedPort: string | undefined;
   let deskController: SoftwareAuthenticator | null = null;
@@ -95,7 +97,8 @@ suite("phone remote control, end to end in Chromium", () => {
     process.env.HORIZON_REMOTE_PORT = "0";
     const root = mkdtempSync(join(tmpdir(), "e2e-remote-"));
     const configPath = await writeConfig(join(root, "horizon.toml"), horizonDocument({ storePath: join(root, "e2e.sqlite"), secretPath: join(root, "launch.secret") }));
-    application = await createApplication({ configPath, remoteP3Authority: p3AuthorityDouble() });
+    keeper = startManagedKeeper({ overviewErrors: true });
+    application = await createApplication({ configPath, remoteP3Authority: p3AuthorityDouble(), approvals: { socketPath: keeper.socketPath, service: { actor_id: "cognate-service", role: "service" }, operator: { actor_id: "operator", role: "operator" }, timeoutMs: 1_500 } });
     await seedOperationalFixture(application.runtime.runtime.store, undefined, application.caller.tenant);
     cockpit = application.startServer(0);
     cockpitBase = `http://127.0.0.1:${cockpit.port}`;
@@ -113,6 +116,7 @@ suite("phone remote control, end to end in Chromium", () => {
     await application?.remote.stop().catch(() => undefined);
     await cockpit?.stop(true);
     await application?.close();
+    keeper?.stop();
     if (savedPort === undefined) delete process.env.HORIZON_REMOTE_PORT;
     else process.env.HORIZON_REMOTE_PORT = savedPort;
   });
@@ -151,7 +155,7 @@ suite("phone remote control, end to end in Chromium", () => {
     await page.getByRole("button", { name: "Open a case" }).click();
     await (page.getByText("Phone opens the first case")).waitFor({ state: "visible", timeout: 15_000 });
     // The paired desktop browser sends its session cookie with this form post, as the desk's own form does.
-    const posted = await desktop.request.post(`${cockpitBase}/desk/case`, { form: { purpose: "Desktop changes the case" }, maxRedirects: 0 });
+    const posted = await desktop.request.post(`${cockpitBase}/desk/case`, { form: { purpose: "Desktop changes the case", template_ref: PURPOSE_TEMPLATE.template_ref }, maxRedirects: 0 });
     expect(posted.status()).toBe(303);
     await (page.getByText("Desktop changes the case")).waitFor({ state: "visible", timeout: 20_000 });
   }, 90_000);

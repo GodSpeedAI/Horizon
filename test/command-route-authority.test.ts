@@ -17,11 +17,11 @@ afterAll(async () => {
 });
 
 describe("open_case: the authorised path runs", () => {
-  test("the desk opens a case with the purpose the person typed (horizon.case.open, enforced today)", async () => {
+  test("the desk case route runs as the authorised row and refuses cleanly without a template choice (horizon.case.open, #224)", async () => {
     const response = await fetch(`${app.base}/desk/case`, { method: "POST", body: new URLSearchParams({ purpose: "Command route authority check" }), redirect: "manual" });
-    // The route answers with a redirect to the case when it opens it; a refusal is a 403 with the catalog's code.
-    expect(response.status).toBeLessThan(400);
-    expect(response.status).not.toBe(403);
+    // No template was chosen, so the managed open refuses before any keeper call; a catalog refusal would be a 403.
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toContain("case_error=template_required");
   });
 });
 

@@ -16,6 +16,7 @@ import { Desk } from "../src/ui/desk/Desk.tsx";
 import { quietIo } from "./support/desk-io.ts";
 import { seedOperationalFixture } from "./support/operational-fixture.ts";
 import { writeConfig, horizonDocument } from "./support/config.ts";
+import { CASE_COLLECTION } from "../src/capabilities/workspace-records.ts";
 
 let application: HorizonApplication;
 let server: ReturnType<HorizonApplication["startServer"]>;
@@ -107,29 +108,31 @@ describe("first-run cockpit: request guard and redirect", () => {
 });
 
 describe("first-run cockpit: case and onboarding", () => {
-  test("an empty case is refused inline with a fixed message, not a crash", async () => {
+  test("a case without a chosen kind is refused inline with a fixed message, not a crash", async () => {
     const response = await post("/desk/case", { purpose: "   " });
     expect(response.status).toBe(303);
-    expect(response.headers.get("location")).toBe("/desk?case_error=empty#getting-started");
-    const markup = await page("/desk?case_error=empty");
-    expect(markup).toContain("The case cannot be blank.");
+    expect(response.headers.get("location")).toBe("/desk?case_error=template_required#getting-started");
+    const markup = await page("/desk?case_error=template_required");
+    expect(markup).toContain("Choose a kind of case.");
     expect(markup).toContain('role="alert"');
   });
 
-  test("an oversized case is refused, and the submitted text is not echoed", async () => {
-    const response = await post("/desk/case", { purpose: "x".repeat(201) });
-    expect(response.headers.get("location")).toBe("/desk?case_error=too_long#getting-started");
-    expect(await page("/desk?case_error=too_long")).toContain("Keep the case to 200 characters or fewer.");
+  test("opening a case with no keeper connected is explicit, and the submitted text is not echoed", async () => {
+    const response = await post("/desk/case", { purpose: "x".repeat(201), template_ref: "purpose-case@0.1.0" });
+    expect(response.headers.get("location")).toContain("case_error=keeper_unavailable");
+    const markup = await page("/desk?case_error=keeper_unavailable");
+    expect(markup).toContain("The case keeper is not set up here, so no case can be opened.");
+    expect(markup).not.toContain("x".repeat(201));
   });
 
-  test("a case opened in the cockpit frames the workspace and is stored", async () => {
-    const response = await post("/desk/case", { purpose: "  Ship the first governed move  " });
+  test("with no keeper, opening a case creates no local case and frames nothing", async () => {
+    const response = await post("/desk/case", { purpose: "  Ship the first governed move  ", template_ref: "purpose-case@0.1.0" });
     expect(response.status).toBe(303);
-    const markup = await page();
-    expect(markup).toContain("Case: Ship the first governed move");
+    expect(response.headers.get("location")).toContain("case_error=keeper_unavailable");
+    const stored = await application.runtime.runtime.store.listRecords(CASE_COLLECTION, { tenant: application.caller.tenant });
+    expect(stored).toHaveLength(0);
     const current = await application.workspace({ focusRef: FOCUS });
-    expect(current.frame.case_ref).toMatch(/^case:[0-9a-f-]{36}$/);
-    expect(current.frame.case_ref).not.toBe(`case:${FOCUS}`);
+    expect(current.frame.case_ref).toBe(`case:${FOCUS}`);
   });
 
   test("skip hides the panel, leaves a footer link, and resume brings it back", async () => {

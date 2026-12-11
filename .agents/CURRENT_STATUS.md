@@ -1,25 +1,26 @@
 # Current status
 
-**Status revision:** 49
+**Status revision:** 50
 
-**Stage:** Authority decision published and verified (#190 slice 3)
+**Stage:** Managed case opened from Horizon through the keeper (#224)
 
-**Summary:** sea_forge.authority_decision flipped to published at pinned SEA-Forge 07af27e9 (all 37 facts bound to owner components or record fields; design tables regenerated). Cognate pinned at 0.19.0. The app passes ledgerTrust (published beside the socket, pin beside the store) to the gateway client on both direct and delegated paths, and refuses governed mode in a read-only open. Generated gateway config carries ledger_signing (horizon-gateway-1) with the key directory in the plan; the installer prints the published key fingerprint. CI checks the interface at its pin.
+**Summary:** The desk and phone open cases only through the SEA-Forge keeper now: the form fetches case_entry_options and requires an explicit template choice (first offered preselected), the purpose line is passed as params.purpose only when the chosen template declares a purpose parameter (otherwise disabled with a visible hint), preflight blockers and commit refusals surface verbatim through the existing caseError channel, and commit pins policy.yaml (CELL_POLICY) explicitly. The attempt (request_id, template, params, preconditions) is persisted in horizon-ui-state before commit; a lost-reply retry resends the byte-identical body under the same id, and the id bumps only after a definite refusal. Keeper unavailable or an empty catalog is an explicit state with no local case. Both local writer call sites (desk, phone) are replaced; legacy horizon-cases rows stay readable and labelled, and the open case prefers a running keeper case. Ignite materializes the seed templates into fresh cells through the seed port's shared copy path.
 
 **Verified:**
 
-- bun test: 1829 pass, 16 skip, 0 fail (195 files)
-- bun x tsc --noEmit -p .: exit 0; check-cognate-pins and check-single-cognate: ok @ 0.19.0
-- just contract-checks (with HORIZON_SEA_FORGE_ROOT set to the SEA-Forge checkout): design consistency ok, 37 facts verified at 07af27e9
-- uv run --project research pytest research/tests/test_identity_fixtures.py -q: 146 passed
-- Remote rb.sh (bun 1.4.0 in-job): tsc and pin gates pass; full remote suite cannot run because worker snapshots omit the symlinked domain/ directory (312 environment failures, 0 local)
+- bun test (full local suite): 1844 pass, 16 skip, 0 fail (197 files), including new test/desk-case-open.test.ts (11 tests against the fake keeper) and test/ignite-templates.test.ts
+- bun run check: ok (tsc --noEmit clean, local_operator config ok); boundaries: ok
+- just contract-checks with HORIZON_SEA_FORGE_ROOT set to the SEA-Forge checkout: design consistency ok (14 comparisons), 37 facts verified at 07af27e996c2
+- params.horizon_case_open now names template_ref; design tables regenerated (scripts/gen-design-tables.ts)
 
 **Limits:**
 
-- Staged-install proof NOT_RUN: owner sudo session must install the generated server.yaml (with ledger_signing), start the gateway, compare the printed fingerprint with the runtime pin, and confirm a tampered response is refused.
-- Not pushed: local commits on ticket/190-authority-decision-publication await coordinator review.
+- Real keeper socket journey NOT_RUN: no sea-forge binaries in this lane; the fake keeper is the seam (the keeper verbs themselves are conformance-tested SEA-side).
+- No template in tree currently declares a purpose parameter (seed templates use release_name/inbox_name), so on a fresh ignite cell the purpose line is disabled with its hint until a template declares purpose.
+- Phone open-case has no template choice: it prefers the first offered template declaring purpose, else the first offered; device attribution lives in the remote audit, since the keeper records on_behalf_of.
+- Not pushed: local commits on ticket/224-managed-case await coordinator review.
 
-**Next:** Owner staged-install session (SEA-Forge#190 AC3), then PR.
+**Next:** Owner staged-install/live-cell session remains NOT_RUN (see Limits); coordinator review of ticket/224-managed-case next.
 
 ## Active work carried forward
 

@@ -27,6 +27,8 @@ import { horizonDocument, PINNED_WORLD_REF, writeConfig } from "./support/config
 import { SoftwareAuthenticator } from "./support/remote-authenticator.ts";
 import { seedController } from "./support/controller.ts";
 import { p3AuthorityDouble } from "./support/p3-authority-double.ts";
+import { startManagedKeeper, type ManagedKeeper } from "./support/managed-case-keeper.ts";
+import { AUDIT_COLLECTION } from "../src/capabilities/remote-records.ts";
 
 const MAPPED = "sea-actor-alice";
 const SERVICE = "cognate-service";
@@ -100,6 +102,8 @@ function scriptedWire(world: string) {
 interface Rig {
   readonly app: HorizonApplication;
   readonly wire: ReturnType<typeof scriptedWire>;
+  /** The fake case keeper, when this rig wires one (#224: phone case-open goes through the keeper). */
+  readonly keeper?: ManagedKeeper;
   readonly base: () => string;
   /** The active controller that authorizes new phones, signed in. Null until the first one is seeded. */
   controller: { auth: SoftwareAuthenticator; cookie: string } | null;
@@ -108,18 +112,19 @@ interface Rig {
 
 let savedPort: string | undefined;
 
-async function rig(name: string): Promise<Rig> {
+async function rig(name: string, withKeeper = false): Promise<Rig> {
   savedPort = process.env.HORIZON_REMOTE_PORT;
   process.env.HORIZON_REMOTE_PORT = "0";
   const root = mkdtempSync(join(tmpdir(), `${name}-`));
   const world = loadWorld(PINNED_WORLD_REF).cognateWorldRef;
   const wire = scriptedWire(world);
+  const keeper = withKeeper ? startManagedKeeper({ overviewErrors: true }) : undefined;
   const configPath = await writeConfig(join(root, "horizon.toml"), horizonDocument({ storePath: join(root, "s.sqlite"), secretPath: join(root, "launch.secret") }));
   const app = await createApplication({
     configPath,
     remoteP3Authority: p3AuthorityDouble(),
     governance: { mode: "sea-forge", authority: wire.inner, worldRef: world },
-    approvals: approvalAuthority({ socketPath: join(root, "none.sock"), operatorId: "actor:operator" }),
+    approvals: approvalAuthority({ socketPath: keeper?.socketPath ?? join(root, "none.sock"), operatorId: "actor:operator" }),
     realityTrace: null,
     operators: { desktop_operator: "operator", delegable_actors: [MAPPED, "operator"], actors: { operator: MAPPED } },
     delegationClient: wire.client,
@@ -130,11 +135,13 @@ async function rig(name: string): Promise<Rig> {
   return {
     app,
     wire,
+    keeper,
     base: () => app.remote.origin,
     controller: null,
     close: async () => {
       await app.remote.stop().catch(() => undefined);
       await app.close();
+      keeper?.stop();
       if (savedPort === undefined) delete process.env.HORIZON_REMOTE_PORT;
       else process.env.HORIZON_REMOTE_PORT = savedPort;
     },
@@ -236,7 +243,7 @@ describe("an unpaired phone, forged actors, and the mapped actor", () => {
   let phone: Phone;
   let device: SoftwareAuthenticator;
   beforeAll(async () => {
-    r = await rig("sessions-a");
+    r = await rig("sessions-a", true);
     phone = new Phone(r);
     device = await new SoftwareAuthenticator().generate();
   }, 60_000);
@@ -294,18 +301,21 @@ describe("an unpaired phone, forged actors, and the mapped actor", () => {
     expect(commitDecisions(r.wire).length).toBe(0);
     expect(JSON.stringify(r.wire.seen)).not.toContain("mallory");
 
-    // What the device *can* do is its own row: opening a case records the device as the caller
-    // and the operator its enrolment belongs to beside it, as attribution rather than a
-    // substitution. The two are separate fields, and neither is the server operator.
+    // What the device *can* do is its own row: opening a case goes through the case keeper (#224) as the
+    // service on behalf of the mapped operator, and the audit records the device beside it as attribution
+    // rather than a substitution. No local case is created.
     const identityTenant = (await identityStoreOf(r.app.runtime.runtime.store).listRecords(OPERATORS, {}))[0]!.value.tenant as string;
     const devices = await r.app.identity.listDevices(identityTenant, "operator");
     const deviceId = devices.find((device) => device.revokedAt === null)!.id;
+    const localBefore = (await r.app.runtime.runtime.store.listRecords(CASE_COLLECTION, { tenant: r.app.caller.tenant })).length;
     const opened = await phone.post("/m/api/command", { command_id: randomUUID(), kind: "open_case", purpose: "From the phone, as the phone" });
     expect(opened.status).toBe(200);
-    const openedCase = await latestCase(r.app.runtime.runtime.store, r.app.caller.tenant);
-    expect(openedCase?.purpose).toBe("From the phone, as the phone");
-    expect(openedCase?.operator).toBe(`device:${deviceId}`);
-    expect(openedCase?.attributed_operator).toBe("operator");
+    expect(r.keeper!.opened()).toBe(1);
+    const commitSent = r.keeper!.fake.received.find((req) => req.verb === "case_commit");
+    expect(commitSent).toMatchObject({ params: { purpose: "From the phone, as the phone" }, on_behalf_of: { actor_id: "operator", role: "operator" } });
+    expect((await r.app.runtime.runtime.store.listRecords(CASE_COLLECTION, { tenant: r.app.caller.tenant })).length).toBe(localBefore);
+    const audits = (await r.app.runtime.runtime.store.listRecords(AUDIT_COLLECTION, { tenant: r.app.caller.tenant })).map((row) => row.value as unknown as { action: string; outcome: string; device_id: string });
+    expect(audits.some((a) => a.action === "open_case" && a.outcome === "accepted" && a.device_id === deviceId)).toBe(true);
   });
 
   test("a revoked session cannot read or commit", async () => {
@@ -377,7 +387,7 @@ describe("double submission and concurrent commits write one commit", () => {
   let r: Rig;
   let phone: Phone;
   beforeAll(async () => {
-    r = await rig("sessions-b");
+    r = await rig("sessions-b", true);
     phone = new Phone(r);
     expect((await phone.pair(await new SoftwareAuthenticator().generate())).status).toBe(200);
   }, 60_000);
@@ -385,7 +395,7 @@ describe("double submission and concurrent commits write one commit", () => {
 
   test("the same command id submitted twice at once is one command and one answer", async () => {
     // The case command is the device row that runs at this freeze; the same command id answered
-    // twice is one command, not two cases.
+    // twice is one command, opening one managed case at the keeper and no local case (#224).
     const countCases = async (): Promise<number> => (await r.app.runtime.runtime.store.listRecords(CASE_COLLECTION, { tenant: r.app.caller.tenant })).length;
     const before = await countCases();
     const id = randomUUID();
@@ -393,7 +403,8 @@ describe("double submission and concurrent commits write one commit", () => {
     const [first, second] = await Promise.all([phone.post("/m/api/command", body), phone.post("/m/api/command", body)]);
     expect(first.status).toBe(200);
     expect(await second.text()).toBe(await first.text());
-    expect(await countCases()).toBe(before + 1);
+    expect(r.keeper!.opened()).toBe(1);
+    expect(await countCases()).toBe(before);
   });
 
   test("two different commits on one frame are both refused, and neither commits", async () => {

@@ -92,7 +92,12 @@ export interface RemoteDeps {
     who: Caller,
     attribution: DeviceAttribution,
   ) => Promise<{ readonly ok: true } | { readonly ok: false; readonly code: string; readonly message: string }>;
-  readonly openCase: (purpose: string, who: Caller, attribution: DeviceAttribution) => Promise<void>;
+  /**
+   * Open a managed case through the case keeper (#224). The device attribution is recorded in the audit
+   * beside the device; it is never the actor the keeper is asked as. A refusal carries the keeper's code
+   * and words, and no local case is created instead.
+   */
+  readonly openCase: (purpose: string, who: Caller, attribution: DeviceAttribution) => Promise<{ readonly ok: true; readonly case_id: string } | { readonly ok: false; readonly code: string; readonly message: string }>;
   /**
    * The operation the phone's command performs, resolved from the identity catalog's dispatch
    * table for `POST /m/api/command`, and the class that operation carries.
@@ -852,7 +857,11 @@ export class RemoteController {
     if (operation === "device.case.open") {
       const check = checkPurpose(body?.purpose);
       if (!check.ok) return reply(400, false, { state: "refused", code: check.code, message: check.code === "empty" ? "Write the purpose in one line." : "The purpose is longer than 200 characters." });
-      await this.deps.openCase(check.purpose, who, this.attributionOf(session));
+      const opened = await this.deps.openCase(check.purpose, who, this.attributionOf(session));
+      if (!opened.ok) {
+        await this.audit(session, "open_case", `refused:${opened.code}`, now);
+        return reply(opened.code === "keeper_unavailable" || opened.code === "unreachable" ? 503 : 409, false, { state: "refused", code: opened.code, message: opened.message });
+      }
       await this.audit(session, "open_case", "accepted", now);
       return reply(200, true, { state: "done", receipt: null });
     }
