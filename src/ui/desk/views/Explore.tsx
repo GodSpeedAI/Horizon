@@ -2,7 +2,7 @@
 /** Explore (design 5.1): notes, cases, days, tags and records in one searchable place. Results appear in place. */
 import type { ReactNode } from "react";
 import { NoteCard } from "../NoteEditor.tsx";
-import { NOT_CONNECTED } from "../model.ts";
+import { LEGACY_CASE_WORDS, NOT_CONNECTED, isLegacyCase } from "../model.ts";
 import type { ViewProps } from "./Today.tsx";
 
 export function Explore({ ui, data, dispatch, onLink }: ViewProps): ReactNode {
@@ -10,11 +10,11 @@ export function Explore({ ui, data, dispatch, onLink }: ViewProps): ReactNode {
   const timeZone = data?.timezone ?? "UTC";
   const filters = [ui.find.q !== "" ? `words: ${ui.find.q}` : null, ui.find.day !== null ? `day: ${ui.find.day}` : null, ui.find.tag !== null ? `tag: ${ui.find.tag}` : null].filter((f): f is string => f !== null);
   let index = 0;
-  const row = (id: string, content: ReactNode): ReactNode => {
+  const row = (id: string, content: ReactNode, legacy = false): ReactNode => {
     const mine = index;
     index += 1;
     return (
-      <li key={id} data-cursor={ui.cursor === mine ? "true" : undefined} aria-current={ui.cursor === mine ? "true" : undefined} onClick={() => dispatch({ type: "select", id })}>
+      <li key={id} data-cursor={ui.cursor === mine ? "true" : undefined} aria-current={ui.cursor === mine ? "true" : undefined} {...(legacy ? { "data-legacy": "true" } : {})} onClick={() => dispatch({ type: "select", id })}>
         {content}
       </li>
     );
@@ -40,7 +40,7 @@ export function Explore({ ui, data, dispatch, onLink }: ViewProps): ReactNode {
           <h2>Notes ({results.notes.length})</h2>
           {results.notes.length === 0 ? <p className="empty">No notes match. Try fewer words, or write one: press Ctrl+K and type.</p> : <ol className="items">{results.notes.map((n) => row(n.note_id, <NoteCard note={n} timeZone={timeZone} onLink={onLink} />))}</ol>}
           <h2>Cases ({results.cases.length})</h2>
-          {results.cases.length === 0 ? <p className="empty">No case matches. <a href="/desk#getting-started">Open a case</a> to give your work a goal.</p> : <ul className="items">{results.cases.map((c) => row(c.case_ref, c.purpose))}</ul>}
+          {results.cases.length === 0 ? <p className="empty">No case matches. <a href="/desk#getting-started">Open a case</a> to give your work a goal.</p> : <ul className="items">{results.cases.map((c) => row(c.case_ref, <>{c.purpose}{isLegacyCase(c) ? <span className="legacy-case"> — {LEGACY_CASE_WORDS}</span> : null}</>, isLegacyCase(c)))}</ul>}
           <h2>Days ({results.days.length})</h2>
           {results.days.length === 0 ? <p className="empty">No day matches.</p> : <ul className="items">{results.days.map((d) => row(`day:${d.day}`, `${d.day} — ${d.count} ${d.count === 1 ? "note" : "notes"}`))}</ul>}
           <h2>Tags ({results.tags.length})</h2>

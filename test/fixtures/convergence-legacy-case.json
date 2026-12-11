@@ -1,0 +1,26 @@
+{
+  "collection": "horizon-cases",
+  "records": [
+    {
+      "id": "case:11111111-1111-4111-8111-111111111111",
+      "value": {
+        "case_ref": "case:11111111-1111-4111-8111-111111111111",
+        "purpose": "Legacy local case",
+        "opened_at": "2026-11-05T09:30:00.000Z",
+        "operator": "op-1",
+        "tenant": "local:h:testing"
+      }
+    },
+    {
+      "id": "case:22222222-2222-4222-8222-222222222222",
+      "value": {
+        "case_ref": "case:22222222-2222-4222-8222-222222222222",
+        "purpose": "Legacy device-attributed case",
+        "opened_at": "2026-11-06T08:15:00.000Z",
+        "operator": "device:phone-1",
+        "attributed_operator": "op-1",
+        "tenant": "local:h:testing"
+      }
+    }
+  ]
+}

@@ -49,13 +49,26 @@ export interface DeskCase {
   readonly case_ref: string;
   readonly purpose: string;
   readonly opened_at: string;
-  /** Where this case is recorded: Horizon's own notebook of cases, or the case keeper. */
+  /** Where this case is recorded: Horizon's own notebook of cases, or the case keeper. The value is
+   *  stable: legacy local cases keep `source: "horizon"` forever (#227, additive labelling only). */
   readonly source?: "horizon" | "case keeper";
+  /** True for a legacy local case: recorded by Horizon's retired local writer, read-only forever,
+   *  never re-authorised through the keeper. Absent for keeper cases. */
+  readonly legacy?: boolean;
   /** The case keeper's state words, for cases that come from it. */
   readonly state?: string;
   /** The keeper settlement disposition per run of this case (#225). Absent for Horizon's own
-   *  legacy cases, whose inspector rendering is unchanged. */
+   *  legacy cases, which the inspector labels read-only legacy instead. */
   readonly settlements?: readonly DeskSettlement[];
+}
+
+/** The short words beside a legacy local case in a list (#227). */
+export const LEGACY_CASE_WORDS = "Legacy Horizon case (read-only)";
+
+/** A legacy local case: flagged by the server, or carrying the original `source: "horizon"` in
+ *  state built before the flag existed. Keeper cases are never legacy. */
+export function isLegacyCase(c: Pick<DeskCase, "source" | "legacy">): boolean {
+  return c.legacy === true || c.source === "horizon";
 }
 
 /** One pinned reference's resolution state against the selected run's keeper record. */

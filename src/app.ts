@@ -1870,10 +1870,12 @@ export async function createApplication(
     return entries;
   }
 
-  /** Horizon's own cases and the case keeper's, newest first. The status bar, the left list, Explore and Work all read this one list. */
+  /** Horizon's own legacy cases (read-only since #227: listed under their original keys, flagged
+   *  `legacy`, never written again) and the case keeper's, newest first. The status bar, the left
+   *  list, Explore and Work all read this one list. */
   async function deskCases(): Promise<DeskCase[]> {
     const rows = await runtime.runtime.store.listRecords(CASE_COLLECTION, { tenant: caller.tenant });
-    const own = rows.map((row): DeskCase => ({ case_ref: String(row.value.case_ref), purpose: String(row.value.purpose), opened_at: String(row.value.opened_at), source: "horizon" }));
+    const own = rows.map((row): DeskCase => ({ case_ref: String(row.value.case_ref), purpose: String(row.value.purpose), opened_at: String(row.value.opened_at), source: "horizon", legacy: true }));
     const listed = await keeperCases();
     const theirs = listed?.kind === "ok" ? await Promise.all(listed.value.cases.map(async (c): Promise<DeskCase> => ({ case_ref: `case:${c.case_id}`, purpose: await titleOf(c), opened_at: c.created_at, source: "case keeper", state: CASE_STATE_PLAIN[c.case_state] ?? "Unknown state", settlements: await caseSettlements(c.case_id) }))) : [];
     return [...own, ...theirs].sort((a, b) => (a.opened_at < b.opened_at ? 1 : -1));

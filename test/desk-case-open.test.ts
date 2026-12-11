@@ -13,7 +13,8 @@ import { START } from "../src/ui/desk/attention.ts";
 import { Desk } from "../src/ui/desk/Desk.tsx";
 import { GettingStarted } from "../src/ui/desk/views/Home.tsx";
 import type { HomeState } from "../src/ui/desk/model.ts";
-import { CASE_COLLECTION, openCase, UI_STATE_COLLECTION } from "../src/capabilities/workspace-records.ts";
+import { CASE_COLLECTION, UI_STATE_COLLECTION } from "../src/capabilities/workspace-records.ts";
+import { seedLegacyCase } from "./support/legacy-case.ts";
 import { listCase, saveNote } from "../src/capabilities/notes.ts";
 import { startDeskApp, type DeskApp } from "./support/desk-app.ts";
 import { quietIo } from "./support/desk-io.ts";
@@ -73,7 +74,7 @@ describe("#224 open a managed case from the desk", () => {
   test("commit opens one managed case with the cell policy pinned, and the desk routes by its managed identity", async () => {
     await startWithKeeper();
     // A legacy local case exists and must not shadow the managed one.
-    await openCase(app!.application.runtime.runtime.store, { tenant: app!.application.caller.tenant, operator: "op-1", purpose: "Legacy local case", now: new Date() });
+    await seedLegacyCase(app!.application.runtime.runtime.store, { tenant: app!.application.caller.tenant, operator: "op-1" });
     const response = await postCase({ purpose: "Ship the fix", template_ref: PURPOSE_TEMPLATE.template_ref });
     expect(response.headers.get("location")).toBe("/desk#getting-started");
     expect(keeper!.opened()).toBe(1);

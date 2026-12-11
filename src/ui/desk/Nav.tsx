@@ -2,7 +2,7 @@
 /** The left column: four views and the Days, Cases and Tags lists (design 5.1). */
 import { useState, type ReactNode } from "react";
 import { conversationWaiting, interruptionsOf, type Action, type UiState } from "./attention.ts";
-import { VIEWS, dayLabel, type DeskState } from "./model.ts";
+import { LEGACY_CASE_WORDS, VIEWS, dayLabel, isLegacyCase, type DeskState } from "./model.ts";
 
 export function Nav({ ui, data, dispatch }: { readonly ui: UiState; readonly data: DeskState | null; readonly dispatch: (action: Action) => void }): ReactNode {
   const counts = { ...interruptionsOf(data).counts, conversation: conversationWaiting(ui.rows, data?.panels?.open ?? []) };
@@ -44,9 +44,10 @@ export function Nav({ ui, data, dispatch }: { readonly ui: UiState; readonly dat
       ) : (
         <ul className="lists" data-list="cases">
           {data.cases.slice(0, 12).map((c) => (
-            <li key={c.case_ref}>
+            <li key={c.case_ref} {...(isLegacyCase(c) ? { "data-legacy": "true" } : {})}>
               <button type="button" title={c.purpose} onClick={() => dispatch({ type: "select", id: c.case_ref })}>
                 {c.purpose}
+                {isLegacyCase(c) ? <span className="legacy-case"> — {LEGACY_CASE_WORDS}</span> : null}
               </button>
             </li>
           ))}
