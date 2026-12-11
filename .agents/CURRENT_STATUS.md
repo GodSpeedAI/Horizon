@@ -10,7 +10,7 @@
 
 - bun test: 1829 pass, 16 skip, 0 fail (195 files)
 - bun x tsc --noEmit -p .: exit 0; check-cognate-pins and check-single-cognate: ok @ 0.19.0
-- HORIZON_SEA_FORGE_ROOT=~/projects/sea-rs just contract-checks: design consistency ok, 37 facts verified at 07af27e9
+- just contract-checks (with HORIZON_SEA_FORGE_ROOT set to the SEA-Forge checkout): design consistency ok, 37 facts verified at 07af27e9
 - uv run --project research pytest research/tests/test_identity_fixtures.py -q: 146 passed
 - Remote rb.sh (bun 1.4.0 in-job): tsc and pin gates pass; full remote suite cannot run because worker snapshots omit the symlinked domain/ directory (312 environment failures, 0 local)
 
