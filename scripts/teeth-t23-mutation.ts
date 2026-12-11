@@ -222,7 +222,7 @@ const MUTANTS: readonly Mutant[] = [
     expectation: "PE-34",
     file: "contracts/identity/v1/external-interfaces.json",
     testFile: REMEDIATION_3_TEST,
-    title: "the decision interface names its facts but no artifact",
+    title: "the decision interface is published at a pinned commit with every fact bound, and the unpublished interfaces fail closed (PE-34)",
     find: ENTITLEMENT_FIND,
     replace: ENTITLEMENT_REPLACE,
   },
