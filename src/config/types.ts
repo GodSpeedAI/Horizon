@@ -59,6 +59,14 @@ export interface RecordsConfig {
   readonly sources: readonly RecordSource[];
 }
 
+/** One SOP 5.1 currency ceiling of a configured assignment approval (#226): the currency, its limit
+ *  (a number, or `"unknown"` for an unmeasured currency — never 0), and its fixed unit. */
+export interface AssignmentBudgetEntryConfig {
+  readonly currency: "time" | "attention" | "money" | "risk" | "recovery";
+  readonly limit: number | "unknown";
+  readonly unit: string;
+}
+
 /** Where the workshop (Cognate Workbench) listens and where its Horizon key file lives. */
 export interface WorkshopConfig {
   readonly url: string;
@@ -66,6 +74,28 @@ export interface WorkshopConfig {
   /** The workshop agent that is given handed-off steps. Absent: steps can be handed off but not given to an agent. */
   readonly expert_id?: string;
   readonly workspace_id?: string;
+  /**
+   * The Workbench agent principal delegated steps are admitted for (#226 Route A): a provisionable
+   * actorId (`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`), presented by an operator-minted agent-kind
+   * Workbench session. Horizon never issues this session itself. Absent: no evaluated delegation;
+   * handed-off steps keep the exploratory expert path.
+   */
+  readonly delegate_principal?: string;
+  /** The existing Workbench session delegated starts are admitted to (`session.caseAssignment.admit`
+   *  target). Horizon does not create Workbench sessions; the session is the operator's. */
+  readonly delegate_session_id?: string;
+  /** The task the delegate session is already bound to in the Workbench, when one is addressed.
+   *  Presented to the workshop admit only; the binding must already exist there. */
+  readonly delegate_task_id?: string;
+  /** The operator-minted agent-kind delegate session's key file (mode 0600), read like `key_path`.
+   *  Absent: the operator `key_path` is used and the delegate caller is presented in-process only —
+   *  a live workshop will refuse it, fail-closed. */
+  readonly delegate_key_path?: string;
+  /** The domain meaning of the AssignmentApproval composed at admission (#226 R6), shown in the
+   *  hand-off preview. Explicit operator configuration, never derived or defaulted. */
+  readonly assignment_domain_meaning?: string;
+  /** The five currency ceilings of that approval: exactly one entry per SOP 5.1 currency. */
+  readonly assignment_budget?: readonly AssignmentBudgetEntryConfig[];
 }
 
 export interface UiConfig {

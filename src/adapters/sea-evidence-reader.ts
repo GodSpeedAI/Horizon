@@ -9,14 +9,16 @@
  * an unknown material kind, a foreign run, a missing decision, a keeper that cannot be read —
  * is an explicit `unavailable` with a reason, never a fabricated resolution.
  *
- * Verified-assignment material (`assignment_binding_get`) is WP-23 (#120/#226) scope and is
- * explicitly out of scope here: an assignment-kind ref resolves as unavailable in this slice
- * and is never displayed as verified. Criterion and observation digest selectors resolve only
- * when the keeper record honestly carries those digests (it does not on SEA main today).
+ * Verified-assignment material (#226 Route A, R7) resolves through a separate binding loader:
+ * an assignment-kind ref is answered only from the joined `assignment_binding_get` read (never
+ * `run_get`), with the identity and the binding digest matching exactly. A run-bound reader with
+ * no binding loader still answers assignment refs as explicit unavailable. Criterion and
+ * observation digest selectors resolve only when the keeper record honestly carries those
+ * digests (it does not on SEA main today).
  */
 import type { Json } from "@godspeedai/cognate-kernel-api";
 import type { ReferenceReader, ReferenceReadResult } from "../ui/desk/shared-surface.ts";
-import { runGet, type CaseKeeper, type RunRecordView } from "./sea-forge-case.ts";
+import { assignmentBindingGet, runGet, type AssignmentBindingView, type CaseKeeper, type RunRecordView } from "./sea-forge-case.ts";
 import { materialDigestOf, type SettlementDecisionFacts } from "../ui/desk/settlement-surface.ts";
 
 const unavailable = (reason: string): ReferenceReadResult => ({ status: "unavailable", reason });
@@ -94,21 +96,54 @@ function resolveAgainst(
       };
     }
     default:
-      // Includes assignment-bound refs: deferred to #120/#226, never resolved as verified here.
+      // Assignment-bound refs are answered by the binding loader below, never against a run.
       return unavailable(`unresolvable_material_kind:${identity.materialKind}`);
   }
+}
+
+/** Resolve one assignment-kind ref against a joined binding view. The identity must be the
+ *  binding's Case Assignment id and the selector revision (and digest, when pinned by digest)
+ *  must be its binding digest: owner `sea-forge`, kind `case_assignment` (#226 R7). */
+function resolveAssignmentAgainst(
+  view: AssignmentBindingView | null,
+  identity: { readonly materialKind: string; readonly materialId: string },
+  selector: { readonly mode: string; readonly revision?: string; readonly digest?: string },
+): ReferenceReadResult {
+  if (view === null) return unavailable("binding_unavailable");
+  const binding = view.binding;
+  if (identity.materialId !== binding.assignment.assignment_id) return unavailable("identity_mismatch");
+  if (revisionMismatch(selector, binding.binding_digest)) return unavailable("revision_mismatch");
+  const failed = digestFailure(selector, binding.binding_digest, "binding_digest_unavailable");
+  if (failed) return unavailable(failed);
+  return {
+    status: "resolved",
+    revision: binding.binding_digest,
+    digest: binding.binding_digest,
+    value: asJson({ owner: "sea-forge", kind: "case_assignment", identity: binding.assignment.assignment_id, revision: binding.binding_digest }),
+  };
 }
 
 /**
  * A reader over one selected run. `loadRun` supplies the run record (or null when it cannot
  * be read); `runId`, when given, is the guard that another run's record never resolves here.
+ * `loadBinding`, when given, additionally answers assignment-kind refs from the binding read.
  */
 export function runReferenceReader(
   loadRun: () => Promise<RunRecordView | null>,
-  options: { readonly runId?: string } = {},
+  options: { readonly runId?: string; readonly loadBinding?: () => Promise<AssignmentBindingView | null> } = {},
 ): ReferenceReader {
   return {
     async read({ identity, selector }): Promise<ReferenceReadResult> {
+      if (identity.materialKind === "assignment") {
+        if (options.loadBinding === undefined) return unavailable("unresolvable_material_kind:assignment");
+        let view: AssignmentBindingView | null;
+        try {
+          view = await options.loadBinding();
+        } catch {
+          return unavailable("binding_unavailable");
+        }
+        return resolveAssignmentAgainst(view, identity, selector);
+      }
       let record: RunRecordView | null;
       try {
         record = await loadRun();
@@ -122,6 +157,34 @@ export function runReferenceReader(
       return resolveAgainst(decision, identity, selector);
     },
   };
+}
+
+/** A reader that resolves only assignment-kind refs, from one joined binding read. */
+export function assignmentReferenceReader(loadBinding: () => Promise<AssignmentBindingView | null>): ReferenceReader {
+  return {
+    async read({ identity, selector }): Promise<ReferenceReadResult> {
+      if (identity.materialKind !== "assignment") return unavailable(`unresolvable_material_kind:${identity.materialKind}`);
+      let view: AssignmentBindingView | null;
+      try {
+        view = await loadBinding();
+      } catch {
+        return unavailable("binding_unavailable");
+      }
+      return resolveAssignmentAgainst(view, identity, selector);
+    },
+  };
+}
+
+/** The production assignment reader: `assignment_binding_get` against the keeper, fetched once. */
+export function keeperAssignmentReferenceReader(keeper: CaseKeeper, caseId: string, assignmentId: string): ReferenceReader {
+  let cached: Promise<AssignmentBindingView | null> | undefined;
+  return assignmentReferenceReader(
+    () =>
+      (cached ??= (async () => {
+        const outcome = await assignmentBindingGet(keeper, caseId, assignmentId);
+        return outcome.kind === "ok" ? outcome.value : null;
+      })()),
+  );
 }
 
 /** The production reader: `run_get` against the keeper for one run, fetched once per reader. */

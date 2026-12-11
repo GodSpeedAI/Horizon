@@ -1,0 +1,695 @@
+/**
+ * SEA-Forge #226 Route A, L3 (Horizon): delegated handoff under the managed case identity.
+ *
+ * Fake seams only: the stateful fake keeper speaks `assignment_delegate_admit` /
+ * `assignment_binding_get` over a socket, and the workshop fake records every
+ * `session.caseAssignment.admit` invoke and every assigned start so a refusal can
+ * prove nothing reached the workshop (not merely that words came back).
+ */
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { assign, assignmentApprovalOf, handOffDelegatedStep, verifyAssignmentBinding, type Access } from "../src/adapters/workshop.ts";
+import {
+  assignmentBindingGet,
+  assignmentDelegateAdmit,
+  type AssignmentBindingView,
+  type AssignmentApproval,
+  type CaseKeeper,
+  type DelegateAdmissionView,
+  type Outcome,
+} from "../src/adapters/sea-forge-case.ts";
+import { startFakeKeeper, type FakeKeeper } from "./support/fake-case-keeper-stateful.ts";
+import { configFromDocument } from "../src/config/load.ts";
+import { horizonDocument } from "./support/config.ts";
+import { settlementEnvelope, assignmentPinnedRef } from "../src/ui/desk/settlement-surface.ts";
+import { assignmentReferenceReader, keeperAssignmentReferenceReader } from "../src/adapters/sea-evidence-reader.ts";
+import { resolveReference } from "../src/ui/desk/shared-surface.ts";
+import { tidyRow } from "../src/ui/desk/conversation-model.ts";
+import { readSurface } from "../src/ui/desk/shared-surface.ts";
+import { startDeskApp, type DeskApp } from "./support/desk-app.ts";
+import { fakeCaseKeeper, type FakeKeeper as ScriptedKeeper } from "./support/fake-case-keeper.ts";
+
+const CASE = "case_managed_1";
+const STEP = "handoff_step1";
+const EPISODE = `episode:${CASE}:${STEP}:1@sha256:${"cd".repeat(32)}`;
+const ASSIGNMENT = `assign:${CASE}:${STEP}:1:1`;
+const DIGEST = "e".repeat(64);
+const DELEGATE = "wb-delegate-1";
+const NOW = new Date("2026-12-11T12:00:00Z");
+const farFuture = new Date(NOW.getTime() + 8 * 3600_000).toISOString();
+
+const approval: AssignmentApproval = {
+  domain_meaning: "The step's own words name the work.",
+  context_refs: [],
+  budget: [
+    { currency: "time", limit: 14400, unit: "seconds" },
+    { currency: "attention", limit: "unknown", unit: "operator_minutes" },
+    { currency: "money", limit: 5, unit: "USD" },
+    { currency: "risk", limit: "unknown", unit: "class" },
+    { currency: "recovery", limit: 1, unit: "revert_steps" },
+  ],
+};
+
+const keeperFor = (socketPath: string): CaseKeeper => ({
+  socketPath,
+  service: { actor_id: "cognate-service", role: "service" },
+  operator: { actor_id: "actor:operator", role: "operator" },
+  timeoutMs: 1_500,
+});
+
+let keeper: FakeKeeper;
+beforeAll(() => {
+  keeper = startFakeKeeper();
+  keeper.addCase(CASE, "Managed case");
+});
+afterAll(() => keeper.close());
+
+const admitRequest = (over: Record<string, unknown> = {}) => ({
+  case_id: CASE,
+  episode_ref: { case_id: CASE, plan_item_id: STEP, n: 1, kind: "evaluated" as const },
+  assignment_id: ASSIGNMENT,
+  assignment: approval,
+  instruction: "Fix the checkout total",
+  delegate_principal: DELEGATE,
+  request_id: "req-admit-1",
+  ...over,
+});
+
+describe("#226 keeper client: record-only admission and the joined binding read", () => {
+  test("admit records a binding the read then serves, with four distinct identities", async () => {
+    const k = keeperFor(keeper.socketPath);
+    const admitted = await assignmentDelegateAdmit(k, admitRequest());
+    expect(admitted.kind).toBe("ok");
+    if (admitted.kind !== "ok") return;
+    expect(admitted.value).toMatchObject({
+      outcome: "admitted",
+      case_id: CASE,
+      assignment_id: ASSIGNMENT,
+      reused: false,
+    });
+    expect(admitted.value.episode_ref).toMatch(/^episode:[^:@\s]+:[^:@\s]+:1@sha256:[0-9a-f]{64}$/);
+    expect(admitted.value.binding_digest).toMatch(/^[0-9a-f]{64}$/);
+    expect(admitted.value.link_id).toBeTruthy();
+
+    const read = await assignmentBindingGet(k, CASE, ASSIGNMENT);
+    expect(read.kind).toBe("ok");
+    if (read.kind !== "ok") return;
+    const binding = read.value.binding;
+    expect(read.value.case_id).toBe(CASE);
+    expect(binding.binding_digest).toBe(admitted.value.binding_digest);
+    expect(binding.assignment).toMatchObject({
+      assignment_id: ASSIGNMENT,
+      case_id: CASE,
+      step_id: STEP,
+      episode_ref: admitted.value.episode_ref,
+    });
+    expect(binding.assignment.brief.instruction).toBe("Fix the checkout total");
+    expect(binding.episode_kind).toBe("evaluated");
+    expect(binding.link).toMatchObject({ link_id: admitted.value.link_id, delegate: DELEGATE });
+    expect(binding.link!.expires_at > NOW.toISOString()).toBe(true);
+    // The SEA run identity is its own fact, never the assignment id.
+    expect(binding.run_id).not.toBe(ASSIGNMENT);
+  });
+
+  test("binding read presents the delegator: a service-only read is refused, the operator read succeeds", async () => {
+    const k = keeperFor(keeper.socketPath);
+    const admitted = await assignmentDelegateAdmit(k, admitRequest({ request_id: "req-binding-read-1" }));
+    expect(admitted.kind).toBe("ok");
+
+    // SEA serves `assignment_binding_get` only to the link's delegate or delegator (the
+    // effective actor, `on_behalf_of` resolved), so the service identity alone is hidden.
+    const serviceOnly: CaseKeeper = { socketPath: keeper.socketPath, service: { actor_id: "cognate-service", role: "service" }, timeoutMs: 1_500 };
+    const hidden = await assignmentBindingGet(serviceOnly, CASE, ASSIGNMENT);
+    expect(hidden.kind).toBe("refused");
+
+    const read = await assignmentBindingGet(k, CASE, ASSIGNMENT);
+    expect(read.kind).toBe("ok");
+    const reads = keeper.verbs.filter((v) => v.verb === "assignment_binding_get");
+    expect(reads.at(-2)).not.toHaveProperty("on_behalf_of");
+    expect(reads.at(-1)).toMatchObject({ on_behalf_of: { actor_id: "actor:operator", role: "operator" } });
+  });
+
+  test("re-admission with the identical approval reuses the binding; a changed one is refused", async () => {
+    const k = keeperFor(keeper.socketPath);
+    // Self-contained: running this test alone (name filter) must not depend on the first-admission test.
+    const first = await assignmentDelegateAdmit(k, admitRequest({ request_id: "req-readmit-1" }));
+    expect(first.kind).toBe("ok");
+    const again = await assignmentDelegateAdmit(k, admitRequest({ request_id: "req-admit-2" }));
+    expect(again.kind).toBe("ok");
+    if (again.kind === "ok") expect(again.value.reused).toBe(true);
+
+    const changed = await assignmentDelegateAdmit(
+      k,
+      admitRequest({ request_id: "req-admit-3", assignment: { ...approval, domain_meaning: "Something else." } }),
+    );
+    expect(changed.kind).toBe("refused");
+    if (changed.kind === "refused") expect(changed.error_class).toContain("ASSIGNMENT_APPROVAL_MISMATCH");
+  });
+
+  test("the fake keeper records both verbs on its verb log", async () => {
+    // Self-contained: admit and read here so a name-filtered run still records both verbs.
+    const k = keeperFor(keeper.socketPath);
+    expect((await assignmentDelegateAdmit(k, admitRequest({ request_id: "req-verbs-1" }))).kind).toBe("ok");
+    expect((await assignmentBindingGet(k, CASE, ASSIGNMENT)).kind).toBe("ok");
+    expect(keeper.verbs.some((v) => v.verb === "assignment_delegate_admit")).toBe(true);
+    expect(keeper.verbs.some((v) => v.verb === "assignment_binding_get")).toBe(true);
+  });
+});
+
+// ---- the desk evaluated path, driven through injected seams ----
+
+function bindingView(over: {
+  case_id?: string;
+  assignment_id?: string;
+  episode_ref?: string;
+  instruction?: string;
+  delegate?: string;
+  expires_at?: string;
+  episode_kind?: string;
+  digest?: string;
+} = {}): AssignmentBindingView {
+  const assignmentId = over.assignment_id ?? ASSIGNMENT;
+  const parts = assignmentId.split(":");
+  return {
+    case_id: over.case_id ?? CASE,
+    binding: {
+      version: 1,
+      assignment: {
+        assignment_id: assignmentId,
+        case_id: parts[1] ?? CASE,
+        step_id: parts[2] ?? STEP,
+        n: Number(parts[3] ?? 1),
+        k: Number(parts[4] ?? 1),
+        episode_ref: over.episode_ref ?? EPISODE,
+        brief: {
+          instruction: over.instruction ?? "Fix the checkout total",
+          adoptable_problem: "Why the total is wrong.",
+          domain_meaning: approval.domain_meaning,
+          context_refs: [],
+        },
+        budget: approval.budget,
+        issued_at: NOW.toISOString(),
+      },
+      link_id: "link-1",
+      run_id: "sea-run-1",
+      world_ref: `world:horizon@sha256:${"a".repeat(64)}`,
+      episode_kind: over.episode_kind ?? "evaluated",
+      binding_digest: over.digest ?? DIGEST,
+      recorded_at: NOW.toISOString(),
+      link: {
+        link_id: "link-1",
+        case_id: over.case_id ?? CASE,
+        episode_ref: over.episode_ref ?? EPISODE,
+        assignment_id: assignmentId,
+        delegator: "actor:operator",
+        delegate: over.delegate ?? DELEGATE,
+        issued_at: NOW.toISOString(),
+        expires_at: over.expires_at ?? farFuture,
+      },
+      run: { run_id: "sea-run-1", case_id: CASE, episode_ref: over.episode_ref ?? EPISODE, verb: "assignment_delegate_admit", link_id: "link-1" },
+    },
+  } as AssignmentBindingView;
+}
+
+function admissionView(binding: AssignmentBindingView): DelegateAdmissionView {
+  return {
+    outcome: "admitted",
+    case_id: CASE,
+    assignment_id: ASSIGNMENT,
+    episode_ref: EPISODE,
+    binding: binding.binding,
+    link_id: "link-1",
+    run_id: "sea-run-1",
+    binding_digest: DIGEST,
+    reused: false,
+  };
+}
+
+/** A workshop fake that records every call, so refusals prove nothing was invoked. */
+function recordingWorkshop() {
+  const invokes: { capability: string; input: Record<string, unknown> }[] = [];
+  const starts: Record<string, unknown>[] = [];
+  const access: Access = {
+    kind: "ready",
+    client: {
+      async invoke(capability, input) {
+        invokes.push({ capability, input: input as Record<string, unknown> });
+        return { sessionId: "session-1", assignmentId: ASSIGNMENT, alreadyAdmitted: false };
+      },
+      async startAssignedRun(request) {
+        starts.push(request as unknown as Record<string, unknown>);
+        return { runId: "wb-run-1" } as never;
+      },
+    },
+  };
+  return { access, invokes, starts };
+}
+
+const delegatedInput = {
+  caseId: CASE,
+  planItemId: STEP,
+  instruction: "Fix the checkout total",
+  assignment: approval,
+  delegatePrincipal: DELEGATE,
+  delegateSessionId: "session-1",
+  requestId: "req-desk-1",
+};
+
+function depsFor(binding: AssignmentBindingView, workshop: ReturnType<typeof recordingWorkshop>, admitOverride?: () => Promise<Outcome<DelegateAdmissionView>>) {
+  return {
+    access: workshop.access,
+    now: () => NOW,
+    admit: admitOverride ?? (async (): Promise<Outcome<DelegateAdmissionView>> => ({ kind: "ok", value: admissionView(binding) })),
+    readBinding: async (): Promise<Outcome<AssignmentBindingView>> => ({ kind: "ok", value: binding }),
+  };
+}
+
+describe("#226 desk evaluated path: admit -> verify -> workshop admit -> assigned start", () => {
+  test("happy path starts the assigned run and returns four distinct evidence identities", async () => {
+    const w = recordingWorkshop();
+    const result = await handOffDelegatedStep(depsFor(bindingView(), w), delegatedInput);
+    expect(result.kind).toBe("ok");
+    if (result.kind !== "ok") return;
+    expect(result.value).toMatchObject({
+      caseAssignmentId: ASSIGNMENT,
+      episodeRef: EPISODE,
+      linkId: "link-1",
+      bindingDigest: DIGEST,
+      caseStepCorrelation: `assign:${CASE}:${STEP}`,
+    });
+    // Workshop admit happened exactly once, presenting only the ref + session addressing.
+    expect(w.invokes).toHaveLength(1);
+    expect(w.invokes[0]!.capability).toBe("session.caseAssignment.admit");
+    expect(w.invokes[0]!.input).toEqual({
+      assignmentRef: { caseId: CASE, assignmentId: ASSIGNMENT, episodeRef: EPISODE, linkId: "link-1" },
+      sessionId: "session-1",
+    });
+    // Then the assigned start, as the configured agent-kind delegate, once for this assignment.
+    expect(w.starts).toHaveLength(1);
+    expect(w.starts[0]).toMatchObject({
+      caller: { actor: { id: DELEGATE, kind: "agent" }, tenant: "local" },
+      assignmentRef: { caseId: CASE, assignmentId: ASSIGNMENT, episodeRef: EPISODE, linkId: "link-1" },
+      idempotencyKey: ASSIGNMENT,
+    });
+    // No expert.converse on the evaluated path.
+    expect(w.invokes.some((i) => i.capability === "expert.converse")).toBe(false);
+  });
+
+  test("an expired binding (inside the 300s margin) refuses before any workshop invoke", async () => {
+    const w = recordingWorkshop();
+    const soon = new Date(NOW.getTime() + 60_000).toISOString();
+    const result = await handOffDelegatedStep(depsFor(bindingView({ expires_at: soon }), w), delegatedInput);
+    expect(result.kind).toBe("refused");
+    if (result.kind === "refused") {
+      expect(result.stage).toBe("verify");
+      expect(result.code).toBe("binding_expired");
+      expect(result.words).toContain("check");
+    }
+    expect(w.invokes).toEqual([]);
+    expect(w.starts).toEqual([]);
+  });
+
+  test("a tampered binding (mutated between admit and read) refuses before any workshop invoke", async () => {
+    const w = recordingWorkshop();
+    const admitted = bindingView();
+    const tampered = bindingView({ episode_ref: `episode:${CASE}:other_step:1@sha256:${"cd".repeat(32)}` });
+    const result = await handOffDelegatedStep(
+      { ...depsFor(admitted, w), readBinding: async () => ({ kind: "ok", value: tampered }) },
+      delegatedInput,
+    );
+    expect(result.kind).toBe("refused");
+    if (result.kind === "refused") {
+      expect(result.stage).toBe("verify");
+      expect(result.code).toBe("episode_mismatch");
+    }
+    expect(w.invokes).toEqual([]);
+    expect(w.starts).toEqual([]);
+  });
+
+  test("case, scope and delegate mismatches each refuse before any workshop invoke", async () => {
+    const cases: { name: string; binding: AssignmentBindingView; code: string }[] = [
+      { name: "case mismatch", binding: bindingView({ case_id: "case_other" }), code: "binding_case_mismatch" },
+      { name: "episode mismatch", binding: bindingView({ episode_ref: `episode:${CASE}:${STEP}:2@sha256:${"cd".repeat(32)}` }), code: "episode_mismatch" },
+      { name: "delegate mismatch", binding: bindingView({ delegate: "wb-delegate-2" }), code: "delegate_mismatch" },
+      { name: "kind mismatch", binding: bindingView({ episode_kind: "exploratory" }), code: "episode_kind_mismatch" },
+      { name: "instruction mismatch", binding: bindingView({ instruction: "Do something else" }), code: "instruction_mismatch" },
+      { name: "assignment scope mismatch", binding: bindingView({ assignment_id: `assign:${CASE}:other_step:1:1` }), code: "assignment_scope_mismatch" },
+    ];
+    for (const c of cases) {
+      const w = recordingWorkshop();
+      // Admission returns the correct binding; the read comes back tampered/out-of-scope.
+      const result = await handOffDelegatedStep({ ...depsFor(bindingView(), w), readBinding: async () => ({ kind: "ok", value: c.binding }) }, delegatedInput);
+      expect(result.kind, c.name).toBe("refused");
+      if (result.kind === "refused") expect(result.code, c.name).toBe(c.code);
+      expect(w.invokes, c.name).toEqual([]);
+      expect(w.starts, c.name).toEqual([]);
+    }
+  });
+
+  test("an admit refusal (SEA mismatch) refuses at the admission stage and never reaches the workshop", async () => {
+    const w = recordingWorkshop();
+    const refused: Outcome<DelegateAdmissionView> = {
+      kind: "refused",
+      error_class: "ASSIGNMENT_APPROVAL_MISMATCH",
+      words: "The case keeper refused this. Nothing was changed.",
+      details: "ASSIGNMENT_APPROVAL_MISMATCH: the re-admission's approval differs",
+      reason: "the re-admission's approval differs",
+    };
+    const result = await handOffDelegatedStep(depsFor(bindingView(), w, async () => refused), delegatedInput);
+    expect(result.kind).toBe("refused");
+    if (result.kind === "refused") {
+      expect(result.stage).toBe("admit");
+      expect(result.words).toContain("admission");
+    }
+    expect(w.invokes).toEqual([]);
+    expect(w.starts).toEqual([]);
+  });
+
+  test("verifyAssignmentBinding is the pure checklist the orchestration runs", () => {
+    const expected = {
+      caseId: CASE,
+      planItemId: STEP,
+      assignmentId: ASSIGNMENT,
+      episodeRef: EPISODE,
+      kind: "evaluated" as const,
+      delegatePrincipal: DELEGATE,
+      instruction: "Fix the checkout total",
+      now: NOW,
+    };
+    expect(verifyAssignmentBinding(bindingView(), expected).kind).toBe("ok");
+    expect(verifyAssignmentBinding(bindingView({ expires_at: NOW.toISOString() }), expected)).toMatchObject({ kind: "refused", code: "binding_expired" });
+  });
+});
+
+describe("#226 evidence: assignment pinned ref resolves through the binding read, never run_get", () => {
+  const decision = {
+    decision_id: "d1",
+    outcome: "accepted",
+    reasons: [],
+    task: { owner: "cognate-workbench", kind: "task", identity: "task:t1", revision: "r1" },
+    contract: { owner: "cognate-workbench", kind: "contract", identity: "c1", revision: "r2" },
+    criterion: { owner: "cognate-workbench", kind: "criterion", identity: "crit:c1", revision: "r1" },
+    attempt_id: "attempt-1",
+    measured_material: { identity: "material:m1", revision: "r1" },
+    observation: { owner: "realitytrace", kind: "observation", identity: "obs:1", revision: "r1" },
+    operation_receipts: [],
+  };
+
+  test("the envelope mints an assignment ref only from a verified binding digest, owner sea-forge", () => {
+    const ref = assignmentPinnedRef({ assignmentId: ASSIGNMENT, bindingDigest: DIGEST });
+    expect(ref).toMatchObject({
+      namespace: "cognate-workbench",
+      materialKind: "assignment",
+      materialId: ASSIGNMENT,
+      selector: { mode: "pinned", revision: DIGEST },
+    });
+    expect(assignmentPinnedRef({ assignmentId: ASSIGNMENT, bindingDigest: undefined })).toBeUndefined();
+    expect(assignmentPinnedRef({ assignmentId: ASSIGNMENT, bindingDigest: "not-hex" })).toBeUndefined();
+
+    const envelope = settlementEnvelope({ runId: "run-1", decision, assignment: { assignment_id: ASSIGNMENT, binding_digest: DIGEST, episode_ref: EPISODE } });
+    expect(readSurface(envelope).status).toBe("ok");
+    const assignmentRef = envelope.references.find((r) => r.materialKind === "assignment");
+    expect(assignmentRef).toBeDefined();
+    const kv = Object.fromEntries(envelope.blocks.flatMap((b) => (b.kind === "keyValues" ? b.entries.map((e) => [e.key, e.value] as const) : [])));
+    // Four identities stay lexically distinct keys.
+    expect(kv.caseAssignment).toBe(ASSIGNMENT);
+    expect(kv.episode).toBe(EPISODE);
+  });
+
+  test("the assignment ref resolves via the binding read; a wrong digest or identity is unavailable", async () => {
+    const reader = assignmentReferenceReader(async () => bindingView());
+    const ref = assignmentPinnedRef({ assignmentId: ASSIGNMENT, bindingDigest: DIGEST })!;
+    const resolved = await resolveReference(ref, reader);
+    expect(resolved).toMatchObject({
+      status: "resolved",
+      revision: DIGEST,
+      value: { owner: "sea-forge", kind: "case_assignment", identity: ASSIGNMENT, revision: DIGEST },
+    });
+    const wrong = { ...ref, selector: { mode: "pinned", revision: "f".repeat(64) } as const };
+    expect(await resolveReference(wrong, reader)).toMatchObject({ status: "unavailable" });
+  });
+
+  test("the keeper-backed assignment reader reads the binding the fake keeper admitted", async () => {
+    // Self-contained: admit the prerequisite binding here so a name-filtered run does not
+    // depend on the keeper-client describe having admitted it first.
+    expect((await assignmentDelegateAdmit(keeperFor(keeper.socketPath), admitRequest({ request_id: "req-reader-1" }))).kind).toBe("ok");
+    const reader = keeperAssignmentReferenceReader(keeperFor(keeper.socketPath), CASE, ASSIGNMENT);
+    const binding = await assignmentBindingGet(keeperFor(keeper.socketPath), CASE, ASSIGNMENT);
+    expect(binding.kind).toBe("ok");
+    if (binding.kind !== "ok") return;
+    const ref = assignmentPinnedRef({ assignmentId: ASSIGNMENT, bindingDigest: binding.value.binding.binding_digest })!;
+    expect(await resolveReference(ref, reader)).toMatchObject({ status: "resolved", revision: binding.value.binding.binding_digest });
+  });
+
+  test("desk rows keep sea_assignment_id / episode_ref / link_id beside the step correlation", () => {
+    const row = tidyRow({
+      row_id: "row-1",
+      at: NOW.toISOString(),
+      source: "you",
+      kind: "handoff",
+      words: "Fix it",
+      outcome: "done",
+      status: "done",
+      refs: {
+        case_id: CASE,
+        step_id: STEP,
+        sea_assignment_id: ASSIGNMENT,
+        episode_ref: EPISODE,
+        link_id: "link-1",
+      },
+    });
+    expect(row.refs).toMatchObject({ sea_assignment_id: ASSIGNMENT, episode_ref: EPISODE, link_id: "link-1", case_id: CASE, step_id: STEP });
+    expect(new Set([row.refs.sea_assignment_id, row.refs.episode_ref, row.refs.link_id]).size).toBe(3);
+  });
+});
+
+describe("#226 exploratory path is byte-unchanged", () => {
+  test("assign() with no caseContext sends exactly today's expert.converse shape", async () => {
+    const calls: Record<string, unknown>[] = [];
+    const access: Access = {
+      kind: "ready",
+      client: {
+        async invoke(capability, input) {
+          calls.push({ capability, ...(input as Record<string, unknown>) });
+          return {};
+        },
+      },
+    };
+    const result = await assign(access, { caseId: CASE, stepId: STEP, expertId: "builder", workspaceId: "ws", message: "Do it." });
+    expect(result.kind).toBe("ok");
+    expect(calls).toEqual([
+      {
+        capability: "expert.converse",
+        id: `assign:${CASE}:${STEP}`,
+        requestId: `assign:${CASE}:${STEP}`,
+        expertId: "builder",
+        workspaceId: "ws",
+        message: "Do it.",
+      },
+    ]);
+  });
+});
+
+describe("#226 config: the delegate credential and approval are configured, never self-issued", () => {
+  const doc = () => {
+    const base = horizonDocument({ storePath: "/tmp/h.sqlite", secretPath: "/tmp/h.secret" }) as Record<string, unknown>;
+    return {
+      ...base,
+      workshop: {
+        url: "http://127.0.0.1:4310",
+        key_path: "/tmp/workbench.key",
+        expert_id: "builder",
+        workspace_id: "ws-1",
+        delegate_principal: DELEGATE,
+        delegate_session_id: "session-1",
+        delegate_task_id: "task-1",
+        delegate_key_path: "/tmp/workbench-delegate.key",
+        assignment_domain_meaning: "The step's own words name the work.",
+        assignment_budget: approval.budget as unknown,
+      },
+    };
+  };
+
+  test("delegate fields load", () => {
+    const config = configFromDocument(doc());
+    expect(config.workshop).toMatchObject({
+      delegate_principal: DELEGATE,
+      delegate_session_id: "session-1",
+      delegate_task_id: "task-1",
+      delegate_key_path: "/tmp/workbench-delegate.key",
+      assignment_domain_meaning: "The step's own words name the work.",
+    });
+    expect(config.workshop?.assignment_budget as unknown).toEqual(approval.budget);
+  });
+
+  test("a delegate principal outside provisionable actorId form is a config error", () => {
+    const bad = doc();
+    (bad.workshop as Record<string, unknown>).delegate_principal = "agent:http://127.0.0.1:8099/agent";
+    expect(() => configFromDocument(bad)).toThrow(/delegate_principal/);
+  });
+
+  test("a non-USD money unit is preserved, not replaced by the default", () => {
+    const eur = doc();
+    (eur.workshop as Record<string, unknown>).assignment_budget = (approval.budget as unknown[]).map((entry) =>
+      (entry as { currency: string }).currency === "money" ? { ...(entry as Record<string, unknown>), unit: "EUR" } : entry,
+    );
+    const config = configFromDocument(eur);
+    expect(config.workshop?.assignment_budget?.find((entry) => entry.currency === "money")?.unit).toBe("EUR");
+    expect(assignmentApprovalOf(config.workshop)?.budget.find((entry) => entry.currency === "money")?.unit).toBe("EUR");
+  });
+
+  test("a budget that is not exactly the five currencies is a config error", () => {
+    const bad = doc();
+    (bad.workshop as Record<string, unknown>).assignment_budget = approval.budget.slice(0, 4);
+    expect(() => configFromDocument(bad)).toThrow(/assignment_budget/);
+  });
+});
+
+describe("#226 desk preview: the approval an agent hand-off would be admitted under is operator-visible", () => {
+  let scripted: ScriptedKeeper;
+  let app: DeskApp;
+  const w = recordingWorkshop();
+
+  beforeAll(async () => {
+    scripted = fakeCaseKeeper((r) => {
+      switch (r.verb) {
+        case "authority_approvals":
+          return { json: { ok: true, approvals: [] } };
+        case "approval_list":
+          return { json: { approvals: [] } };
+        case "case_list":
+          return { json: { cases: [{ case_id: CASE, case_state: "active", summary: "Ship the checkout fix", created_at: "2026-11-07T06:13:12.793Z" }], unreadable: [] } };
+        case "case_get_horizon":
+          return { json: { case_id: CASE, case_state: "active", items: [] } };
+        case "case_entry_options":
+          return { json: { templates: [{ template_ref: "tpl@1", description: "x", parameters: {} }] } };
+        case "case_add_item": {
+          const item = r.item as { plan_item_id: string };
+          return { json: { ok: true, dry_run: true, case_id: CASE, plan_item_id: item.plan_item_id, proposed_by: "operator_local", plan_precondition: { ref: `plan:${CASE}`, expected_digest: "sha256:preview" } } };
+        }
+        default:
+          return { json: { ok: false, error_class: "unscripted_verb" } };
+      }
+    });
+    app = await startDeskApp({
+      approvals: { socketPath: scripted.socketPath, service: { actor_id: "cognate-service", role: "service" }, operator: { actor_id: "actor:operator", role: "operator" }, timeoutMs: 1_500 },
+      workshop: () => w.access,
+      workshopConfig: {
+        expert_id: "builder",
+        workspace_id: "ws-1",
+        delegate_principal: DELEGATE,
+        delegate_session_id: "session-1",
+        assignment_domain_meaning: approval.domain_meaning,
+        assignment_budget: approval.budget,
+      },
+    });
+  });
+  afterAll(async () => {
+    await app.stop();
+    scripted.stop();
+  });
+
+  test("preview shows the configured approval and admits nothing", async () => {
+    const { draftId } = await app.get("/desk/draft");
+    const response = await app.post("/desk/handoff/preview", { draft_id: draftId, text: "Fix the checkout total" });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as Record<string, any>;
+    expect(body.preview.assignment).toMatchObject({
+      delegate_principal: DELEGATE,
+      domain_meaning: approval.domain_meaning,
+      delegate_session_id: "session-1",
+    });
+    expect(body.preview.assignment.budget).toHaveLength(5);
+    // Admission happens at send, never at preview.
+    expect(scripted.received.some((r) => r.verb === "assignment_delegate_admit")).toBe(false);
+    expect(w.invokes).toEqual([]);
+    expect(w.starts).toEqual([]);
+  });
+});
+
+describe("#226 desk offer: delegated work is offered only when delegate access is ready", () => {
+  let scripted: ScriptedKeeper;
+  let missingDelegateApp: DeskApp;
+  let readyDelegateApp: DeskApp;
+
+  const writeKey = (path: string): void => {
+    writeFileSync(path, "test-access-key\n", { mode: 0o600 });
+    writeFileSync(`${path}.json`, JSON.stringify({ sessionId: "session-test", expiresAt: "2027-06-01T00:00:00Z" }));
+  };
+  const scriptedKeeper = (): ScriptedKeeper =>
+    fakeCaseKeeper((r) => {
+      switch (r.verb) {
+        case "authority_approvals":
+          return { json: { ok: true, approvals: [] } };
+        case "approval_list":
+          return { json: { approvals: [] } };
+        case "case_list":
+          return { json: { cases: [{ case_id: CASE, case_state: "active", summary: "Ship the checkout fix", created_at: "2026-11-07T06:13:12.793Z" }], unreadable: [] } };
+        case "case_get_horizon":
+          return { json: { case_id: CASE, case_state: "active", items: [] } };
+        case "case_add_item": {
+          const item = r.item as { plan_item_id: string };
+          return { json: { ok: true, dry_run: true, case_id: CASE, plan_item_id: item.plan_item_id, proposed_by: "operator_local", plan_precondition: { ref: `plan:${CASE}`, expected_digest: "sha256:preview" } } };
+        }
+        default:
+          return { json: { ok: false, error_class: "unscripted_verb" } };
+      }
+    });
+
+  beforeAll(async () => {
+    scripted = scriptedKeeper();
+    const approvals = { socketPath: scripted.socketPath, service: { actor_id: "cognate-service", role: "service" as const }, operator: { actor_id: "actor:operator", role: "operator" as const }, timeoutMs: 1_500 };
+    const delegatedConfig = (root: string) => ({
+      expert_id: "builder",
+      workspace_id: "ws-1",
+      delegate_principal: DELEGATE,
+      delegate_session_id: "session-1",
+      delegate_key_path: join(root, "delegate.key"),
+      assignment_domain_meaning: approval.domain_meaning,
+      assignment_budget: approval.budget,
+    });
+    // Classic operator key ready, delegate key absent: the evaluated offer must not be made.
+    const missingRoot = mkdtempSync(join(tmpdir(), "horizon226-missing-"));
+    writeKey(join(missingRoot, "workbench.key"));
+    missingDelegateApp = await startDeskApp({ root: missingRoot, approvals, workshopConfig: delegatedConfig(missingRoot) });
+    // Both keys ready: the evaluated offer stands.
+    const readyRoot = mkdtempSync(join(tmpdir(), "horizon226-ready-"));
+    writeKey(join(readyRoot, "workbench.key"));
+    writeKey(join(readyRoot, "delegate.key"));
+    readyDelegateApp = await startDeskApp({ root: readyRoot, approvals, workshopConfig: delegatedConfig(readyRoot) });
+  });
+  afterAll(async () => {
+    await missingDelegateApp.stop();
+    await readyDelegateApp.stop();
+    scripted.stop();
+  });
+
+  test("a valid operator key with a missing delegate key does not offer delegated work", async () => {
+    const draft = await missingDelegateApp.get("/desk/draft");
+    expect(draft.agent.offered).toBe(false);
+    expect(draft.agent.words).toContain("Not connected");
+    const response = await missingDelegateApp.post("/desk/handoff/preview", { draft_id: draft.draftId, text: "Fix the checkout total" });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as Record<string, any>;
+    expect(body.preview.agent.offered).toBe(false);
+    expect(body.preview.agent.words).toContain("Not connected");
+  });
+
+  test("a review preview keeps the classic offer even when delegate access is missing", async () => {
+    const draft = await missingDelegateApp.get("/desk/draft");
+    const response = await missingDelegateApp.post("/desk/handoff/preview", { draft_id: draft.draftId, text: "Check the finished work", review: {} });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as Record<string, any>;
+    expect(body.preview.agent.offered).toBe(true);
+    expect(body.preview.agent.words).toContain("An agent can take this step.");
+    expect(body.preview.agent.words).not.toContain("case assignment");
+  });
+
+  test("with both keys ready the delegated offer stands", async () => {
+    const draft = await readyDelegateApp.get("/desk/draft");
+    expect(draft.agent.offered).toBe(true);
+    expect(draft.agent.words).toContain("case assignment");
+  });
+});

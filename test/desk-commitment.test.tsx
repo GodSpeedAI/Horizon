@@ -62,6 +62,31 @@ describe("the hand off preview", () => {
     expectNamedButtons(review);
     expect(handoffButtonLabel(pv, true)).not.toBe("Confirm");
   });
+  test("an evaluated agent hand off shows the assignment approval; exploratory and review previews do not", () => {
+    const assignment: NonNullable<HandoffPreview["assignment"]> = {
+      delegate_principal: "wb-delegate-1",
+      domain_meaning: "The step's own words name the work.",
+      delegate_session_id: "session-1",
+      budget: [
+        { currency: "time", limit: 14400, unit: "seconds" },
+        { currency: "attention", limit: "unknown", unit: "operator_minutes" },
+        { currency: "money", limit: 5, unit: "EUR" },
+        { currency: "risk", limit: "unknown", unit: "class" },
+        { currency: "recovery", limit: 1, unit: "revert_steps" },
+      ],
+    };
+    const evaluated = text(preview({ pv: { ...pv, assignment }, assign: true }));
+    expect(evaluated).toContain("wb-delegate-1");
+    expect(evaluated).toContain("The step's own words name the work.");
+    expect(evaluated).toContain("EUR");
+    expect(evaluated).toContain("money");
+    const exploratory = text(preview({ pv: { ...pv, assignment }, assign: false }));
+    expect(exploratory).not.toContain("wb-delegate-1");
+    expect(exploratory).not.toContain("The step's own words name the work.");
+    const review = text(preview({ pv: { ...pv, assignment, review: { reviewable: [{ step_id: "s0", name: "Draft" }] } }, assign: true }));
+    expect(review).not.toContain("wb-delegate-1");
+    expect(review).not.toContain("The step's own words name the work.");
+  });
   test("out of date keeps the action in the button", () => {
     const html = preview({ outOfDate: true });
     expectFourFacts(html);

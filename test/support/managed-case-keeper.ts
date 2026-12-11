@@ -6,6 +6,7 @@
  * refused `request_id_reused`. A commit can be made to hang after being applied (the lost-reply case).
  */
 import { fakeCaseKeeper, type FakeKeeper, type FakeReply } from "./fake-case-keeper.ts";
+import { createAssignmentBindingFake, type AssignmentBindingFake } from "./assignment-binding-fake.ts";
 
 export interface ManagedTemplate {
   readonly template_ref: string;
@@ -53,6 +54,8 @@ export interface ManagedKeeper {
   readonly opened: () => number;
   /** Change the plan digest later preflights return, as if the template bytes changed since. */
   bumpPlanDigest(): void;
+  /** The record-only delegate admission store (`assignment_delegate_admit` / `assignment_binding_get`). */
+  readonly assignmentBindings: AssignmentBindingFake;
   stop(): void;
 }
 
@@ -65,6 +68,7 @@ export function startManagedKeeper(options: ManagedKeeperOptions = {}): ManagedK
   const seen = new Map<string, { readonly body: string; readonly reply: Record<string, unknown> }>();
   let counter = 0;
   let planSalt = 0;
+  const assignmentBindings = createAssignmentBindingFake();
   let hangLeft = options.hangFirstCommit === true ? 1 : 0;
   const opened = (): number => cases.length;
   const fake = fakeCaseKeeper((request): FakeReply => {
@@ -141,9 +145,13 @@ export function startManagedKeeper(options: ManagedKeeperOptions = {}): ManagedK
       }
       case "approval_list":
         return { json: { approvals: [], unreadable: null } };
+      case "assignment_delegate_admit":
+        return { json: assignmentBindings.admit(request as Record<string, any>) };
+      case "assignment_binding_get":
+        return { json: assignmentBindings.get(request as Record<string, any>) };
       default:
         return { json: { error: `unknown verb ${String(request.verb)}`, error_class: "bad_request" } };
     }
   });
-  return { fake, socketPath: fake.socketPath, cases, opened, bumpPlanDigest: () => { planSalt += 1; }, stop: () => fake.stop() };
+  return { fake, socketPath: fake.socketPath, cases, opened, assignmentBindings, bumpPlanDigest: () => { planSalt += 1; }, stop: () => fake.stop() };
 }

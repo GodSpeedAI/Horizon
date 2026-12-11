@@ -10,7 +10,7 @@
  * Horizon history (legacy cases, notes, panels) is untouched by this module.
  */
 import { referenceKey, resolveReference } from "../ui/desk/shared-surface.ts";
-import type { Outcome, RunRecordView } from "./sea-forge-case.ts";
+import type { AssignmentBindingView, Outcome, RunRecordView } from "./sea-forge-case.ts";
 import type { HorizonStep } from "./sea-forge-case.ts";
 import { runReferenceReader } from "./sea-evidence-reader.ts";
 import { settlementEnvelope, settlementProjection } from "../ui/desk/settlement-surface.ts";
@@ -24,13 +24,16 @@ export const MAX_SETTLEMENT_RUNS_PER_CASE = 8;
 export interface SettlementReadDeps {
   readonly readSteps: (caseId: string) => Promise<Outcome<{ readonly case_state: string; readonly steps: readonly HorizonStep[] }>>;
   readonly readRun: (runId: string) => Promise<Outcome<RunRecordView>>;
+  /** The joined binding read (#226), when the caller can supply it. Assignment facts come only
+   *  from this read, never from the run record. Absent: no assignment ref is minted. */
+  readonly readBinding?: (caseId: string, assignmentId: string) => Promise<Outcome<AssignmentBindingView>>;
   /** Last-known ok surfaces by run id, owned (and life-cycled) by the caller. */
   readonly lastKnown: Map<string, DeskSettlement>;
 }
 
 const wordsOf = (outcome: Outcome<unknown>): string => (outcome.kind === "ok" ? "unknown" : outcome.words);
 
-async function settlementForRun(runId: string, deps: SettlementReadDeps): Promise<DeskSettlement> {
+async function settlementForRun(runId: string, deps: SettlementReadDeps, step?: HorizonStep): Promise<DeskSettlement> {
   const outcome = await deps.readRun(runId);
   if (outcome.kind !== "ok") {
     const known = deps.lastKnown.get(runId);
@@ -42,9 +45,27 @@ async function settlementForRun(runId: string, deps: SettlementReadDeps): Promis
   const record = outcome.value;
   const decision = record.criterion_decision;
   if (!decision) return { state: "no-decision", run_id: runId };
-  const envelope = settlementEnvelope({ runId: record.run_id, decision });
+  // The assignment ref is minted only from a verified binding read for this step's recorded
+  // Case Assignment (#226 R7) — never from the run record, and omitted when no read supplies it.
+  let assignmentFacts: { readonly assignment_id: string; readonly binding_digest: string; readonly episode_ref?: string } | undefined;
+  let loadedBinding: AssignmentBindingView | null = null;
+  if (deps.readBinding !== undefined && step?.assignment_id !== undefined && record.case_id !== null) {
+    const bindingOutcome = await deps.readBinding(record.case_id, step.assignment_id);
+    if (bindingOutcome.kind === "ok" && bindingOutcome.value.binding.assignment.assignment_id === step.assignment_id) {
+      loadedBinding = bindingOutcome.value;
+      assignmentFacts = {
+        assignment_id: step.assignment_id,
+        binding_digest: loadedBinding.binding.binding_digest,
+        episode_ref: loadedBinding.binding.assignment.episode_ref,
+      };
+    }
+  }
+  const envelope = settlementEnvelope({ runId: record.run_id, decision, ...(assignmentFacts ? { assignment: assignmentFacts } : {}) });
   const projection = settlementProjection(decision);
-  const reader = runReferenceReader(async () => record, { runId: record.run_id });
+  const reader = runReferenceReader(async () => record, {
+    runId: record.run_id,
+    ...(deps.readBinding !== undefined ? { loadBinding: async () => loadedBinding } : {}),
+  });
   const references: DeskRefResolution[] = [];
   for (const ref of envelope.references) {
     const label = ref.materialKind && ref.materialId ? `${ref.materialKind}/${ref.materialId}` : ref.id;
@@ -77,10 +98,14 @@ export async function settlementsForCase(
   const stepsOutcome = await deps.readSteps(caseId);
   if (stepsOutcome.kind !== "ok") return [{ state: "unavailable", words: wordsOf(stepsOutcome) }];
   const runIds: string[] = [];
+  const stepOfRun = new Map<string, HorizonStep>();
   for (const step of stepsOutcome.value.steps) {
-    for (const runId of step.run_ids) if (!runIds.includes(runId)) runIds.push(runId);
+    for (const runId of step.run_ids) {
+      if (!runIds.includes(runId)) runIds.push(runId);
+      if (!stepOfRun.has(runId)) stepOfRun.set(runId, step);
+    }
   }
   const entries: DeskSettlement[] = [];
-  for (const runId of runIds.slice(0, maxRuns)) entries.push(await settlementForRun(runId, deps));
+  for (const runId of runIds.slice(0, maxRuns)) entries.push(await settlementForRun(runId, deps, stepOfRun.get(runId)));
   return entries;
 }

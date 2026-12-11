@@ -32,7 +32,9 @@ export interface Preconditions {
 export interface CaseKeeper {
   readonly socketPath: string;
   readonly service: SeaForgeActor;
-  /** The person on whose behalf a write is made (the operator). Reads go as the service. */
+  /** The person on whose behalf a write is made (the operator). Reads go as the service, except
+   *  `assignment_binding_get`, which presents the operator: SEA serves that read only to the
+   *  link's delegate or delegator, and Horizon admitted the binding as that operator. */
   readonly operator?: SeaForgeActor;
   readonly timeoutMs?: number;
 }
@@ -150,9 +152,11 @@ async function call<T>(keeper: CaseKeeper, request: Record<string, unknown>, wri
     return { kind: "stale", changed, words: STALE_WORDS };
   }
   // A preflight that says `ok: false` is a valid preview with errors, not a refusal: the errors are the point.
-  const refusedShape = (reply.ok === false && !passOkFalse) || typeof reply.error === "string" || typeof reply.error_class === "string";
+  // The episode-gate verbs (`assignment_delegate_admit`, `assignment_binding_get`) refuse in their own
+  // shape instead: `{outcome: "refused", code, message}` — the code is the error class.
+  const refusedShape = (reply.ok === false && !passOkFalse) || typeof reply.error === "string" || typeof reply.error_class === "string" || reply.outcome === "refused";
   if (refusedShape) {
-    const errorClass = typeof reply.error_class === "string" ? reply.error_class : "error";
+    const errorClass = typeof reply.error_class === "string" ? reply.error_class : typeof reply.code === "string" ? reply.code : "error";
     const reason = reasonOf(reply);
     return { kind: "refused", error_class: errorClass, words: refusedWords(errorClass, reason), details: refusedDetails(errorClass, reason), reason };
   }
@@ -281,6 +285,11 @@ export interface HorizonStep {
   /** Run ids that carried episodes of this item, in first-seen order (#225: the settlement
    *  reader closes over these; a reference identity alone cannot pick a run). */
   readonly run_ids: readonly string[];
+  /** The frozen Execution Episode ref, when the keeper record carries it (#226). */
+  readonly episode_ref?: string;
+  /** The SEA Case Assignment id for this step (`assign:<case>:<item>:<n>:<k>`), when recorded (#226).
+   *  Distinct from Horizon-local Expert Assignment ids (`assign:<case>:<step>`). */
+  readonly assignment_id?: string;
 }
 
 /** The steps of one case, each with where it stands (`case_get_horizon`). */
@@ -288,7 +297,9 @@ export function caseSteps(keeper: CaseKeeper, case_id: string): Promise<Outcome<
   return call(keeper, { verb: "case_get_horizon", case_id }, false, (reply) => {
     if (typeof reply.case_state !== "string" || !Array.isArray(reply.items)) return null;
     const steps = reply.items.flatMap((item): HorizonStep[] =>
-      isRecord(item) && typeof item.plan_item_id === "string" ? [{ plan_item_id: item.plan_item_id, name: String(item.name ?? item.plan_item_id), item_kind: String(item.item_kind ?? ""), execution: String(item.execution ?? ""), settlement: String(item.settlement ?? ""), last_event_at: typeof item.last_event_at === "string" ? item.last_event_at : null, run_ids: Array.isArray(item.run_ids) ? item.run_ids.filter((id): id is string => typeof id === "string") : [] }] : [],
+      isRecord(item) && typeof item.plan_item_id === "string"
+        ? [{ plan_item_id: item.plan_item_id, name: String(item.name ?? item.plan_item_id), item_kind: String(item.item_kind ?? ""), execution: String(item.execution ?? ""), settlement: String(item.settlement ?? ""), last_event_at: typeof item.last_event_at === "string" ? item.last_event_at : null, run_ids: Array.isArray(item.run_ids) ? item.run_ids.filter((id): id is string => typeof id === "string") : [], ...(typeof item.episode_ref === "string" && item.episode_ref !== "" ? { episode_ref: item.episode_ref } : {}), ...(typeof item.assignment_id === "string" && item.assignment_id !== "" ? { assignment_id: item.assignment_id } : {}) }]
+        : [],
     );
     return { case_state: reply.case_state, steps };
   });
@@ -398,8 +409,8 @@ export interface DigestView {
 /** The keeper's criterion decision view (`cge.criterion-decision.v1`, projected by `run_get`).
  *  `criterion_digest`/`observation_digest`/`observation_repo` are captured only when the record
  *  honestly carries them (absent on SEA main today); the settlement builder mints refs from
- *  them only when present and well-formed. Verified-assignment material is not part of this
- *  view and is explicitly out of scope here (#120/#226). */
+ *  them only when present and well-formed. Verified-assignment material is read through
+ *  `assignmentBindingGet` below (#226), never through this view. */
 export interface CriterionDecisionView {
   readonly decision_id: string;
   readonly outcome: string;
@@ -572,6 +583,246 @@ export function caseOverview(keeper: CaseKeeper, case_id: string): Promise<Outco
       run_ids: stringListOf(reply.run_ids),
       digest: digestOf(reply.digest),
     };
+  });
+}
+
+// ---- Record-only delegate admission and the joined binding read (#226 Route A, L1->L3) ----
+//
+// `assignment_delegate_admit` executes nothing: SEA validates the approval, freezes the episode and
+// writes the link, the admitted run record and the binding (same digest composition as `delegate`).
+// The delegator recorded on the link is the canonical admission caller — for Horizon writes that is
+// the operator presented via `on_behalf_of` (see `call`). `assignment_binding_get` then serves the
+// joined binding to exactly the link's delegate or delegator; anyone else gets the hidden answer.
+
+export interface BudgetEntry {
+  readonly currency: string;
+  readonly limit: number | "unknown";
+  readonly unit: string;
+}
+
+export interface AssignmentContextRef {
+  readonly ref: string;
+  readonly trust: string;
+}
+
+/** What an admission request carries as `assignment` (`AssignmentApproval`, assignment-binding.v1):
+ *  an explicit domain meaning, retrieved context labelled untrusted, and exactly the five SOP 5.1
+ *  currency ceilings. Never defaulted here. */
+export interface AssignmentApproval {
+  readonly domain_meaning: string;
+  readonly context_refs: readonly AssignmentContextRef[];
+  readonly budget: readonly BudgetEntry[];
+}
+
+export interface EpisodeRefKey {
+  readonly case_id: string;
+  readonly plan_item_id: string;
+  readonly n: number;
+  readonly kind: "evaluated" | "exploratory";
+}
+
+/** An `assignment_delegate_admit` request (assignment-binding.v1 `AdmissionRequest`, SFWP actor aside).
+ *  Every field is required; `request_id` is the durable locator an identical retry replays under. */
+export interface DelegateAdmissionRequest {
+  readonly case_id: string;
+  readonly episode_ref: EpisodeRefKey;
+  readonly assignment_id: string;
+  readonly assignment: AssignmentApproval;
+  readonly instruction: string;
+  /** The Workbench agent principal the admitted link names as `delegate`, verbatim, in provisionable
+   *  actorId form (`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`); any other form is refused before a write. */
+  readonly delegate_principal: string;
+  readonly request_id: string;
+}
+
+export interface AssignmentBriefView {
+  readonly instruction: string;
+  readonly adoptable_problem: string;
+  readonly domain_meaning: string;
+  readonly context_refs: readonly AssignmentContextRef[];
+}
+
+export interface AssignmentView {
+  readonly assignment_id: string;
+  readonly case_id: string;
+  readonly step_id: string;
+  readonly n: number;
+  readonly k: number;
+  /** The frozen Execution Episode ref (`episode:<case>:<item>:<n>@sha256:<digest>`), server-resolved. */
+  readonly episode_ref: string;
+  readonly brief: AssignmentBriefView;
+  readonly budget: readonly BudgetEntry[];
+  readonly issued_at?: string;
+}
+
+export interface AssignmentLinkView {
+  readonly link_id: string;
+  readonly case_id: string;
+  readonly episode_ref: string;
+  readonly assignment_id: string;
+  readonly delegator: string;
+  readonly delegate: string;
+  readonly issued_at: string;
+  readonly expires_at: string;
+  readonly gateway_actor?: string | null;
+}
+
+/** The recorded binding. Admission returns the raw record; the binding read returns the same record
+ *  joined with the current `link` and `run` (present only on the read). */
+export interface AssignmentBindingRecord {
+  readonly version: number;
+  readonly assignment: AssignmentView;
+  readonly link_id: string;
+  readonly run_id: string;
+  readonly world_ref: string;
+  readonly episode_kind: string;
+  readonly binding_digest: string;
+  readonly recorded_at?: string;
+  readonly link?: AssignmentLinkView;
+  readonly run?: Readonly<Record<string, unknown>> | null;
+}
+
+export interface DelegateAdmissionView {
+  readonly outcome: string;
+  readonly case_id: string;
+  readonly assignment_id: string;
+  /** The frozen episode ref the server resolved, never a caller string. */
+  readonly episode_ref: string;
+  readonly binding: AssignmentBindingRecord;
+  readonly link_id: string;
+  readonly run_id: string;
+  readonly binding_digest: string;
+  /** True when this admission matched the recorded binding and wrote nothing. */
+  readonly reused: boolean;
+}
+
+/** The joined binding read (`assignment_binding_get`): case, episode, assignment, link and run. */
+export interface AssignmentBindingView {
+  readonly case_id: string;
+  readonly binding: AssignmentBindingRecord;
+}
+
+function budgetOf(value: unknown): readonly BudgetEntry[] {
+  return (Array.isArray(value) ? value : []).flatMap((entry): BudgetEntry[] =>
+    isRecord(entry) && typeof entry.currency === "string" && typeof entry.unit === "string" && (typeof entry.limit === "number" || entry.limit === "unknown")
+      ? [{ currency: entry.currency, limit: entry.limit, unit: entry.unit }]
+      : [],
+  );
+}
+
+function contextRefsOf(value: unknown): readonly AssignmentContextRef[] {
+  return (Array.isArray(value) ? value : []).flatMap((entry): AssignmentContextRef[] =>
+    isRecord(entry) && typeof entry.ref === "string" ? [{ ref: entry.ref, trust: String(entry.trust ?? "") }] : [],
+  );
+}
+
+function assignmentOf(value: unknown): AssignmentView | null {
+  if (!isRecord(value) || typeof value.assignment_id !== "string" || typeof value.episode_ref !== "string") return null;
+  const brief = value.brief;
+  if (!isRecord(brief) || typeof brief.instruction !== "string") return null;
+  return {
+    assignment_id: value.assignment_id,
+    case_id: String(value.case_id ?? ""),
+    step_id: String(value.step_id ?? ""),
+    n: typeof value.n === "number" ? value.n : 0,
+    k: typeof value.k === "number" ? value.k : 0,
+    episode_ref: value.episode_ref,
+    brief: {
+      instruction: brief.instruction,
+      adoptable_problem: String(brief.adoptable_problem ?? ""),
+      domain_meaning: String(brief.domain_meaning ?? ""),
+      context_refs: contextRefsOf(brief.context_refs),
+    },
+    budget: budgetOf(value.budget),
+    ...(typeof value.issued_at === "string" ? { issued_at: value.issued_at } : {}),
+  };
+}
+
+function linkOf(value: unknown): AssignmentLinkView | null | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (!isRecord(value) || typeof value.link_id !== "string" || typeof value.delegate !== "string" || typeof value.expires_at !== "string") return null;
+  return {
+    link_id: value.link_id,
+    case_id: String(value.case_id ?? ""),
+    episode_ref: String(value.episode_ref ?? ""),
+    assignment_id: String(value.assignment_id ?? ""),
+    delegator: String(value.delegator ?? ""),
+    delegate: value.delegate,
+    issued_at: String(value.issued_at ?? ""),
+    expires_at: value.expires_at,
+    gateway_actor: typeof value.gateway_actor === "string" ? value.gateway_actor : null,
+  };
+}
+
+/** Parse one recorded binding (raw on admission, joined on the read). `null` = present but malformed. */
+function bindingOf(value: unknown): AssignmentBindingRecord | null {
+  if (!isRecord(value)) return null;
+  const assignment = assignmentOf(value.assignment);
+  if (!assignment || typeof value.link_id !== "string" || typeof value.run_id !== "string" || typeof value.binding_digest !== "string") return null;
+  const link = linkOf(value.link);
+  if (link === null) return null;
+  return {
+    version: typeof value.version === "number" ? value.version : 0,
+    assignment,
+    link_id: value.link_id,
+    run_id: value.run_id,
+    world_ref: String(value.world_ref ?? ""),
+    episode_kind: String(value.episode_kind ?? ""),
+    binding_digest: value.binding_digest,
+    ...(typeof value.recorded_at === "string" ? { recorded_at: value.recorded_at } : {}),
+    ...(link !== undefined ? { link } : {}),
+    ...(isRecord(value.run) ? { run: value.run } : {}),
+  };
+}
+
+/**
+ * Admit a delegation without executing anything (`assignment_delegate_admit`). A write: replays under
+ * its `request_id`, and a re-admission with the identical approval and principal reuses the binding.
+ */
+export function assignmentDelegateAdmit(keeper: CaseKeeper, request: DelegateAdmissionRequest): Promise<Outcome<DelegateAdmissionView>> {
+  return call(
+    keeper,
+    {
+      verb: "assignment_delegate_admit",
+      case_id: request.case_id,
+      episode_ref: request.episode_ref,
+      assignment_id: request.assignment_id,
+      assignment: request.assignment,
+      instruction: request.instruction,
+      delegate_principal: request.delegate_principal,
+      request_id: request.request_id,
+    },
+    true,
+    (reply) => {
+      if (reply.outcome !== "admitted" || typeof reply.case_id !== "string" || typeof reply.assignment_id !== "string" || typeof reply.episode_ref !== "string" || typeof reply.link_id !== "string" || typeof reply.run_id !== "string" || typeof reply.binding_digest !== "string") return null;
+      const binding = bindingOf(reply.binding);
+      if (binding === null) return null;
+      return {
+        outcome: reply.outcome,
+        case_id: reply.case_id,
+        assignment_id: reply.assignment_id,
+        episode_ref: reply.episode_ref,
+        binding,
+        link_id: reply.link_id,
+        run_id: reply.run_id,
+        binding_digest: reply.binding_digest,
+        reused: reply.reused === true,
+      };
+    },
+  );
+}
+
+/** The joined binding for one Case Assignment (`assignment_binding_get`, a read: no `request_id`).
+ *  Unlike other reads this one presents the operator as `on_behalf_of`, matching the admission
+ *  that recorded them as delegator: SEA serves the binding only to the link's delegate or
+ *  delegator (the effective actor), so a service-only read would be hidden and the hand-off
+ *  would stop after admission. Limited to this verb; every other read keeps the service. */
+export function assignmentBindingGet(keeper: CaseKeeper, case_id: string, assignment_id: string): Promise<Outcome<AssignmentBindingView>> {
+  const forOperator = keeper.operator ? { on_behalf_of: keeper.operator } : {};
+  return call(keeper, { verb: "assignment_binding_get", ...forOperator, case_id, assignment_id }, false, (reply) => {
+    if (typeof reply.case_id !== "string") return null;
+    const binding = bindingOf(reply.binding);
+    return binding === null ? null : { case_id: reply.case_id, binding };
   });
 }
 

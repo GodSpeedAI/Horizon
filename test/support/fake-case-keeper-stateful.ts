@@ -7,6 +7,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createAssignmentBindingFake, type AssignmentBindingFake } from "./assignment-binding-fake.ts";
 
 export interface FakeItem {
   plan_item_id: string;
@@ -41,6 +42,8 @@ export interface FakeKeeper {
   drop(): void;
   /** While true, the live stream sends nothing (frames are only in the ledger). */
   silence: boolean;
+  /** The record-only delegate admission store (`assignment_delegate_admit` / `assignment_binding_get`). */
+  readonly assignmentBindings: AssignmentBindingFake;
   close(): void;
 }
 
@@ -55,6 +58,7 @@ export function startFakeKeeper(): FakeKeeper {
   let refusals = 0;
   const subscribers = new Set<{ write(data: string): number; end(): void }>();
   let counter = 0;
+  const assignmentBindings = createAssignmentBindingFake();
   const state = { silence: false };
 
   const emit = (kind: string, case_id?: string): string => {
@@ -106,6 +110,10 @@ export function startFakeKeeper(): FakeKeeper {
         emit("case.trace.item_changed", c.case_id);
         return reply;
       }
+      case "assignment_delegate_admit":
+        return assignmentBindings.admit(request);
+      case "assignment_binding_get":
+        return assignmentBindings.get(request);
       case "events_get_range": {
         const from = request.from_cursor as string | undefined;
         if (from !== undefined && !events.some((e) => e.cursor === from)) return { error: "unknown cursor", error_class: "unknown_cursor" };
@@ -150,6 +158,7 @@ export function startFakeKeeper(): FakeKeeper {
     cases,
     events,
     added,
+    assignmentBindings,
     refuseAdds(n) {
       refusals = n;
     },

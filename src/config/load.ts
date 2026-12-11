@@ -198,14 +198,65 @@ function asRecords(value: unknown): RecordsConfig | undefined {
   return { sources };
 }
 
+/** The five SOP 5.1 currencies and the unit each one's ceiling is fixed in (assignment.v1). */
+const ASSIGNMENT_BUDGET_UNITS: Readonly<Record<string, string>> = {
+  time: "seconds",
+  attention: "operator_minutes",
+  money: "USD",
+  risk: "class",
+  recovery: "revert_steps",
+};
+
+function asAssignmentBudget(value: unknown): WorkshopConfig["assignment_budget"] {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) bounded("workshop.assignment_budget must be a list of currency ceilings");
+  const seen = new Set<string>();
+  const entries = value.map((raw, index) => {
+    const field = `workshop.assignment_budget[${index}]`;
+    const entry = asRecord(raw, field);
+    const currency = asString(entry.currency, `${field}.currency`);
+    const unit = ASSIGNMENT_BUDGET_UNITS[currency];
+    if (unit === undefined) bounded(`${field}.currency must be one of ${Object.keys(ASSIGNMENT_BUDGET_UNITS).join(", ")}`);
+    if (seen.has(currency)) bounded(`workshop.assignment_budget carries ${currency} twice`);
+    seen.add(currency);
+    const entryUnit = asString(entry.unit, `${field}.unit`);
+    // Money's unit is an ISO 4217 code (assignment.v1); the other four units are fixed per currency.
+    if (currency === "money" ? !/^[A-Z]{3}$/.test(entryUnit) : entryUnit !== unit) bounded(currency === "money" ? `${field}.unit must be an ISO 4217 code (three uppercase letters) for money` : `${field}.unit must be ${unit} for ${currency}`);
+    const limit = entry.limit;
+    if (!(limit === "unknown" || (typeof limit === "number" && Number.isFinite(limit) && limit >= 0))) {
+      bounded(`${field}.limit must be a number >= 0 or "unknown" (an unmeasured currency is unknown, never 0)`);
+    }
+    // The validated configured unit, never the per-currency default: money may be any ISO 4217
+    // code (EUR included), and silently returning USD would change the operator's ceiling.
+    return { currency: currency as NonNullable<WorkshopConfig["assignment_budget"]>[number]["currency"], limit: limit as number | "unknown", unit: entryUnit };
+  });
+  for (const currency of Object.keys(ASSIGNMENT_BUDGET_UNITS)) {
+    if (!seen.has(currency)) bounded(`workshop.assignment_budget must carry exactly the five currencies; ${currency} is missing`);
+  }
+  return entries;
+}
+
 function asWorkshop(value: unknown): WorkshopConfig | undefined {
   if (value === undefined) return undefined;
   const doc = asRecord(value, "workshop");
+  // The delegate principal is named verbatim on the admitted SEA link and presented by a Workbench
+  // agent session (#226 R3): only the provisionable actorId form can ever match, so any other form
+  // (an `agent:<endpoint>` identity, say) is a config error here, not a runtime surprise.
+  const delegatePrincipal = doc.delegate_principal === undefined ? undefined : asString(doc.delegate_principal, "workshop.delegate_principal");
+  if (delegatePrincipal !== undefined && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(delegatePrincipal)) {
+    bounded("workshop.delegate_principal must be a provisionable actor id (^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$)");
+  }
   return {
     url: asString(doc.url, "workshop.url"),
     key_path: asString(doc.key_path, "workshop.key_path"),
     ...(doc.expert_id === undefined ? {} : { expert_id: asString(doc.expert_id, "workshop.expert_id") }),
     ...(doc.workspace_id === undefined ? {} : { workspace_id: asString(doc.workspace_id, "workshop.workspace_id") }),
+    ...(delegatePrincipal === undefined ? {} : { delegate_principal: delegatePrincipal }),
+    ...(doc.delegate_session_id === undefined ? {} : { delegate_session_id: asString(doc.delegate_session_id, "workshop.delegate_session_id") }),
+    ...(doc.delegate_task_id === undefined ? {} : { delegate_task_id: asString(doc.delegate_task_id, "workshop.delegate_task_id") }),
+    ...(doc.delegate_key_path === undefined ? {} : { delegate_key_path: asString(doc.delegate_key_path, "workshop.delegate_key_path") }),
+    ...(doc.assignment_domain_meaning === undefined ? {} : { assignment_domain_meaning: asString(doc.assignment_domain_meaning, "workshop.assignment_domain_meaning") }),
+    ...(doc.assignment_budget === undefined ? {} : { assignment_budget: asAssignmentBudget(doc.assignment_budget) }),
   };
 }
 

@@ -87,7 +87,7 @@ export async function appendRow(store: DurableStore, who: Who, input: NewRow, no
 }
 
 /** The write that changes one row's status and outcome, without storing it. Null when the row is not this person's or not there. */
-export async function planUpdate(store: DurableStore, who: Who, rowId: string, change: { readonly status?: RowStatus; readonly outcome?: string; readonly stages?: readonly RowStage[] }): Promise<RowWrite | null> {
+export async function planUpdate(store: DurableStore, who: Who, rowId: string, change: { readonly status?: RowStatus; readonly outcome?: string; readonly stages?: readonly RowStage[]; readonly refs?: RowRefs }): Promise<RowWrite | null> {
   const found = await store.getRecord(CONVERSATION_COLLECTION, rowId);
   if (found === undefined || !mine(who, found.value)) return null;
   const next = reduceConversation([fromRecord(found.value)], { type: "update", row_id: rowId, ...change })[0]!;
@@ -95,7 +95,7 @@ export async function planUpdate(store: DurableStore, who: Who, rowId: string, c
 }
 
 /** Change the status and outcome of one row. Returns the row, or null when it is not this person's or not there. */
-export async function updateRow(store: DurableStore, who: Who, rowId: string, change: { readonly status?: RowStatus; readonly outcome?: string; readonly stages?: readonly RowStage[] }): Promise<ConversationRow | null> {
+export async function updateRow(store: DurableStore, who: Who, rowId: string, change: { readonly status?: RowStatus; readonly outcome?: string; readonly stages?: readonly RowStage[]; readonly refs?: RowRefs }): Promise<ConversationRow | null> {
   const planned = await planUpdate(store, who, rowId, change);
   if (planned === null) return null;
   await store.commit({ appends: [], records: [planned.record] });
@@ -107,10 +107,12 @@ export async function waitingRowForDraft(store: DurableStore, who: Who, draftId:
   return waitingForDraft(await everyRow(store, who), draftId);
 }
 
-/** Settle a draft's waiting preview row (done or refused); with none waiting, add a row so the move is still on record. */
+/** Settle a draft's waiting preview row (done or refused); with none waiting, add a row so the move is still on record.
+ *  Either way the fallback's refs land on the row: on the waiting preview they merge into its refs
+ *  (the verified assignment refs of a delegated send beside the preview's own), never replace them. */
 export async function settleDraftRow(store: DurableStore, who: Who, draftId: string, status: "done" | "refused" | "partial", outcome: string, fallback: NewRow, now: Date, stages?: readonly RowStage[]): Promise<ConversationRow> {
   const waiting = await waitingRowForDraft(store, who, draftId);
-  if (waiting !== undefined) return (await updateRow(store, who, waiting.row_id, { status, outcome, ...(stages === undefined ? {} : { stages }) }))!;
+  if (waiting !== undefined) return (await updateRow(store, who, waiting.row_id, { status, outcome, refs: { ...fallback.refs, draft_id: draftId }, ...(stages === undefined ? {} : { stages }) }))!;
   return appendRow(store, who, { ...fallback, status, outcome, refs: { ...fallback.refs, draft_id: draftId }, ...(stages === undefined ? {} : { stages }) }, now);
 }
 

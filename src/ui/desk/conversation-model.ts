@@ -31,6 +31,13 @@ export interface RowRefs {
   readonly draft_id?: string;
   /** The key of the agent whose authenticated call made this row's claim (DEF-ASK-ROUTE-EXECUTOR). */
   readonly executor_key?: string;
+  /** The SEA Case Assignment id (`assign:<case>:<item>:<n>:<k>`) a delegated hand-off was admitted
+   *  under (#226) — distinct from the step id and from Horizon's Case-Step Correlation. */
+  readonly sea_assignment_id?: string;
+  /** The frozen Execution Episode ref of that assignment (`episode:...@sha256:...`). */
+  readonly episode_ref?: string;
+  /** The SEA delegation link the assignment was admitted under. */
+  readonly link_id?: string;
 }
 
 export interface ConversationRow {
@@ -49,9 +56,9 @@ export interface ConversationRow {
 
 export type ConversationAction =
   | { readonly type: "append"; readonly row: ConversationRow }
-  | { readonly type: "update"; readonly row_id: string; readonly status?: RowStatus; readonly outcome?: string; readonly stages?: readonly RowStage[] };
+  | { readonly type: "update"; readonly row_id: string; readonly status?: RowStatus; readonly outcome?: string; readonly stages?: readonly RowStage[]; readonly refs?: RowRefs };
 
-const REF_KEYS = ["case_id", "step_id", "intent_id", "panel_id", "ask_id", "draft_id", "executor_key"] as const;
+const REF_KEYS = ["case_id", "step_id", "intent_id", "panel_id", "ask_id", "draft_id", "executor_key", "sea_assignment_id", "episode_ref", "link_id"] as const;
 const clean = (text: string, max: number): string => text.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 
 /** A name an agent gives itself: plain text, no markup or control characters, at most 60 characters. */
@@ -66,13 +73,19 @@ const tidyStages = (stages: readonly RowStage[] | undefined): readonly RowStage[
     ? stages.filter((g) => STAGE_NAMES.includes(g.name) && (g.status === "done" || g.status === "refused" || g.status === "unseen")).slice(0, 4).map((g) => ({ name: g.name, status: g.status, words: clean(String(g.words ?? ""), WORDS_MAX), ...(g.recovery === "Try again" || g.recovery === "Open the step" ? { recovery: g.recovery } : {}) }))
     : undefined;
 
+/** The known references only, each clipped; unknown or empty ones never reach a row. */
+function cleanRefs(refs: RowRefs | undefined): RowRefs {
+  const kept: Record<string, string> = {};
+  for (const key of REF_KEYS) {
+    const value = refs?.[key];
+    if (typeof value === "string" && value !== "") kept[key] = value.slice(0, 200);
+  }
+  return kept;
+}
+
 /** The same row with its words clipped and its references kept to the known ones. */
 export function tidyRow(row: ConversationRow): ConversationRow {
-  const refs: Record<string, string> = {};
-  for (const key of REF_KEYS) {
-    const value = row.refs?.[key];
-    if (typeof value === "string" && value !== "") refs[key] = value.slice(0, 200);
-  }
+  const refs = cleanRefs(row.refs);
   const name = row.source === "you" ? undefined : cleanAgentName(row.agent_name);
   return { row_id: row.row_id, at: row.at, source: row.source, ...(name === undefined ? {} : { agent_name: name }), kind: row.kind, words: clean(row.words, WORDS_MAX), outcome: clean(row.outcome, WORDS_MAX), status: row.status, refs, ...(tidyStages(row.stages) === undefined ? {} : { stages: tidyStages(row.stages)! }) };
 }
@@ -134,10 +147,12 @@ export const waitingForDraft = (rows: readonly ConversationRow[], draftId: strin
 
 /**
  * `append` adds a row (a panel row whose panel is already there is updated in place, keeping its place in the list);
- * `update` changes the status and outcome of one row by its id. An unknown id changes nothing.
+ * `update` changes the status, outcome and (merged) refs of one row by its id. An unknown id changes nothing.
  */
 export function reduceConversation(rows: readonly ConversationRow[], action: ConversationAction): ConversationRow[] {
-  if (action.type === "update") return rows.map((r) => (r.row_id === action.row_id ? { ...r, ...(action.status === undefined ? {} : { status: action.status }), ...(action.outcome === undefined ? {} : { outcome: clean(action.outcome, WORDS_MAX) }), ...(tidyStages(action.stages) === undefined ? {} : { stages: tidyStages(action.stages)! }) } : r));
+  // An update may carry new refs (the verified assignment refs of a settled hand-off): they merge
+  // into the row's refs, keeping the ones already there, instead of replacing or losing them.
+  if (action.type === "update") return rows.map((r) => (r.row_id === action.row_id ? { ...r, ...(action.status === undefined ? {} : { status: action.status }), ...(action.outcome === undefined ? {} : { outcome: clean(action.outcome, WORDS_MAX) }), ...(action.refs === undefined ? {} : { refs: { ...r.refs, ...cleanRefs(action.refs) } }), ...(tidyStages(action.stages) === undefined ? {} : { stages: tidyStages(action.stages)! }) } : r));
   const row = tidyRow(action.row);
   const same = panelRowFor(rows, row);
   if (same !== undefined) return rows.map((r) => (r.row_id === same.row_id ? { ...r, at: row.at, words: row.words, outcome: row.outcome, status: row.status, refs: { ...r.refs, ...row.refs } } : r));

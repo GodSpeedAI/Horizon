@@ -5,9 +5,9 @@
  * record actually carries.
  *
  * Coordinator rulings encoded here:
- * - Split-R10: this slice proceeds on published Cognate 0.19.0. Verified-assignment admission
- *   and assignment-bound evidence refs (`assignment_binding_get`, #120/#226 scope) are out of
- *   scope: no assignment ref is minted or displayed as verified by this module.
+ * - #226 (Route A, R7): an assignment pinned ref is minted only from a verified binding
+ *   (owner `sea-forge`, kind `case_assignment`, revision = `binding_digest`, mirroring the
+ *   Cognate synthesis); the reader resolves it through `assignment_binding_get`, never `run_get`.
  * - "Same disposition" is the SEA settlement disposition: outcome + reasons + the recorded
  *   revisions, labelled as the settlement disposition. The workshop review disposition
  *   (accept/override) lives in the workshop fold and is never reproduced here; workshop-only
@@ -215,6 +215,27 @@ export function materialPinnedRef(material: { readonly identity: string; readonl
   };
 }
 
+/**
+ * The pinned ref for a verified Case Assignment (#226 R7): identity is the SEA assignment id
+ * (`assign:<case>:<item>:<n>:<k>`), revision is the binding digest — minted only when a verified
+ * binding honestly carries a hex64 digest, never from a run record.
+ */
+export function assignmentPinnedRef(input: {
+  readonly assignmentId: string;
+  readonly bindingDigest: string | undefined;
+}): SemanticRef | undefined {
+  if (!input.assignmentId || !input.bindingDigest || !HEX64.test(input.bindingDigest)) return undefined;
+  return {
+    namespace: PINNED_REF_NAMESPACE,
+    id: `assignment:${input.assignmentId}`,
+    source: { uri: `sea-forge://case-assignment/${input.assignmentId}`, digest: input.bindingDigest },
+    projectionVersion: SETTLEMENT_PROJECTION_VERSION,
+    materialKind: "assignment",
+    materialId: input.assignmentId,
+    selector: { mode: "pinned", revision: input.bindingDigest },
+  };
+}
+
 export function observationPinnedRef(input: {
   readonly observationId: string;
   readonly repoId: string | undefined;
@@ -248,6 +269,8 @@ const capitalise = (word: string): string => (word === "" ? word : `${word[0]!.t
 export function settlementEnvelope(input: {
   readonly runId: string;
   readonly decision: SettlementDecisionFacts;
+  /** Verified-binding facts (#226): the assignment ref is minted only from these, never from the run. */
+  readonly assignment?: { readonly assignment_id: string; readonly binding_digest: string; readonly episode_ref?: string };
 }): SurfaceEnvelope {
   const { decision } = input;
   const taskId = bareTaskId(decision.task?.identity ?? "");
@@ -287,6 +310,9 @@ export function settlementEnvelope(input: {
         { key: "taskRevision", value: decision.task?.revision || undefined },
         { key: "contractRevision", value: decision.contract?.revision || undefined },
         { key: "criterionRevision", value: decision.criterion?.revision || undefined },
+        // The verified Case Assignment and its Execution Episode, lexically distinct keys (#226).
+        { key: "caseAssignment", value: input.assignment?.assignment_id || undefined },
+        { key: "episode", value: input.assignment?.episode_ref || undefined },
       ]),
     },
   ];
@@ -305,6 +331,8 @@ export function settlementEnvelope(input: {
   if (mRef) references.push(mRef);
   const oRef = observationPinnedRef({ observationId: decision.observation?.identity ?? "", repoId: decision.observation_repo, digest: decision.observation_digest });
   if (oRef) references.push(oRef);
+  const aRef = assignmentPinnedRef({ assignmentId: input.assignment?.assignment_id ?? "", bindingDigest: input.assignment?.binding_digest });
+  if (aRef) references.push(aRef);
   return {
     schemaVersion: "cognate.surface/2",
     surfaceId: `horizon:settlement:${input.runId}:${decision.attempt_id || decision.decision_id}`,
@@ -323,12 +351,13 @@ export type SettlementRunView =
 export function settlementViewForRun(run: {
   readonly run_id: string;
   readonly criterion_decision?: SettlementDecisionFacts | null;
+  readonly assignment?: { readonly assignment_id: string; readonly binding_digest: string; readonly episode_ref?: string };
 }): SettlementRunView {
   if (!run.criterion_decision) return { state: "no-decision", runId: run.run_id };
   return {
     state: "decision",
     runId: run.run_id,
-    envelope: settlementEnvelope({ runId: run.run_id, decision: run.criterion_decision }),
+    envelope: settlementEnvelope({ runId: run.run_id, decision: run.criterion_decision, ...(run.assignment ? { assignment: run.assignment } : {}) }),
     projection: settlementProjection(run.criterion_decision),
   };
 }
