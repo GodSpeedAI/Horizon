@@ -278,6 +278,9 @@ export interface HorizonStep {
   readonly execution: string;
   readonly settlement: string;
   readonly last_event_at: string | null;
+  /** Run ids that carried episodes of this item, in first-seen order (#225: the settlement
+   *  reader closes over these; a reference identity alone cannot pick a run). */
+  readonly run_ids: readonly string[];
 }
 
 /** The steps of one case, each with where it stands (`case_get_horizon`). */
@@ -285,7 +288,7 @@ export function caseSteps(keeper: CaseKeeper, case_id: string): Promise<Outcome<
   return call(keeper, { verb: "case_get_horizon", case_id }, false, (reply) => {
     if (typeof reply.case_state !== "string" || !Array.isArray(reply.items)) return null;
     const steps = reply.items.flatMap((item): HorizonStep[] =>
-      isRecord(item) && typeof item.plan_item_id === "string" ? [{ plan_item_id: item.plan_item_id, name: String(item.name ?? item.plan_item_id), item_kind: String(item.item_kind ?? ""), execution: String(item.execution ?? ""), settlement: String(item.settlement ?? ""), last_event_at: typeof item.last_event_at === "string" ? item.last_event_at : null }] : [],
+      isRecord(item) && typeof item.plan_item_id === "string" ? [{ plan_item_id: item.plan_item_id, name: String(item.name ?? item.plan_item_id), item_kind: String(item.item_kind ?? ""), execution: String(item.execution ?? ""), settlement: String(item.settlement ?? ""), last_event_at: typeof item.last_event_at === "string" ? item.last_event_at : null, run_ids: Array.isArray(item.run_ids) ? item.run_ids.filter((id): id is string => typeof id === "string") : [] }] : [],
     );
     return { case_state: reply.case_state, steps };
   });
@@ -370,6 +373,205 @@ export function approvalList(keeper: CaseKeeper, case_id?: string): Promise<Outc
         : [],
     );
     return { approvals, unreadable: typeof reply.unreadable === "string" ? reply.unreadable : null };
+  });
+}
+
+// ---- Run records and the full case overview (#225 read path; verbs `run_get`, `run_list`) ----
+//
+// These are reads only. The settlement inspector resolves pinned references through them and
+// never starts work from an inspector path.
+
+export interface RecordRefView {
+  readonly owner: string;
+  readonly kind: string;
+  readonly identity: string;
+  readonly revision: string;
+}
+
+export interface DigestView {
+  readonly algorithm: string;
+  readonly encoding: string;
+  readonly sha256: string;
+  readonly source: RecordRefView | null;
+}
+
+/** The keeper's criterion decision view (`cge.criterion-decision.v1`, projected by `run_get`).
+ *  `criterion_digest`/`observation_digest`/`observation_repo` are captured only when the record
+ *  honestly carries them (absent on SEA main today); the settlement builder mints refs from
+ *  them only when present and well-formed. Verified-assignment material is not part of this
+ *  view and is explicitly out of scope here (#120/#226). */
+export interface CriterionDecisionView {
+  readonly decision_id: string;
+  readonly outcome: string;
+  readonly reasons: readonly string[];
+  readonly exclusions: readonly string[];
+  readonly task: RecordRefView;
+  readonly contract: RecordRefView;
+  readonly criterion: RecordRefView;
+  readonly attempt_id: string;
+  readonly measured_material: { readonly identity: string; readonly revision: string; readonly digest: DigestView };
+  readonly instrument_digest: DigestView;
+  readonly observation: RecordRefView;
+  readonly matching_showing: RecordRefView | null;
+  readonly operation_receipts: readonly string[];
+  readonly criterion_digest?: string;
+  readonly observation_digest?: string;
+  readonly observation_repo?: string;
+}
+
+export interface EvidenceRowView {
+  readonly evidence_id: string;
+  readonly kind: string;
+  readonly uri: string;
+  readonly sha256: string | null;
+  readonly source_event_id: string;
+}
+
+export interface RunRecordView {
+  readonly run_id: string;
+  readonly case_id: string | null;
+  readonly plan_item_id: string | null;
+  readonly execution: string;
+  readonly settlement: string;
+  /** The authoritative criterion decision, or null when the run has none: distinctly no
+   *  decision, never a fabricated one. */
+  readonly criterion_decision: CriterionDecisionView | null;
+  readonly evidence: readonly EvidenceRowView[];
+}
+
+export interface RunSummaryView {
+  readonly run_id: string;
+  readonly case_id: string | null;
+  readonly plan_item_id: string | null;
+  readonly execution: string;
+  readonly settlement: string;
+  readonly criterion_outcome: string | null;
+}
+
+function refOf(value: unknown): RecordRefView | null {
+  return isRecord(value) && typeof value.identity === "string" && typeof value.revision === "string"
+    ? { owner: String(value.owner ?? ""), kind: String(value.kind ?? ""), identity: value.identity, revision: value.revision }
+    : null;
+}
+
+function digestViewOf(value: unknown): DigestView | null {
+  if (!isRecord(value) || typeof value.sha256 !== "string") return null;
+  return { algorithm: String(value.algorithm ?? ""), encoding: String(value.encoding ?? ""), sha256: value.sha256, source: refOf(value.source) };
+}
+
+const stringListOf = (value: unknown): readonly string[] => (Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : []);
+
+/** Parse one criterion decision. `undefined` = absent, `null` = present but malformed. */
+function decisionOf(value: unknown): CriterionDecisionView | null | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (!isRecord(value) || typeof value.decision_id !== "string" || typeof value.outcome !== "string" || typeof value.attempt_id !== "string") return null;
+  const task = refOf(value.task);
+  const contract = refOf(value.contract);
+  const criterion = refOf(value.criterion);
+  const observation = refOf(value.observation);
+  if (!task || !contract || !criterion || !observation) return null;
+  if (!isRecord(value.measured_material) || typeof value.measured_material.identity !== "string" || typeof value.measured_material.revision !== "string") return null;
+  const materialDigest = digestViewOf(value.measured_material.digest);
+  const instrumentDigest = digestViewOf(value.instrument_digest);
+  if (!materialDigest || !instrumentDigest) return null;
+  return {
+    decision_id: value.decision_id,
+    outcome: value.outcome,
+    reasons: stringListOf(value.reasons),
+    exclusions: stringListOf(value.exclusions),
+    task,
+    contract,
+    criterion,
+    attempt_id: value.attempt_id,
+    measured_material: { identity: value.measured_material.identity, revision: value.measured_material.revision, digest: materialDigest },
+    instrument_digest: instrumentDigest,
+    observation,
+    matching_showing: refOf(value.matching_showing),
+    operation_receipts: stringListOf(value.operation_receipts),
+    ...(typeof value.criterion_digest === "string" ? { criterion_digest: value.criterion_digest } : {}),
+    ...(typeof value.observation_digest === "string" ? { observation_digest: value.observation_digest } : {}),
+    ...(typeof value.observation_repo === "string" ? { observation_repo: value.observation_repo } : typeof value.repo_id === "string" ? { observation_repo: value.repo_id } : {}),
+  };
+}
+
+/** One run's linked record (`run_get`): execution, settlement and the criterion decision stay
+ *  separate facts. A present-but-malformed decision is garbled, never silently dropped. */
+export function runGet(keeper: CaseKeeper, run_id: string): Promise<Outcome<RunRecordView>> {
+  return call(keeper, { verb: "run_get", run_id }, false, (reply) => {
+    if (typeof reply.run_id !== "string") return null;
+    const decision = decisionOf(reply.criterion_decision);
+    if (decision === null) return null;
+    const evidence = (Array.isArray(reply.evidence) ? reply.evidence : []).flatMap((row): EvidenceRowView[] =>
+      isRecord(row) && typeof row.evidence_id === "string" && typeof row.uri === "string"
+        ? [{ evidence_id: row.evidence_id, kind: String(row.kind ?? ""), uri: row.uri, sha256: typeof row.sha256 === "string" ? row.sha256 : null, source_event_id: String(row.source_event_id ?? "") }]
+        : [],
+    );
+    return {
+      run_id: reply.run_id,
+      case_id: typeof reply.case_id === "string" ? reply.case_id : null,
+      plan_item_id: typeof reply.plan_item_id === "string" ? reply.plan_item_id : null,
+      execution: String(reply.execution ?? ""),
+      settlement: String(reply.settlement ?? ""),
+      criterion_decision: decision ?? null,
+      evidence,
+    };
+  });
+}
+
+/** The runs a case claims, or every run when no case is named (`run_list`). */
+export function runList(keeper: CaseKeeper, case_id?: string): Promise<Outcome<{ readonly runs: readonly RunSummaryView[]; readonly unreadable: readonly string[] }>> {
+  return call(keeper, { verb: "run_list", ...(case_id ? { case_id } : {}) }, false, (reply) => {
+    if (!Array.isArray(reply.runs)) return null;
+    const runs = reply.runs.flatMap((row): RunSummaryView[] =>
+      isRecord(row) && typeof row.run_id === "string"
+        ? [{ run_id: row.run_id, case_id: typeof row.case_id === "string" ? row.case_id : null, plan_item_id: typeof row.plan_item_id === "string" ? row.plan_item_id : null, execution: String(row.execution ?? ""), settlement: String(row.settlement ?? ""), criterion_outcome: typeof row.criterion_outcome === "string" ? row.criterion_outcome : null }]
+        : [],
+    );
+    return { runs, unreadable: stringListOf(reply.unreadable) };
+  });
+}
+
+export interface CaseOverviewView {
+  readonly case_id: string;
+  readonly case_state: string;
+  readonly summary: string;
+  readonly created_at: string;
+  readonly closed_at: string | null;
+  readonly close_reason: string | null;
+  readonly plan_ref: string | null;
+  readonly template_ref: string | null;
+  readonly item_count: number;
+  readonly stages: readonly string[];
+  readonly settlements: readonly { readonly run_id: string; readonly status: string; readonly basis: readonly string[]; readonly review_required: boolean; readonly settled_at: string }[];
+  readonly run_ids: readonly string[];
+  readonly digest: RecordDigest | null;
+}
+
+/** The full case overview (`case_get_overview`), alongside the lossy `caseDigest` above. */
+export function caseOverview(keeper: CaseKeeper, case_id: string): Promise<Outcome<CaseOverviewView>> {
+  return call(keeper, { verb: "case_get_overview", case_id }, false, (reply) => {
+    if (typeof reply.case_id !== "string" || typeof reply.case_state !== "string") return null;
+    const settlements = (Array.isArray(reply.settlements) ? reply.settlements : []).flatMap(
+      (row): CaseOverviewView["settlements"] =>
+        isRecord(row) && typeof row.run_id === "string" && typeof row.status === "string"
+          ? [{ run_id: row.run_id, status: row.status, basis: stringListOf(row.basis), review_required: row.review_required === true, settled_at: String(row.settled_at ?? "") }]
+          : [],
+    );
+    return {
+      case_id: reply.case_id,
+      case_state: reply.case_state,
+      summary: String(reply.summary ?? ""),
+      created_at: String(reply.created_at ?? ""),
+      closed_at: typeof reply.closed_at === "string" ? reply.closed_at : null,
+      close_reason: typeof reply.close_reason === "string" ? reply.close_reason : null,
+      plan_ref: typeof reply.plan_ref === "string" && reply.plan_ref !== "" ? reply.plan_ref : null,
+      template_ref: typeof reply.template_ref === "string" && reply.template_ref !== "" ? reply.template_ref : null,
+      item_count: typeof reply.item_count === "number" ? reply.item_count : 0,
+      stages: stringListOf(reply.stages),
+      settlements,
+      run_ids: stringListOf(reply.run_ids),
+      digest: digestOf(reply.digest),
+    };
   });
 }
 

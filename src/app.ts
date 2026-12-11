@@ -114,11 +114,12 @@ import { boardWrites, deskScopeOf, loadBoard, movedStoredQuestion, PANEL_LOAD_WO
 import { currentDraft, handoffItem, handoffRequestId, handoffStepId, nextDraft, saveDraft, stepNameOf, validDraftId, DRAFT_TEXT_MAX } from "./capabilities/handoff.ts";
 import { readableTitle } from "./ui/desk/banned-words.ts";
 import { agentRowsOf, agentSearchOf, agentStateOf, WITHHELD_WORDS } from "./ui/desk/agent-view.ts";
-import { caseTitle, matches, partsOf, plainWords, sourcesOf, type CaseTemplateOption, type DeskCase, type DecideState, type DecisionCardData, type PanelsData, type DeskState, type HomeState, type SearchResult } from "./ui/desk/model.ts";
+import { caseTitle, matches, partsOf, plainWords, sourcesOf, type CaseTemplateOption, type DeskCase, type DeskSettlement, type DecideState, type DecisionCardData, type PanelsData, type DeskState, type HomeState, type SearchResult } from "./ui/desk/model.ts";
 import { confirmedDecision, failedDecision } from "./ui/desk/decision-words.ts";
 import { buildDecide, waitingCount, type CaseApprovals, type HumanStepInput } from "./ui/desk/decide-build.ts";
 import { conflictLogLines } from "./ui/desk/conflict-model.ts";
-import { addItem, advance as caseAdvance, commit as caseCommit, detailsOf, entryOptions, approvalList, caseDigest, caseSteps, decide as caseKeeperDecide, humanTaskComplete, listCases, preflight as casePreflight, reasonOf, type CaseKeeper, type CaseLine, type RecordDigest, type TemplateLine } from "./adapters/sea-forge-case.ts";
+import { addItem, advance as caseAdvance, commit as caseCommit, detailsOf, entryOptions, approvalList, caseDigest, caseSteps, decide as caseKeeperDecide, humanTaskComplete, listCases, preflight as casePreflight, reasonOf, runGet, type CaseKeeper, type CaseLine, type RecordDigest, type TemplateLine } from "./adapters/sea-forge-case.ts";
+import { settlementsForCase } from "./adapters/sea-settlements.ts";
 import { activeHolds, checkReason, putHold, recordDecision } from "./capabilities/decisions.ts";
 import { recordRefusal } from "./capabilities/refusals.ts";
 import { caseItems, costSource, orderWork, sessionItems, type AcceptedKnowledge, type WorkData } from "./ui/desk/work-build.ts";
@@ -1850,12 +1851,30 @@ export async function createApplication(
   const isOpenCase = (c: CaseLine): boolean => c.case_state === "active" || c.case_state === "awaiting_approval";
   const CASE_STATE_PLAIN: Record<string, string> = { active: "Running", awaiting_approval: "Waiting for your approval", completed: "Done", terminated: "Stopped" };
 
+  /** Keeper settlement surfaces per case (#225): read-only (`case_get_horizon` + `run_get`),
+   *  cached like the case list so one poll and one view agree. Last-known surfaces survive a
+   *  keeper read failure inside this process; legacy Horizon cases carry no settlements. */
+  const lastKnownSettlements = new Map<string, DeskSettlement>();
+  const settlementCache = new Map<string, { at: number; entries: readonly DeskSettlement[] }>();
+  async function caseSettlements(caseId: string): Promise<readonly DeskSettlement[]> {
+    if (caseKeeper === null) return [];
+    const hit = settlementCache.get(caseId);
+    if (hit !== undefined && Date.now() - hit.at < 2_000) return hit.entries;
+    const entries = await settlementsForCase(caseId, {
+      readSteps: (id) => caseSteps(caseKeeper, id),
+      readRun: (id) => runGet(caseKeeper, id),
+      lastKnown: lastKnownSettlements,
+    });
+    settlementCache.set(caseId, { at: Date.now(), entries });
+    return entries;
+  }
+
   /** Horizon's own cases and the case keeper's, newest first. The status bar, the left list, Explore and Work all read this one list. */
   async function deskCases(): Promise<DeskCase[]> {
     const rows = await runtime.runtime.store.listRecords(CASE_COLLECTION, { tenant: caller.tenant });
     const own = rows.map((row): DeskCase => ({ case_ref: String(row.value.case_ref), purpose: String(row.value.purpose), opened_at: String(row.value.opened_at), source: "horizon" }));
     const listed = await keeperCases();
-    const theirs = listed?.kind === "ok" ? await Promise.all(listed.value.cases.map(async (c): Promise<DeskCase> => ({ case_ref: `case:${c.case_id}`, purpose: await titleOf(c), opened_at: c.created_at, source: "case keeper", state: CASE_STATE_PLAIN[c.case_state] ?? "Unknown state" }))) : [];
+    const theirs = listed?.kind === "ok" ? await Promise.all(listed.value.cases.map(async (c): Promise<DeskCase> => ({ case_ref: `case:${c.case_id}`, purpose: await titleOf(c), opened_at: c.created_at, source: "case keeper", state: CASE_STATE_PLAIN[c.case_state] ?? "Unknown state", settlements: await caseSettlements(c.case_id) }))) : [];
     return [...own, ...theirs].sort((a, b) => (a.opened_at < b.opened_at ? 1 : -1));
   }
 

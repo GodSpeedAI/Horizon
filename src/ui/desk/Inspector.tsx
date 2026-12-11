@@ -3,7 +3,8 @@
 import type { ReactNode } from "react";
 import type { NoteView } from "../../capabilities/notes.ts";
 import type { Action, UiState } from "./attention.ts";
-import { dayLabel, plainWords, type DeskState } from "./model.ts";
+import { dayLabel, plainWords, type DeskSettlement, type DeskState } from "./model.ts";
+import { SettlementEntry } from "./SettlementSurface.tsx";
 import { DEBUGGER_QUESTIONS, InspectPanel, type InspectIo } from "./Answers.tsx";
 import { NoteBody, NoteEditor, TagList, type NoteIo, type OpenLink } from "./NoteEditor.tsx";
 import { StateWord } from "./StateWord.tsx";
@@ -13,7 +14,7 @@ import { statusWord, sourceBadge, timeOf } from "./Conversation.tsx";
 
 export type Selected =
   | { readonly kind: "note"; readonly note: NoteView }
-  | { readonly kind: "case"; readonly case_ref: string; readonly purpose: string; readonly opened_at: string; readonly notes: readonly NoteView[] }
+  | { readonly kind: "case"; readonly case_ref: string; readonly purpose: string; readonly opened_at: string; readonly notes: readonly NoteView[]; readonly settlements?: readonly DeskSettlement[] }
   | { readonly kind: "day"; readonly day: string; readonly count: number }
   | { readonly kind: "tag"; readonly name: string; readonly count: number }
   | { readonly kind: "activity"; readonly text: string; readonly at: string; readonly source: string }
@@ -77,10 +78,25 @@ export function Inspector({ ui, dispatch, io, onLink }: InspectorProps): ReactNo
           <h3>{selected.purpose}</h3>
           <p className="muted">Opened {selected.opened_at.slice(0, 10)}</p>
           <PinControl ui={ui} dispatch={dispatch} id={selected.case_ref} kind="case" title={selected.purpose} content={selected.purpose} rev={selected.purpose} />
-          <h4>Steps</h4>
-          <p data-steps>
-            <StateWord state="not recorded" /> The case keeper holds no steps for this case here yet, so none count as checked.
-          </p>
+          {selected.settlements === undefined ? (
+            <>
+              <h4>Steps</h4>
+              <p data-steps>
+                <StateWord state="not recorded" /> The case keeper holds no steps for this case here yet, so none count as checked.
+              </p>
+            </>
+          ) : (
+            <>
+              <h4>Settlement disposition</h4>
+              {selected.settlements.length === 0 ? (
+                <p data-settlement data-state="no-runs">
+                  <StateWord state="not recorded" /> No runs recorded for this case yet, so there is no settlement to show.
+                </p>
+              ) : (
+                selected.settlements.map((entry, index) => <SettlementEntry key={entry.run_id ?? `settlement-${index}`} entry={entry} />)
+              )}
+            </>
+          )}
           <h4>Notes on this case</h4>
           {selected.notes.length === 0 ? <p className="empty">No notes on this case. While it is the open case, every note you write is also placed on it.</p> : <ul>{selected.notes.map((n) => <li key={n.note_id}>{n.body.split("\n")[0]}</li>)}</ul>}
         </div>

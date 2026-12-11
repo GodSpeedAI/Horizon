@@ -53,7 +53,28 @@ export interface DeskCase {
   readonly source?: "horizon" | "case keeper";
   /** The case keeper's state words, for cases that come from it. */
   readonly state?: string;
+  /** The keeper settlement disposition per run of this case (#225). Absent for Horizon's own
+   *  legacy cases, whose inspector rendering is unchanged. */
+  readonly settlements?: readonly DeskSettlement[];
 }
+
+/** One pinned reference's resolution state against the selected run's keeper record. */
+export interface DeskRefResolution {
+  readonly key: string;
+  readonly label: string;
+  readonly status: "resolved" | "unavailable";
+  readonly revision?: string;
+  readonly reason?: string;
+}
+
+/** What the inspector shows for one run's settlement, or why it cannot. `ok` and `last-known`
+ *  carry a shared-contract envelope plus the governed projection label/badge (the badge comes
+ *  from the keeper decision outcome via the projection only, never from envelope content). */
+export type DeskSettlement =
+  | { readonly state: "ok" | "last-known"; readonly run_id: string; readonly words?: string; readonly envelope: unknown; readonly sourceLabel: string; readonly badge?: string; readonly references: readonly DeskRefResolution[] }
+  | { readonly state: "no-decision"; readonly run_id: string }
+  | { readonly state: "unavailable"; readonly run_id?: string; readonly words: string }
+  | { readonly state: "historic"; readonly run_id?: string; readonly words?: string; readonly payload: unknown };
 
 export interface ActivityItem {
   readonly id: string;
