@@ -32,7 +32,9 @@ export interface Preconditions {
 export interface CaseKeeper {
   readonly socketPath: string;
   readonly service: SeaForgeActor;
-  /** The person on whose behalf a write is made (the operator). Reads go as the service. */
+  /** The person on whose behalf a write is made (the operator). Reads go as the service, except
+   *  `assignment_binding_get`, which presents the operator: SEA serves that read only to the
+   *  link's delegate or delegator, and Horizon admitted the binding as that operator. */
   readonly operator?: SeaForgeActor;
   readonly timeoutMs?: number;
 }
@@ -810,9 +812,14 @@ export function assignmentDelegateAdmit(keeper: CaseKeeper, request: DelegateAdm
   );
 }
 
-/** The joined binding for one Case Assignment (`assignment_binding_get`, a read: no `request_id`). */
+/** The joined binding for one Case Assignment (`assignment_binding_get`, a read: no `request_id`).
+ *  Unlike other reads this one presents the operator as `on_behalf_of`, matching the admission
+ *  that recorded them as delegator: SEA serves the binding only to the link's delegate or
+ *  delegator (the effective actor), so a service-only read would be hidden and the hand-off
+ *  would stop after admission. Limited to this verb; every other read keeps the service. */
 export function assignmentBindingGet(keeper: CaseKeeper, case_id: string, assignment_id: string): Promise<Outcome<AssignmentBindingView>> {
-  return call(keeper, { verb: "assignment_binding_get", case_id, assignment_id }, false, (reply) => {
+  const forOperator = keeper.operator ? { on_behalf_of: keeper.operator } : {};
+  return call(keeper, { verb: "assignment_binding_get", ...forOperator, case_id, assignment_id }, false, (reply) => {
     if (typeof reply.case_id !== "string") return null;
     const binding = bindingOf(reply.binding);
     return binding === null ? null : { case_id: reply.case_id, binding };

@@ -31,6 +31,15 @@ const PRINCIPAL = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const ASSIGNMENT_ID = /^assign:([^:\s]+):([^:\s]+):([1-9][0-9]*):([1-9][0-9]*)$/;
 
 const refused = (error_class: string, error: string): Record<string, unknown> => ({ ok: false, error_class, error });
+/** The effective actor SEA attributes a request to: `on_behalf_of` when presented, else the caller. */
+const effectiveActor = (request: Record<string, any>): string => {
+  const onBehalf = (request.on_behalf_of as { actor_id?: unknown } | undefined)?.actor_id;
+  if (typeof onBehalf === "string" && onBehalf !== "") return onBehalf;
+  const actor = (request.actor as { actor_id?: unknown } | undefined)?.actor_id;
+  return typeof actor === "string" && actor !== "" ? actor : "operator_local";
+};
+/** SEA canonicalizes an actor by trimming and lower-casing it before comparing principals. */
+const canonical = (value: unknown): string => (typeof value === "string" ? value.trim().toLowerCase() : "");
 const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");
 
 export function createAssignmentBindingFake(): AssignmentBindingFake {
@@ -134,7 +143,7 @@ export function createAssignmentBindingFake(): AssignmentBindingFake {
         case_id,
         episode_ref: episodeRef,
         assignment_id,
-        delegator: String((request.actor as { actor_id?: unknown } | undefined)?.actor_id ?? "operator_local"),
+        delegator: effectiveActor(request),
         gateway_actor: null,
         delegate: delegate_principal,
         issued_at: now.toISOString(),
@@ -160,8 +169,15 @@ export function createAssignmentBindingFake(): AssignmentBindingFake {
     },
     get(request) {
       const record = bindings.get(String(request.assignment_id ?? ""));
-      // The hidden answer: an unknown assignment (or a case it does not join) reads as absent.
+      // The hidden answer: an unknown assignment (or a case it does not join) reads as absent —
+      // and so does a read by anyone but the link's delegate or delegator, the effective actor
+      // SEA resolves (`on_behalf_of` included), exactly as the real keeper serves it.
       if (record === undefined || (record.binding.assignment as { case_id: string }).case_id !== request.case_id) {
+        return refused("not_found", "unknown assignment binding");
+      }
+      const link = record.joined.link as { delegate?: unknown; delegator?: unknown } | undefined;
+      const viewer = canonical(effectiveActor(request));
+      if (viewer === "" || (viewer !== canonical(link?.delegator) && viewer !== canonical(link?.delegate))) {
         return refused("not_found", "unknown assignment binding");
       }
       return { case_id: request.case_id, binding: record.joined };

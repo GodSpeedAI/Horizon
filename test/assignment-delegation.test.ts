@@ -7,8 +7,10 @@
  * prove nothing reached the workshop (not merely that words came back).
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { createHash } from "node:crypto";
-import { assign, handOffDelegatedStep, verifyAssignmentBinding, type Access } from "../src/adapters/workshop.ts";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { assign, assignmentApprovalOf, handOffDelegatedStep, verifyAssignmentBinding, type Access } from "../src/adapters/workshop.ts";
 import {
   assignmentBindingGet,
   assignmentDelegateAdmit,
@@ -111,8 +113,29 @@ describe("#226 keeper client: record-only admission and the joined binding read"
     expect(binding.run_id).not.toBe(ASSIGNMENT);
   });
 
+  test("binding read presents the delegator: a service-only read is refused, the operator read succeeds", async () => {
+    const k = keeperFor(keeper.socketPath);
+    const admitted = await assignmentDelegateAdmit(k, admitRequest({ request_id: "req-binding-read-1" }));
+    expect(admitted.kind).toBe("ok");
+
+    // SEA serves `assignment_binding_get` only to the link's delegate or delegator (the
+    // effective actor, `on_behalf_of` resolved), so the service identity alone is hidden.
+    const serviceOnly: CaseKeeper = { socketPath: keeper.socketPath, service: { actor_id: "cognate-service", role: "service" }, timeoutMs: 1_500 };
+    const hidden = await assignmentBindingGet(serviceOnly, CASE, ASSIGNMENT);
+    expect(hidden.kind).toBe("refused");
+
+    const read = await assignmentBindingGet(k, CASE, ASSIGNMENT);
+    expect(read.kind).toBe("ok");
+    const reads = keeper.verbs.filter((v) => v.verb === "assignment_binding_get");
+    expect(reads.at(-2)).not.toHaveProperty("on_behalf_of");
+    expect(reads.at(-1)).toMatchObject({ on_behalf_of: { actor_id: "actor:operator", role: "operator" } });
+  });
+
   test("re-admission with the identical approval reuses the binding; a changed one is refused", async () => {
     const k = keeperFor(keeper.socketPath);
+    // Self-contained: running this test alone (name filter) must not depend on the first-admission test.
+    const first = await assignmentDelegateAdmit(k, admitRequest({ request_id: "req-readmit-1" }));
+    expect(first.kind).toBe("ok");
     const again = await assignmentDelegateAdmit(k, admitRequest({ request_id: "req-admit-2" }));
     expect(again.kind).toBe("ok");
     if (again.kind === "ok") expect(again.value.reused).toBe(true);
@@ -126,6 +149,10 @@ describe("#226 keeper client: record-only admission and the joined binding read"
   });
 
   test("the fake keeper records both verbs on its verb log", async () => {
+    // Self-contained: admit and read here so a name-filtered run still records both verbs.
+    const k = keeperFor(keeper.socketPath);
+    expect((await assignmentDelegateAdmit(k, admitRequest({ request_id: "req-verbs-1" }))).kind).toBe("ok");
+    expect((await assignmentBindingGet(k, CASE, ASSIGNMENT)).kind).toBe("ok");
     expect(keeper.verbs.some((v) => v.verb === "assignment_delegate_admit")).toBe(true);
     expect(keeper.verbs.some((v) => v.verb === "assignment_binding_get")).toBe(true);
   });
@@ -405,9 +432,10 @@ describe("#226 evidence: assignment pinned ref resolves through the binding read
   });
 
   test("the keeper-backed assignment reader reads the binding the fake keeper admitted", async () => {
+    // Self-contained: admit the prerequisite binding here so a name-filtered run does not
+    // depend on the keeper-client describe having admitted it first.
+    expect((await assignmentDelegateAdmit(keeperFor(keeper.socketPath), admitRequest({ request_id: "req-reader-1" }))).kind).toBe("ok");
     const reader = keeperAssignmentReferenceReader(keeperFor(keeper.socketPath), CASE, ASSIGNMENT);
-    const digest = createHash("sha256").update("probe").digest("hex");
-    void digest;
     const binding = await assignmentBindingGet(keeperFor(keeper.socketPath), CASE, ASSIGNMENT);
     expect(binding.kind).toBe("ok");
     if (binding.kind !== "ok") return;
@@ -502,6 +530,16 @@ describe("#226 config: the delegate credential and approval are configured, neve
     expect(() => configFromDocument(bad)).toThrow(/delegate_principal/);
   });
 
+  test("a non-USD money unit is preserved, not replaced by the default", () => {
+    const eur = doc();
+    (eur.workshop as Record<string, unknown>).assignment_budget = (approval.budget as unknown[]).map((entry) =>
+      (entry as { currency: string }).currency === "money" ? { ...(entry as Record<string, unknown>), unit: "EUR" } : entry,
+    );
+    const config = configFromDocument(eur);
+    expect(config.workshop?.assignment_budget?.find((entry) => entry.currency === "money")?.unit).toBe("EUR");
+    expect(assignmentApprovalOf(config.workshop)?.budget.find((entry) => entry.currency === "money")?.unit).toBe("EUR");
+  });
+
   test("a budget that is not exactly the five currencies is a config error", () => {
     const bad = doc();
     (bad.workshop as Record<string, unknown>).assignment_budget = approval.budget.slice(0, 4);
@@ -568,5 +606,90 @@ describe("#226 desk preview: the approval an agent hand-off would be admitted un
     expect(scripted.received.some((r) => r.verb === "assignment_delegate_admit")).toBe(false);
     expect(w.invokes).toEqual([]);
     expect(w.starts).toEqual([]);
+  });
+});
+
+describe("#226 desk offer: delegated work is offered only when delegate access is ready", () => {
+  let scripted: ScriptedKeeper;
+  let missingDelegateApp: DeskApp;
+  let readyDelegateApp: DeskApp;
+
+  const writeKey = (path: string): void => {
+    writeFileSync(path, "test-access-key\n", { mode: 0o600 });
+    writeFileSync(`${path}.json`, JSON.stringify({ sessionId: "session-test", expiresAt: "2027-06-01T00:00:00Z" }));
+  };
+  const scriptedKeeper = (): ScriptedKeeper =>
+    fakeCaseKeeper((r) => {
+      switch (r.verb) {
+        case "authority_approvals":
+          return { json: { ok: true, approvals: [] } };
+        case "approval_list":
+          return { json: { approvals: [] } };
+        case "case_list":
+          return { json: { cases: [{ case_id: CASE, case_state: "active", summary: "Ship the checkout fix", created_at: "2026-11-07T06:13:12.793Z" }], unreadable: [] } };
+        case "case_get_horizon":
+          return { json: { case_id: CASE, case_state: "active", items: [] } };
+        case "case_add_item": {
+          const item = r.item as { plan_item_id: string };
+          return { json: { ok: true, dry_run: true, case_id: CASE, plan_item_id: item.plan_item_id, proposed_by: "operator_local", plan_precondition: { ref: `plan:${CASE}`, expected_digest: "sha256:preview" } } };
+        }
+        default:
+          return { json: { ok: false, error_class: "unscripted_verb" } };
+      }
+    });
+
+  beforeAll(async () => {
+    scripted = scriptedKeeper();
+    const approvals = { socketPath: scripted.socketPath, service: { actor_id: "cognate-service", role: "service" as const }, operator: { actor_id: "actor:operator", role: "operator" as const }, timeoutMs: 1_500 };
+    const delegatedConfig = (root: string) => ({
+      expert_id: "builder",
+      workspace_id: "ws-1",
+      delegate_principal: DELEGATE,
+      delegate_session_id: "session-1",
+      delegate_key_path: join(root, "delegate.key"),
+      assignment_domain_meaning: approval.domain_meaning,
+      assignment_budget: approval.budget,
+    });
+    // Classic operator key ready, delegate key absent: the evaluated offer must not be made.
+    const missingRoot = mkdtempSync(join(tmpdir(), "horizon226-missing-"));
+    writeKey(join(missingRoot, "workbench.key"));
+    missingDelegateApp = await startDeskApp({ root: missingRoot, approvals, workshopConfig: delegatedConfig(missingRoot) });
+    // Both keys ready: the evaluated offer stands.
+    const readyRoot = mkdtempSync(join(tmpdir(), "horizon226-ready-"));
+    writeKey(join(readyRoot, "workbench.key"));
+    writeKey(join(readyRoot, "delegate.key"));
+    readyDelegateApp = await startDeskApp({ root: readyRoot, approvals, workshopConfig: delegatedConfig(readyRoot) });
+  });
+  afterAll(async () => {
+    await missingDelegateApp.stop();
+    await readyDelegateApp.stop();
+    scripted.stop();
+  });
+
+  test("a valid operator key with a missing delegate key does not offer delegated work", async () => {
+    const draft = await missingDelegateApp.get("/desk/draft");
+    expect(draft.agent.offered).toBe(false);
+    expect(draft.agent.words).toContain("Not connected");
+    const response = await missingDelegateApp.post("/desk/handoff/preview", { draft_id: draft.draftId, text: "Fix the checkout total" });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as Record<string, any>;
+    expect(body.preview.agent.offered).toBe(false);
+    expect(body.preview.agent.words).toContain("Not connected");
+  });
+
+  test("a review preview keeps the classic offer even when delegate access is missing", async () => {
+    const draft = await missingDelegateApp.get("/desk/draft");
+    const response = await missingDelegateApp.post("/desk/handoff/preview", { draft_id: draft.draftId, text: "Check the finished work", review: {} });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as Record<string, any>;
+    expect(body.preview.agent.offered).toBe(true);
+    expect(body.preview.agent.words).toContain("An agent can take this step.");
+    expect(body.preview.agent.words).not.toContain("case assignment");
+  });
+
+  test("with both keys ready the delegated offer stands", async () => {
+    const draft = await readyDelegateApp.get("/desk/draft");
+    expect(draft.agent.offered).toBe(true);
+    expect(draft.agent.words).toContain("case assignment");
   });
 });

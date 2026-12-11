@@ -35,6 +35,15 @@ export interface HandoffPreview {
   readonly also_starts?: readonly { readonly step_id: string; readonly name: string }[];
   /** Set when the step is a review: the steps with finished work that it can check. */
   readonly review?: { readonly reviewable: readonly { readonly step_id: string; readonly name: string }[] } | null;
+  /** The assignment approval an agent hand-off would be admitted under (#226), shown before
+   *  anything is sent. Present only when evaluated delegation is configured; the card renders
+   *  it for an agent hand-off, never for an exploratory or review step. */
+  readonly assignment?: {
+    readonly delegate_principal: string;
+    readonly domain_meaning: string;
+    readonly budget: readonly { readonly currency: string; readonly limit: number | "unknown"; readonly unit: string }[];
+    readonly delegate_session_id: string;
+  };
 }
 export interface DraftInfo {
   readonly draftId: string;
@@ -157,6 +166,16 @@ export function HandoffPreviewCard({ pv, assign, outOfDate, busy, onCancel, onCo
         </dd>
         <dt>Agent</dt>
         <dd>{pv.agent.offered ? (assign ? "Yes, an agent will also take it" : "No, it stays with you") : pv.agent.words}</dd>
+        {assign && pv.assignment && !pv.review ? (
+          <>
+            <dt>Agent delegate</dt>
+            <dd>{pv.assignment.delegate_principal}</dd>
+            <dt>What the assignment means</dt>
+            <dd>{pv.assignment.domain_meaning}</dd>
+            <dt>Budget ceilings</dt>
+            <dd>{pv.assignment.budget.map((entry) => `${entry.currency}: ${entry.limit} ${entry.unit.replace(/_/g, " ")}`).join(", ")}</dd>
+          </>
+        ) : null}
       </dl>
       {outOfDate ? (
         <p role="alert" className="error" data-out-of-date>

@@ -5,7 +5,7 @@
 import { revisionOf, withRevision } from "./support/answer-revision.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createMemoryStore } from "@godspeedai/cognate-store-memory";
-import { appendRow, listConversation } from "../src/capabilities/conversation.ts";
+import { appendRow, listConversation, settleDraftRow } from "../src/capabilities/conversation.ts";
 import { setPresenting } from "../src/capabilities/workspace-records.ts";
 import { AGENT_NOTE_WORDS, AGENT_REFUSAL_WORDS } from "../src/app.ts";
 import { CONVERSATION_WINDOW, cleanAgentName, reduceConversation, windowOf, type ConversationRow } from "../src/ui/desk/conversation-model.ts";
@@ -21,6 +21,12 @@ describe("the conversation reducer", () => {
     const b = reduceConversation(a, { type: "update", row_id: a[0]!.row_id, status: "done", outcome: "Handed off." });
     expect(b[0]).toMatchObject({ status: "done", outcome: "Handed off." });
     expect(reduceConversation(b, { type: "update", row_id: "nope", status: "refused" })).toEqual(b);
+  });
+  test("update merges refs into the existing row, keeping the refs it already had", () => {
+    const a = reduceConversation([], { type: "append", row: row(1, { status: "waiting", kind: "handoff", refs: { draft_id: "d1", case_id: "c1", step_id: "s1" } }) });
+    const b = reduceConversation(a, { type: "update", row_id: a[0]!.row_id, status: "done", outcome: "Handed off.", refs: { sea_assignment_id: "assign:c1:s1:1:1", episode_ref: "episode:c1:s1:1@sha256:abc", link_id: "link-1" } });
+    expect(b).toHaveLength(1);
+    expect(b[0]).toMatchObject({ status: "done", refs: { draft_id: "d1", case_id: "c1", step_id: "s1", sea_assignment_id: "assign:c1:s1:1:1", episode_ref: "episode:c1:s1:1@sha256:abc", link_id: "link-1" } });
   });
   test("a panel row updates in place and adds no second row", () => {
     const first = reduceConversation([], { type: "append", row: row(1, { kind: "panel", status: "waiting", words: "Plan", refs: { panel_id: "p1" } }) });
@@ -51,6 +57,20 @@ describe("stored rows", () => {
     expect(rows).toHaveLength(200);
     expect(rows[0]!.words).toBe("n5");
     expect(await listConversation(store, { tenant: "t", operator: "other" })).toHaveLength(0);
+  });
+  test("settling a waiting preview merges the verified assignment refs into that row; with none waiting it appends", async () => {
+    const store = createMemoryStore();
+    const me = { tenant: "t", operator: "o" };
+    const at = new Date(Date.UTC(2026, 10, 7, 9, 0, 0));
+    await appendRow(store, me, { source: "you", kind: "handoff", words: "Fix it", outcome: "Preview ready.", status: "waiting", refs: { draft_id: "d1", case_id: "c1", step_id: "s1" } }, at);
+    const settled = await settleDraftRow(store, me, "d1", "done", "Handed off.", { source: "you", kind: "handoff", words: "Fix it", outcome: "Handed off.", status: "done", refs: { case_id: "c1", step_id: "s1", sea_assignment_id: "assign:c1:s1:1:1", episode_ref: "episode:c1:s1:1@sha256:abc", link_id: "link-1" } }, at);
+    expect(settled.status).toBe("done");
+    expect(settled.refs).toMatchObject({ draft_id: "d1", case_id: "c1", step_id: "s1", sea_assignment_id: "assign:c1:s1:1:1", episode_ref: "episode:c1:s1:1@sha256:abc", link_id: "link-1" });
+    expect(await listConversation(store, me)).toHaveLength(1);
+
+    const appended = await settleDraftRow(store, me, "d2", "done", "Handed off.", { source: "you", kind: "handoff", words: "Fix it too", outcome: "Handed off.", status: "done", refs: { case_id: "c1", step_id: "s2", sea_assignment_id: "assign:c1:s2:1:1", episode_ref: "episode:c1:s2:1@sha256:def", link_id: "link-2" } }, at);
+    expect(appended.refs).toMatchObject({ draft_id: "d2", sea_assignment_id: "assign:c1:s2:1:1", episode_ref: "episode:c1:s2:1@sha256:def", link_id: "link-2" });
+    expect(await listConversation(store, me)).toHaveLength(2);
   });
 });
 

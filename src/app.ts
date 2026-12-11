@@ -3393,7 +3393,7 @@ export async function createApplication(
       if (reviewStepId !== "" && !reviewable.some((st) => st.step_id === reviewStepId)) return fail(409, "not_finished", "That step has no finished work to review. Nothing was sent.");
     }
     const item = handoffItem(draftId, text, reviewAsked);
-    const agent = deskAgent();
+    const agent = deskAgent(reviewAsked);
     // The case keeper can only start a whole case, so sending starts every step that is waiting in it, not just this one.
     const waitingNow = await caseSteps(caseKeeper, target.case_id);
     if (waitingNow.kind !== "ok") return fail(waitingNow.kind === "refused" || waitingNow.kind === "stale" ? 409 : 502, waitingNow.kind, waitingNow.kind === "stale" ? REFUSED_OLD : waitingNow.words, detailsOf(waitingNow));
@@ -3523,20 +3523,23 @@ export async function createApplication(
     return out({ ok: true, message: `Handed off: "${item.name}" is now a step in "${caseTitleNow}".${started.ok ? " It has started." : ` It has not started yet: ${started.words} Use Start it under Work.`}${assigned === null ? "" : assigned.done ? " It was given to an agent." : ` It was not given to an agent: ${assigned.words}`}`, step_id: sent.value.plan_item_id, case_id: target.case_id, ...(delegatedEvidence ? { sea_assignment_id: delegatedEvidence.sea_assignment_id, episode_ref: delegatedEvidence.episode_ref, link_id: delegatedEvidence.link_id, binding_digest: delegatedEvidence.binding_digest, case_step_correlation: delegatedEvidence.case_step_correlation } : {}), started, assigned, draft_id: next.draftId }, headers);
   }
 
-  /** Whether a step can be given to an agent right now, in words. Nothing is offered that would fail silently. */
-  function deskAgent(): { readonly offered: boolean; readonly words: string } {
-    const access = options.workshop?.() ?? workshopAccess(loaded.config.workshop, caller, clock());
-    // Evaluated delegation (#226) needs no expert/workspace choice: the delegate session and the
+  /** Whether a step can be given to an agent right now, in words. Nothing is offered that would fail silently.
+   *  The evaluated offer (#226) is based on delegate access, checked whichever way the classic
+   *  operator access stands: a ready operator key with a missing or expired delegate key must
+   *  not advertise delegated work the selected connection would refuse. A review keeps the
+   *  classic offer (and its expert/workspace checks), as does an unconfigured delegate. */
+  function deskAgent(reviewAsked = false): { readonly offered: boolean; readonly words: string } {
+    // Evaluated delegation needs no expert/workspace choice: the delegate session and the
     // assignment approval are its whole configuration. Without it, the classic expert offer stands.
-    const delegated = delegatedHandoffConfigured(loaded.config.workshop);
-    if (access.kind !== "ready") {
-      if (!delegated) return { offered: false, words: access.words.replace(/^Agent work is not connected: /, "Agent work: Not connected. ") };
+    if (!reviewAsked && delegatedHandoffConfigured(loaded.config.workshop)) {
       const delegateAccess = options.workshop?.() ?? delegateWorkshopAccess(loaded.config.workshop, clock());
       if (delegateAccess.kind !== "ready") return { offered: false, words: delegateAccess.words.replace(/^Agent work is not connected: /, "Agent work: Not connected. ") };
       return { offered: true, words: "An agent can take this step under its case assignment." };
     }
-    if (options.workshop === undefined && !delegated && (!loaded.config.workshop?.expert_id || !loaded.config.workshop?.workspace_id)) return { offered: false, words: "Agent work: Not connected. No agent is chosen for handed-off steps yet." };
-    return { offered: true, words: delegated ? "An agent can take this step under its case assignment." : "An agent can take this step." };
+    const access = options.workshop?.() ?? workshopAccess(loaded.config.workshop, caller, clock());
+    if (access.kind !== "ready") return { offered: false, words: access.words.replace(/^Agent work is not connected: /, "Agent work: Not connected. ") };
+    if (options.workshop === undefined && (!loaded.config.workshop?.expert_id || !loaded.config.workshop?.workspace_id)) return { offered: false, words: "Agent work: Not connected. No agent is chosen for handed-off steps yet." };
+    return { offered: true, words: "An agent can take this step." };
   }
 
   /** One conversation row. Never fails the move it describes: a row that could not be kept is only missing from the record. */

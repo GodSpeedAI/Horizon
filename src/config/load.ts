@@ -221,12 +221,14 @@ function asAssignmentBudget(value: unknown): WorkshopConfig["assignment_budget"]
     seen.add(currency);
     const entryUnit = asString(entry.unit, `${field}.unit`);
     // Money's unit is an ISO 4217 code (assignment.v1); the other four units are fixed per currency.
-    if (currency === "money" ? !/^[A-Z]{3}$/.test(entryUnit) : entryUnit !== unit) bounded(`${field}.unit must be ${unit} for ${currency}`);
+    if (currency === "money" ? !/^[A-Z]{3}$/.test(entryUnit) : entryUnit !== unit) bounded(currency === "money" ? `${field}.unit must be an ISO 4217 code (three uppercase letters) for money` : `${field}.unit must be ${unit} for ${currency}`);
     const limit = entry.limit;
     if (!(limit === "unknown" || (typeof limit === "number" && Number.isFinite(limit) && limit >= 0))) {
       bounded(`${field}.limit must be a number >= 0 or "unknown" (an unmeasured currency is unknown, never 0)`);
     }
-    return { currency: currency as NonNullable<WorkshopConfig["assignment_budget"]>[number]["currency"], limit: limit as number | "unknown", unit };
+    // The validated configured unit, never the per-currency default: money may be any ISO 4217
+    // code (EUR included), and silently returning USD would change the operator's ceiling.
+    return { currency: currency as NonNullable<WorkshopConfig["assignment_budget"]>[number]["currency"], limit: limit as number | "unknown", unit: entryUnit };
   });
   for (const currency of Object.keys(ASSIGNMENT_BUDGET_UNITS)) {
     if (!seen.has(currency)) bounded(`workshop.assignment_budget must carry exactly the five currencies; ${currency} is missing`);
