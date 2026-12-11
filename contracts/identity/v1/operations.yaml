@@ -349,7 +349,8 @@ operations:
       routes: ["POST /desk/case"]
       params_schema: params.horizon_case_open
       note: >-
-        The desk opens the case with the purpose the person typed. The phone opens the same
+        The desk opens a managed case through the case keeper: the kind of case the person chose
+        and, when that template declares one, the purpose they typed (#224). The phone opens the same
         case under its own device-credential row, `device.case.open`, because a device
         credential proves which enrolled device is at the route and never which person is
         holding it.

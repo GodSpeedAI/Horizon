@@ -41,7 +41,7 @@ const move = (over: Record<string, unknown> = {}) => ({
 });
 
 const steps = onboardingOf({ governed: false, realitytrace: false, caseOpen: false, committed: false, skipped: false });
-const home = { onboarding: { ...steps, steps: [...steps.steps] }, caseError: "empty", moves: [move() as never], receipt: { intent_id: "intent-1", found: true, move: move() as never }, assurance: "unisolated-development" };
+const home = { onboarding: { ...steps, steps: [...steps.steps] }, caseError: "empty", caseErrorText: null, caseTemplates: [], caseTemplatesUnavailable: null, moves: [move() as never], receipt: { intent_id: "intent-1", found: true, move: move() as never }, assurance: "unisolated-development" };
 
 const row = { approval_id: "ap1", case_id: "case_1", plan_item_id: "step_a", requested_at: "2026-11-07T10:00:00Z", expires_at: "2099-11-09T10:00:00Z", expired: false, digest: { ref: "approval:ap1", expected_digest: "sha256:aa" } };
 const decide = buildDecide({

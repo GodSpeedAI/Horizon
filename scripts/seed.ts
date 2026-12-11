@@ -34,6 +34,7 @@ import { listLabels, putLabel } from "../src/capabilities/labels.ts";
 import { listSessions } from "../src/ui/workspace/compare-model.ts";
 import { reduceRows } from "../src/adapters/ledger-day.ts";
 import { intakeFrame, issueRef, requestIdFor, stepIdFor } from "../connectors/github/mapping.ts";
+import { installSeedTemplates, seedTemplatesPresent } from "./seed-data/install-templates.ts";
 import { gh as ghRun, type GhResult } from "./setup-github.ts";
 import { run as setupClear } from "./setup-clear.ts";
 import { run as setupInit } from "./setup-init.ts";
@@ -703,24 +704,10 @@ function keeperPort(socketPath: string): KeeperPort {
 }
 
 function templatePort(cell: string): TemplatePort {
-  const dir = join(cell, "templates");
-  const source = join(here, "seed-data", "templates");
   const policy = join(cell, POLICY);
-  const file = (name: string) => `${name}.yaml`;
   return {
-    present: () => TEMPLATES.filter((t) => existsSync(join(dir, file(t)))),
-    install() {
-      mkdirSync(dir, { recursive: true });
-      const written: string[] = [];
-      for (const t of TEMPLATES) {
-        const from = join(source, file(t));
-        const to = join(dir, file(t));
-        if (existsSync(to) && readFileSync(to, "utf8") === readFileSync(from, "utf8")) continue;
-        copyFileSync(from, to);
-        written.push(t);
-      }
-      return written;
-    },
+    present: () => seedTemplatesPresent(cell),
+    install: () => installSeedTemplates(cell),
     policyAllowsAdd: () => existsSync(policy) && missingRules(readFileSync(policy, "utf8")).length === 0,
     allowAdd() {
       if (!existsSync(policy)) throw new SeedRefused(`${policy} does not exist. Start the test setup once (ignite writes it), then seed.`);

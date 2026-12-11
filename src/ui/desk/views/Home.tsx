@@ -3,7 +3,7 @@
  * The first-run steps, the decision receipt and the recent moves: what the old workspace page showed above and below the
  * surface, now part of Today. Plain forms post to the same routes as before and come straight back to the desk.
  */
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { Action, FirstMove } from "../attention.ts";
 import { plainWords, type HomeState } from "../model.ts";
 import type { WorkspaceMove } from "../../workspace/model.ts";
@@ -11,6 +11,15 @@ import type { WorkspaceMove } from "../../workspace/model.ts";
 const CASE_ERROR: Readonly<Record<string, string>> = {
   empty: "The case cannot be blank.",
   too_long: "Keep the case to 200 characters or fewer.",
+  template_required: "Choose a kind of case.",
+  template_unknown: "That kind of case is not offered. Choose one from the list.",
+  keeper_unavailable: "The case keeper is not set up here, so no case can be opened. Nothing was changed.",
+  no_templates: "No case templates available, so no case can be opened. Nothing was changed.",
+  preflight: "The case cannot be opened yet:",
+  refused: "The case keeper refused this case. Nothing was changed.",
+  stale: "This changed after you looked at it, so nothing was done. Look at the new version and decide again.",
+  unreachable: "The case keeper could not be reached, so no case was opened.",
+  no_purpose_template: "No case template offered here takes a purpose line, so the purpose cannot be recorded. Nothing was changed.",
 };
 
 const when = (iso: string): string => iso.replace("T", " ").replace(/\.\d+Z$/, "Z").replace(/:\d\dZ$/, "Z");
@@ -58,6 +67,13 @@ function plainStep(step: HomeState["onboarding"]["steps"][number]): { readonly l
 export function GettingStarted({ home, firstMove }: { readonly home: HomeState; readonly firstMove: FirstMove | null | undefined }): ReactNode {
   const steps = home.onboarding.steps;
   const active = steps.findIndex((step) => !step.done);
+  // The kind of case is an explicit choice; the first offered kind is only the form's starting point.
+  const templates = home.caseTemplates ?? [];
+  const [templateRef, setTemplateRef] = useState(templates[0]?.template_ref ?? "");
+  const selected = templates.find((t) => t.template_ref === templateRef) ?? templates[0] ?? null;
+  const purposeDisabled = selected === null || !selected.hasPurpose;
+  const caseOpenUnavailable = home.caseTemplatesUnavailable ?? null;
+  const errorWords = home.caseErrorText ?? (home.caseError === null ? null : (CASE_ERROR[home.caseError] ?? "The case was not opened."));
   return (
     <section id="getting-started" aria-labelledby="heading-start" className="getting-started">
       <div className="row">
@@ -81,14 +97,36 @@ export function GettingStarted({ home, firstMove }: { readonly home: HomeState; 
             )}
             {step.id === "case" && (!step.done || home.caseError !== null) ? (
               <form method="post" action="/desk/case" className="case-form">
+                {caseOpenUnavailable === null ? null : (
+                  <p id="case-templates-unavailable" role="alert" className="error">
+                    {plainWords(caseOpenUnavailable)}
+                  </p>
+                )}
+                <label htmlFor="case-template">Kind of case</label>
+                <div className="row">
+                  <select id="case-template" name="template_ref" required disabled={templates.length === 0} value={selected?.template_ref ?? ""} onChange={(event) => setTemplateRef(event.target.value)}>
+                    {templates.map((t) => (
+                      <option key={t.template_ref} value={t.template_ref}>
+                        {plainWords(t.description ?? t.template_ref)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
                 <label htmlFor="case-purpose">What are you trying to move forward?</label>
                 <div className="row">
-                  <input id="case-purpose" name="purpose" type="text" maxLength={200} required aria-describedby={home.caseError ? "case-error" : undefined} />
-                  <button type="submit">Open case</button>
+                  <input id="case-purpose" name="purpose" type="text" maxLength={200} required={!purposeDisabled} disabled={purposeDisabled} aria-describedby={purposeDisabled ? "case-purpose-hint" : home.caseError ? "case-error" : undefined} />
+                  <button type="submit" disabled={templates.length === 0 || caseOpenUnavailable !== null}>
+                    Open case
+                  </button>
                 </div>
+                {purposeDisabled && selected !== null ? (
+                  <p id="case-purpose-hint" className="muted">
+                    This kind of case does not take a purpose line; the case is named by its kind.
+                  </p>
+                ) : null}
                 {home.caseError === null ? null : (
                   <p id="case-error" role="alert" className="error">
-                    {CASE_ERROR[home.caseError] ?? "The case was not opened."}
+                    {errorWords}
                   </p>
                 )}
               </form>

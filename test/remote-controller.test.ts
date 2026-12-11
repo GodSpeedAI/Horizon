@@ -18,6 +18,7 @@ import { SoftwareAuthenticator } from "./support/remote-authenticator.ts";
 import { seedController } from "./support/controller.ts";
 import { b64url } from "../src/remote/webauthn.ts";
 import { p3AuthorityDouble } from "./support/p3-authority-double.ts";
+import { PURPOSE_TEMPLATE, startManagedKeeper, type ManagedKeeper } from "./support/managed-case-keeper.ts";
 
 let application: HorizonApplication;
 /** The desk's terminal for the test: the operator authorizes each enrolment by typing the code it shows. */
@@ -27,6 +28,7 @@ let cockpit: ReturnType<HorizonApplication["startServer"]>;
 let cockpitBase: string;
 let savedPort: string | undefined;
 let phone: { readonly origin: string } | null = null;
+let keeper: ManagedKeeper;
 let cookie = "";
 let authenticator: SoftwareAuthenticator;
 let phoneLink = "";
@@ -42,7 +44,8 @@ beforeAll(async () => {
     join(root, "horizon.toml"),
     horizonDocument({ storePath: join(root, "remote.sqlite"), secretPath: join(root, "launch.secret") }),
   );
-  application = await createApplication({ configPath, remoteP3Authority: p3AuthorityDouble() });
+  keeper = startManagedKeeper({ overviewErrors: true });
+  application = await createApplication({ configPath, remoteP3Authority: p3AuthorityDouble(), approvals: { socketPath: keeper.socketPath, service: { actor_id: "cognate-service", role: "service" }, operator: { actor_id: "operator", role: "operator" }, timeoutMs: 1_500 } });
   await seedOperationalFixture(application.runtime.runtime.store, undefined, application.caller.tenant);
   cockpit = application.startServer(0);
   cockpitBase = `http://127.0.0.1:${cockpit.port}`;
@@ -52,6 +55,7 @@ afterAll(async () => {
   await application?.remote.stop().catch(() => undefined);
   await cockpit?.stop(true);
   await application?.close();
+  keeper?.stop();
   if (savedPort === undefined) delete process.env.HORIZON_REMOTE_PORT;
   else process.env.HORIZON_REMOTE_PORT = savedPort;
 });
@@ -277,7 +281,7 @@ describe("sign-in with the passkey, and the phone's live views", () => {
       method: "POST",
       redirect: "manual",
       headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ purpose: "Phone sees the desktop move" }),
+      body: new URLSearchParams({ purpose: "Phone sees the desktop move", template_ref: PURPOSE_TEMPLATE.template_ref }),
     });
     expect(await read("event: state")).toContain("event: state");
     controller.abort();
@@ -285,7 +289,7 @@ describe("sign-in with the passkey, and the phone's live views", () => {
 });
 
 describe("commands: one command id, one outcome; claims stay distinct", () => {
-  test("a case opened from the phone is refused when blank and accepted once, and a retry is answered not repeated", async () => {
+  test("a case opened from the phone is refused when blank, refused as a device delegation when valid, and a retry is answered not repeated", async () => {
     const blank = await postJson("/m/api/command", { command_id: randomUUID(), kind: "open_case", purpose: "   " });
     expect(blank.status).toBe(400);
     const body = (await blank.json()) as { received: boolean; accepted: boolean; outcome: { state: string; code: string } };
@@ -294,12 +298,14 @@ describe("commands: one command id, one outcome; claims stay distinct", () => {
     expect(body.outcome.code).toBe("empty");
     const id = randomUUID();
     const first = await postJson("/m/api/command", { command_id: id, kind: "open_case", purpose: "Open from the phone" });
-    expect(first.status).toBe(200);
+    expect(first.status).toBe(409);
     const firstBody = await first.text();
+    expect(JSON.parse(firstBody)).toMatchObject({ accepted: false, outcome: { state: "refused", code: "no_device_delegation" } });
     const retry = await postJson("/m/api/command", { command_id: id, kind: "open_case", purpose: "Open from the phone" });
     expect(await retry.text()).toBe(firstBody);
+    expect(keeper.opened()).toBe(1); // only the desktop-opened case from the earlier test
     const cases = JSON.stringify(await (await fetch(`${cockpitBase}/desk/state.json`)).json());
-    expect(cases).toContain("Open from the phone");
+    expect(cases).not.toContain("Open from the phone");
   });
 
   test("a malformed command id and an unknown kind are refused", async () => {

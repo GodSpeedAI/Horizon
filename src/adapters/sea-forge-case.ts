@@ -195,7 +195,9 @@ export function commit(
   keeper: CaseKeeper,
   request: { readonly template_ref: string; readonly params?: Readonly<Record<string, string>>; readonly request_id: string; readonly preconditions: Preconditions },
 ): Promise<Outcome<Record<string, unknown>>> {
-  return call(keeper, { verb: "case_commit", template_ref: request.template_ref, params: request.params ?? {}, request_id: request.request_id, preconditions: request.preconditions }, true, (reply) => reply);
+  // `policy` is always the cell's own file, never the keeper's default name (R4): the desk cell writes
+  // `policy.yaml` at ignite, and a case opened under another policy would be judged by the wrong rules.
+  return call(keeper, { verb: "case_commit", template_ref: request.template_ref, params: request.params ?? {}, policy: CELL_POLICY, request_id: request.request_id, preconditions: request.preconditions }, true, (reply) => reply);
 }
 
 export type DecisionChoice = "approve" | "reject";
@@ -304,16 +306,39 @@ export function caseDigest(keeper: CaseKeeper, case_id: string): Promise<Outcome
   );
 }
 
+export interface TemplateParameterLine {
+  /** The wire `type` of the parameter ("string" for every parameter the desk passes). */
+  readonly type: string;
+  readonly required: boolean;
+  readonly default?: string;
+}
+
 export interface TemplateLine {
   readonly template_ref: string;
   readonly description: string | null;
+  /** Parameter name -> definition, as the template declares it. Absent on an older keeper: no parameters. */
+  readonly parameters: Readonly<Record<string, TemplateParameterLine>>;
 }
 
-/** The templates cases can start from, each with its own description (`case_entry_options`). */
+function parametersOf(value: unknown): Readonly<Record<string, TemplateParameterLine>> {
+  if (!isRecord(value)) return {};
+  const out: Record<string, TemplateParameterLine> = {};
+  for (const [name, def] of Object.entries(value)) {
+    if (!isRecord(def)) continue;
+    out[name] = {
+      type: typeof def.type === "string" ? def.type : typeof def.param_type === "string" ? def.param_type : "string",
+      required: def.required === true,
+      ...(typeof def.default === "string" ? { default: def.default } : {}),
+    };
+  }
+  return out;
+}
+
+/** The templates cases can start from, each with its own description and declared parameters (`case_entry_options`). */
 export function entryOptions(keeper: CaseKeeper): Promise<Outcome<{ readonly templates: readonly TemplateLine[] }>> {
   return call(keeper, { verb: "case_entry_options" }, false, (reply) => {
     if (!Array.isArray(reply.templates)) return null;
-    return { templates: reply.templates.flatMap((t): TemplateLine[] => (isRecord(t) && typeof t.template_ref === "string" ? [{ template_ref: t.template_ref, description: typeof t.description === "string" && t.description.trim() !== "" ? t.description.trim() : null }] : [])) };
+    return { templates: reply.templates.flatMap((t): TemplateLine[] => (isRecord(t) && typeof t.template_ref === "string" ? [{ template_ref: t.template_ref, description: typeof t.description === "string" && t.description.trim() !== "" ? t.description.trim() : null, parameters: parametersOf(t.parameters) }] : [])) };
   });
 }
 

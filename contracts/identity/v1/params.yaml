@@ -771,8 +771,9 @@ schemas:
     rule: "Discards one conversation row the caller owns, named by its own id."
   params.horizon_case_open:
     fields:
-      - { name: purpose, type: string }
-    rule: "The person's reason for opening the case. It is required: an empty purpose is refused."
+      - { name: purpose, type: string, optional: true }
+      - { name: template_ref, type: string }
+    rule: "The kind of case chosen from the keeper's offered templates, and the person's reason for opening it. The template choice is required. The purpose is optional on the wire because a template without a purpose parameter disables the field (it is then absent, never silently dropped); for a template that declares one, an empty or oversized purpose is refused."
 
   # The phone's own parameter schemas. The desktop's surface intent names a transport and a node;
   # the phone names the frame it rendered against and the action it was offered. The phone's

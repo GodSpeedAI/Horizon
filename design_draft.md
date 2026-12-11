@@ -842,7 +842,7 @@ The frozen parameter schemas are:
 | `params.horizon_note_save` | `body:string`, `case_ref:string|null?`, `tags:string_array?`, `links:object_array?`, `note_id:string?`, `shared_with_agents:boolean?` |
 | `params.horizon_draft_save` | `draft_id:string`, `text:string`, `mode:string?` |
 | `params.horizon_conversation_discard` | `row_id:string` |
-| `params.horizon_case_open` | `purpose:string` |
+| `params.horizon_case_open` | `purpose:string?`, `template_ref:string` |
 | `params.device_case_open` | `purpose:string` |
 | `params.device_surface_intent_commit` | `frame_id:string`, `frame_revision:integer`, `action_id:string` |
 | `params.device_settlement_request` | `intent_id:string`, `phase:"observe"\|"rule"` |

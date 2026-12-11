@@ -29,9 +29,19 @@ const decisions: Record<string, unknown>[] = [];
 const FOCUS = "obj:strategy:alpha";
 const OPERATOR = "actor:operator";
 
+let openedCase: { case_id: string; summary: string; created_at: string } | null = null;
 beforeAll(async () => {
   keeper = fakeCaseKeeper((request) => {
     if (request.verb === "authority_approvals") return { json: { ok: true, approvals: [] } };
+    if (request.verb === "case_entry_options") return { json: { templates: [{ template_ref: "purpose-case@0.1.0", description: "Purpose-led case", parameters: { purpose: { type: "string", required: false } } }] } };
+    if (request.verb === "case_preflight") return { json: { ok: true, template_ref: request.template_ref, errors: [], items: [{ plan_item_id: "step_1", name: "First step", item_kind: "human_task" }], precondition: { ref: `template:${String(request.template_ref)}`, expected_digest: "sha256:t" }, plan_precondition: { ref: `plan:${String(request.template_ref)}`, expected_digest: "sha256:p" } } };
+    if (request.verb === "case_commit") {
+      openedCase = { case_id: "case_parity_1", summary: String(((request.params ?? {}) as Record<string, string>).purpose ?? ""), created_at: "2026-11-07T06:13:12.793Z" };
+      return { json: { case_id: "case_parity_1", state: "active", exit_code: 0 } };
+    }
+    if (request.verb === "case_list") return { json: { cases: openedCase === null ? [] : [{ ...openedCase, case_state: "active", closed_at: null }], unreadable: [] } };
+    if (request.verb === "case_get_horizon") return { json: { case_id: request.case_id, case_state: "active", items: [] } };
+    if (request.verb === "case_get_overview") return { json: { error: "no such case", error_class: "not_found" } };
     if (request.verb === "approval_list") return { json: { approvals: approvalListed ? [{ approval_id: "ap1", case_id: "case_1", plan_item_id: "step_a", requested_at: "2026-11-07T10:00:00Z", expires_at: "2026-11-09T10:00:00Z", expired: false, digest: { ref: "approval:ap1", expected_digest: approvalDigest } }] : [] } };
     if (request.verb === "approval_decide") {
       decisions.push(request);
@@ -125,17 +135,17 @@ describe("desk parity with the old workspace", () => {
   });
 
   test("open case is in Explore", async () => {
-    expect((await post("/desk/case", { purpose: "   " })).headers.get("location")).toBe("/desk?case_error=empty#getting-started");
+    expect((await post("/desk/case", { purpose: "   ", template_ref: "purpose-case@0.1.0" })).headers.get("location")).toBe("/desk?case_error=empty#getting-started");
     expect((await stateAt("case_error=empty")).home.caseError).toBe("empty");
     expect(text(draw(withData(await stateAt("case_error=empty"))))).toContain("The case cannot be blank.");
-    expect((await post("/desk/case", { purpose: "x".repeat(201) })).headers.get("location")).toBe("/desk?case_error=too_long#getting-started");
-    expect((await post("/desk/case", { purpose: "  Ship the first governed move  " })).status).toBe(303);
+    expect((await post("/desk/case", { purpose: "x".repeat(201), template_ref: "purpose-case@0.1.0" })).headers.get("location")).toBe("/desk?case_error=too_long#getting-started");
+    expect((await post("/desk/case", { purpose: "  Ship the checkout fix  ", template_ref: "purpose-case@0.1.0" })).status).toBe(303);
     const state = await stateAt();
-    expect(state.status.openCase?.purpose).toBe("Ship the first governed move");
-    const results = (await (await fetch(`${base}/desk/search?q=governed`)).json()) as SearchResult;
-    expect(results.cases.map((c) => c.purpose)).toEqual(["Ship the first governed move"]);
+    expect(state.status.openCase?.purpose).toBe("Ship the checkout fix");
+    const results = (await (await fetch(`${base}/desk/search?q=checkout`)).json()) as SearchResult;
+    expect(results.cases.map((c) => c.purpose)).toEqual(["Ship the checkout fix"]);
     const ui = deskReducer(withData(state, { view: "explore" }), { type: "results", results });
-    expect(text(draw(ui))).toContain("Ship the first governed move");
+    expect(text(draw(ui))).toContain("Ship the checkout fix");
   });
 
   test("onboarding skip and resume are in Today", async () => {
