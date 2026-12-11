@@ -301,21 +301,24 @@ describe("an unpaired phone, forged actors, and the mapped actor", () => {
     expect(commitDecisions(r.wire).length).toBe(0);
     expect(JSON.stringify(r.wire.seen)).not.toContain("mallory");
 
-    // What the device *can* do is its own row: opening a case goes through the case keeper (#224) as the
-    // service on behalf of the mapped operator, and the audit records the device beside it as attribution
-    // rather than a substitution. No local case is created.
+    // Opening a case from the phone is refused like the commit above: the keeper has no path that records
+    // the device as caller with its operator as attribution, and the shared keeper must not be used as a
+    // borrowed identity (R5-03). Nothing is sent to the keeper and no local case is created.
     const identityTenant = (await identityStoreOf(r.app.runtime.runtime.store).listRecords(OPERATORS, {}))[0]!.value.tenant as string;
     const devices = await r.app.identity.listDevices(identityTenant, "operator");
     const deviceId = devices.find((device) => device.revokedAt === null)!.id;
     const localBefore = (await r.app.runtime.runtime.store.listRecords(CASE_COLLECTION, { tenant: r.app.caller.tenant })).length;
     const opened = await phone.post("/m/api/command", { command_id: randomUUID(), kind: "open_case", purpose: "From the phone, as the phone" });
-    expect(opened.status).toBe(200);
-    expect(r.keeper!.opened()).toBe(1);
-    const commitSent = r.keeper!.fake.received.find((req) => req.verb === "case_commit");
-    expect(commitSent).toMatchObject({ params: { purpose: "From the phone, as the phone" }, on_behalf_of: { actor_id: "operator", role: "operator" } });
+    expect(opened.status).toBe(409);
+    const refusedOpen = (await opened.json()) as { accepted: boolean; outcome: { state: string; code: string; message: string } };
+    expect(refusedOpen.accepted).toBe(false);
+    expect(refusedOpen.outcome).toMatchObject({ state: "refused", code: "no_device_delegation" });
+    expect(refusedOpen.outcome.message).toContain("desktop");
+    expect(r.keeper!.opened()).toBe(0);
+    expect(r.keeper!.fake.received.some((req) => req.verb === "case_commit")).toBe(false);
     expect((await r.app.runtime.runtime.store.listRecords(CASE_COLLECTION, { tenant: r.app.caller.tenant })).length).toBe(localBefore);
     const audits = (await r.app.runtime.runtime.store.listRecords(AUDIT_COLLECTION, { tenant: r.app.caller.tenant })).map((row) => row.value as unknown as { action: string; outcome: string; device_id: string });
-    expect(audits.some((a) => a.action === "open_case" && a.outcome === "accepted" && a.device_id === deviceId)).toBe(true);
+    expect(audits.some((a) => a.action === "open_case" && a.outcome === "refused:no_device_delegation" && a.device_id === deviceId)).toBe(true);
   });
 
   test("a revoked session cannot read or commit", async () => {
@@ -393,17 +396,18 @@ describe("double submission and concurrent commits write one commit", () => {
   }, 60_000);
   afterAll(async () => void (await r?.close()));
 
-  test("the same command id submitted twice at once is one command and one answer", async () => {
+  test("the same command id submitted twice at once is one command and one answer, opening nothing", async () => {
     // The case command is the device row that runs at this freeze; the same command id answered
-    // twice is one command, opening one managed case at the keeper and no local case (#224).
+    // twice is one command. A phone open-case is refused as a device delegation (#224 review), so
+    // both answers are that one refusal: no keeper case, no local case.
     const countCases = async (): Promise<number> => (await r.app.runtime.runtime.store.listRecords(CASE_COLLECTION, { tenant: r.app.caller.tenant })).length;
     const before = await countCases();
     const id = randomUUID();
     const body = { command_id: id, kind: "open_case", purpose: "Sent twice at once" };
     const [first, second] = await Promise.all([phone.post("/m/api/command", body), phone.post("/m/api/command", body)]);
-    expect(first.status).toBe(200);
+    expect(first.status).toBe(409);
     expect(await second.text()).toBe(await first.text());
-    expect(r.keeper!.opened()).toBe(1);
+    expect(r.keeper!.opened()).toBe(0);
     expect(await countCases()).toBe(before);
   });
 

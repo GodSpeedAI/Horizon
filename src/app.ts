@@ -1861,7 +1861,7 @@ export async function createApplication(
 
   // ---- Opening a managed case (#224): the keeper's preflight, then its commit. No local case is ever created here. ----
 
-  type CaseErrorCode = "empty" | "too_long" | "template_required" | "template_unknown" | "keeper_unavailable" | "no_templates" | "preflight" | "refused" | "stale" | "unreachable" | "pending";
+  type CaseErrorCode = "empty" | "too_long" | "template_required" | "template_unknown" | "keeper_unavailable" | "no_templates" | "no_purpose_template" | "preflight" | "refused" | "stale" | "unreachable";
   type CaseOpenResult = { readonly kind: "ok"; readonly case_id: string } | { readonly kind: "error"; readonly code: CaseErrorCode; readonly words: string; readonly text: string | null };
   const caseOpenError = (code: CaseErrorCode, words: string, text: string | null = null): CaseOpenResult => ({ kind: "error", code, words, text });
 
@@ -1926,9 +1926,11 @@ export async function createApplication(
    * under a persisted request id. The attempt `{request_id, template_ref, params, preconditions}` is stored in
    * `horizon-ui-state` BEFORE the commit, so a retry after a lost reply resends the byte-identical body under
    * the same id and the keeper replays instead of opening a second case; the id is bumped only after a definite
-   * refusal (`request-id.ts`). `templateRef` undefined is the phone path, which has no template choice: the
-   * first offered template declaring a purpose parameter, else the first offered. The desk always passes its
-   * explicit choice ("" when the form sent none, refused as `template_required`).
+   * refusal (`request-id.ts`). A pending attempt is always resent verbatim from its slot (the plan may have
+   * changed since; the keeper judges the saved preconditions and settles the retry). `templateRef` undefined
+   * has no explicit choice: only a template declaring a purpose parameter may be picked, else the open is
+   * refused rather than dropping the purpose. The desk always passes its explicit choice ("" when the form
+   * sent none, refused as `template_required`).
    */
   async function openManagedCase(input: { readonly templateRef?: string; readonly purpose: string }): Promise<CaseOpenResult> {
     if (input.templateRef === "") return caseOpenError("template_required", "Choose a kind of case.");
@@ -1944,8 +1946,12 @@ export async function createApplication(
     const selected =
       input.templateRef !== undefined
         ? templates.find((t) => t.template_ref === input.templateRef) ?? null
-        : (templates.find((t) => "purpose" in t.parameters) ?? templates[0]!);
-    if (selected === null) return caseOpenError("template_unknown", "That kind of case is not offered. Choose one from the list.");
+        : templates.find((t) => "purpose" in t.parameters) ?? null;
+    if (selected === null) {
+      return input.templateRef !== undefined
+        ? caseOpenError("template_unknown", "That kind of case is not offered. Choose one from the list.")
+        : caseOpenError("no_purpose_template", "No case template offered here takes a purpose line, so the purpose cannot be recorded. Nothing was changed.");
+    }
     // The purpose line goes only where the template declares a purpose parameter (R3); the desk form disables
     // the field with a visible hint for a template that does not, so it is never silently dropped there.
     let params: Readonly<Record<string, string>> = {};
@@ -1965,39 +1971,44 @@ export async function createApplication(
     const store = runtime.runtime.store;
     const fingerprint = createHash("sha256").update(`${selected.template_ref}\n${Object.entries(params).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => `${k}=${v}`).join("\n")}`).digest("hex").slice(0, 16);
     const slotKey = `case-open:${caller.tenant}:${caller.actor.id}:${fingerprint}`;
-    const sameRecords = (a: readonly RecordDigest[] | undefined): boolean => a !== undefined && JSON.stringify(a) === JSON.stringify(records);
     return withCaseOpenLock(slotKey, async (): Promise<CaseOpenResult> => {
       const row = await store.getRecord(UI_STATE_COLLECTION, slotKey);
       const slot = (row?.value ?? null) as unknown as CaseOpenSlot | null;
       let base: string;
       let requestId: string;
-      if (slot !== null && slot.state === "pending" && slot.template_ref === selected.template_ref && sameRecords(slot.preconditions?.records)) {
-        // The earlier attempt's reply was lost (or never arrived): resend its body byte-identical, same id.
+      let sendTemplateRef: string;
+      let sendParams: Readonly<Record<string, string>>;
+      let sendRecords: readonly RecordDigest[];
+      if (slot !== null && slot.state === "pending") {
+        // The earlier attempt's outcome is unknown (its reply was lost, or unreadable): resend the saved
+        // attempt byte-identical under its id, whatever plan a fresh preflight now pins. The commit's own
+        // outcome settles the slot below (replay done, definite refusal refused + bumped, unreachable pending).
         base = slot.base;
         requestId = slot.request_id;
-        params = slot.params;
-      } else if (slot !== null && slot.state === "pending") {
-        // Same choices, but the plan changed under an attempt whose outcome is unknown. Sending a different
-        // body under that id would be refused as reused; say so instead of guessing which case exists.
-        return caseOpenError("pending", "An earlier attempt to open a case like this may already have been made. Check the cases list; opening again with the same choices finishes that attempt.");
+        sendTemplateRef = slot.template_ref;
+        sendParams = slot.params;
+        sendRecords = slot.preconditions.records;
       } else {
         base = slot !== null && slot.state === "refused" ? slot.base : `horizon:case-open:${randomUUID()}`;
         requestId = await requestIdFor(store, caller.tenant, base);
         const pending: CaseOpenSlot = { state: "pending", request_id: requestId, base, template_ref: selected.template_ref, params, preconditions: { records } };
         await store.commit({ appends: [], records: [{ collection: UI_STATE_COLLECTION, id: slotKey, expectedVersion: row?.version ?? 0, value: pending as unknown as { readonly [key: string]: Json } }] });
+        sendTemplateRef = selected.template_ref;
+        sendParams = params;
+        sendRecords = records;
       }
-      const committed = await caseCommit(caseKeeper, { template_ref: selected.template_ref, params, request_id: requestId, preconditions: { records } });
+      const committed = await caseCommit(caseKeeper, { template_ref: sendTemplateRef, params: sendParams, request_id: requestId, preconditions: { records: sendRecords } });
       const settle = async (state: CaseOpenSlot["state"]): Promise<void> => {
         const current = await store.getRecord(UI_STATE_COLLECTION, slotKey);
-        const kept: CaseOpenSlot = { state, request_id: requestId, base, template_ref: selected.template_ref, params, preconditions: { records } };
+        const kept: CaseOpenSlot = { state, request_id: requestId, base, template_ref: sendTemplateRef, params: sendParams, preconditions: { records: sendRecords } };
         await store.commit({ appends: [], records: [{ collection: UI_STATE_COLLECTION, id: slotKey, expectedVersion: current?.version ?? 0, value: kept as unknown as { readonly [key: string]: Json } }] }).catch(() => undefined);
       };
       if (committed.kind === "ok") {
         const caseId = committed.value.case_id;
         if (typeof caseId !== "string") {
-          await attemptRefused(store, caller.tenant, base, requestId);
-          await settle("refused");
-          return caseOpenError("refused", "The case keeper answered without a case number, so no case was opened. Nothing was changed.", reasonOf(committed.value));
+          // A well-formed reply without a case number does not prove nothing was written. Keep the attempt
+          // pending under the same id, so the retry replays instead of risking a second case.
+          return caseOpenError("unreachable", "The case keeper sent an answer Horizon could not read. The case may or may not have been made. Try again: the same request is never applied twice.", reasonOf(committed.value));
         }
         await settle("done");
         keeperCaseCache = null;
@@ -2154,7 +2165,7 @@ export async function createApplication(
     const committed = (await readIntentRecords(store)).some((entry) => entry.event.tenant === caller.tenant);
     const skipped = await onboardingSkipped(store, caller.tenant, caller.actor.id);
     const caseParam = params.get("case_error");
-    const caseCodes = ["empty", "too_long", "template_required", "template_unknown", "keeper_unavailable", "no_templates", "preflight", "refused", "stale", "unreachable", "pending"] as const;
+    const caseCodes = ["empty", "too_long", "template_required", "template_unknown", "keeper_unavailable", "no_templates", "no_purpose_template", "preflight", "refused", "stale", "unreachable"] as const;
     const caseError = (caseCodes as readonly string[]).includes(caseParam ?? "") ? caseParam : null;
     const caseErrorTextRaw = params.get("case_error_text");
     const templateOptions = await caseTemplateOptions();
@@ -3522,12 +3533,15 @@ export async function createApplication(
       return { operation, class: row?.class ?? "PX", fields, refusal };
     },
     commitAction: (actionId, intentId, who) => commitForSession(actionId, intentId, who),
-    // The device acts; the operator its enrolment belongs to is attribution, recorded in the remote audit
-    // beside the device, never collapsed into the actor the keeper is asked as (R5-03). Opening goes through
-    // the keeper like the desk's (#224): preflight, then commit under a persisted request id — no local case.
+    // A device credential is never turned into the operator, and the keeper has no path that records the
+    // device as the caller of a case with its enrolled operator as attribution (the contract requires both
+    // recorded on the case, R5-03). So a phone open-case is refused here — the same backstop as
+    // `commitForSession` — rather than opening through the shared keeper under a borrowed identity.
     openCase: async (purpose, who, attribution) => {
-      void who;
       void attribution;
+      if (who.actor.id.startsWith(DEVICE_ACTOR_PREFIX)) {
+        return { ok: false, code: "no_device_delegation", message: "A phone cannot open a case as the person: the case keeper has no path that records the device as the caller with its operator as attribution, and there is no delegation from the device to the operator at this release. Make the case on the desktop." };
+      }
       const result = await openManagedCase({ purpose });
       return result.kind === "ok" ? { ok: true, case_id: result.case_id } : { ok: false, code: result.code, message: result.text ?? result.words };
     },

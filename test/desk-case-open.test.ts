@@ -214,6 +214,38 @@ describe("#224 open a managed case from the desk", () => {
     expect(await localCaseCount()).toBe(0);
   });
 
+  test("a plan that changed after a lost reply still resends the saved attempt, so the retry settles", async () => {
+    await startWithKeeper({ hangFirstCommit: true }, 300);
+    const fields = { purpose: "Ship the fix", template_ref: PURPOSE_TEMPLATE.template_ref };
+    const first = await postCase(fields);
+    expect(first.headers.get("location")).toContain("case_error=unreachable");
+    expect(keeper!.opened()).toBe(1);
+    // The template bytes change, so a fresh preflight would pin a different plan digest.
+    keeper!.bumpPlanDigest();
+    const second = await postCase(fields);
+    expect(second.headers.get("location")).toBe("/desk#getting-started");
+    expect(keeper!.opened()).toBe(1);
+    const sent = commits();
+    expect(sent).toHaveLength(2);
+    expect(JSON.stringify(sent[1])).toBe(JSON.stringify(sent[0]));
+  });
+
+  test("a commit reply without a case_id stays uncertain: same request id is resent, never a new one", async () => {
+    await startWithKeeper({ commitReplyWithoutCaseId: true });
+    const fields = { purpose: "Ship the fix", template_ref: PURPOSE_TEMPLATE.template_ref };
+    const first = await postCase(fields);
+    expect(first.headers.get("location")).toContain("case_error=unreachable");
+    expect(keeper!.opened()).toBe(1);
+    const rows = await app!.application.runtime.runtime.store.listRecords(UI_STATE_COLLECTION, {});
+    const slot = rows.map((r) => r.value as Record<string, unknown>).find((v) => typeof v.request_id === "string");
+    expect(slot?.state).toBe("pending");
+    await postCase(fields);
+    const sent = commits();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.request_id).toBe(sent[0]!.request_id);
+    expect(keeper!.opened()).toBe(1);
+  });
+
   test("a case parked awaiting approval is opened, not claimed to be running", async () => {
     await startWithKeeper({ commitAwaitingApproval: true });
     const response = await postCase({ purpose: "Ship the fix", template_ref: PURPOSE_TEMPLATE.template_ref });

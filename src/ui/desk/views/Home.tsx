@@ -19,7 +19,7 @@ const CASE_ERROR: Readonly<Record<string, string>> = {
   refused: "The case keeper refused this case. Nothing was changed.",
   stale: "This changed after you looked at it, so nothing was done. Look at the new version and decide again.",
   unreachable: "The case keeper could not be reached, so no case was opened.",
-  pending: "An earlier attempt to open a case like this may already have been made. Check the cases list; opening again with the same choices finishes that attempt.",
+  no_purpose_template: "No case template offered here takes a purpose line, so the purpose cannot be recorded. Nothing was changed.",
 };
 
 const when = (iso: string): string => iso.replace("T", " ").replace(/\.\d+Z$/, "Z").replace(/:\d\dZ$/, "Z");

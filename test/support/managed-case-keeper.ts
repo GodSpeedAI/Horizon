@@ -41,6 +41,8 @@ export interface ManagedKeeperOptions {
   readonly commitAwaitingApproval?: boolean;
   /** `case_get_overview` errors, so a case title falls back to its summary (the purpose). */
   readonly overviewErrors?: boolean;
+  /** New commits answer a well-formed reply carrying no `case_id` (an unreadable success shape). */
+  readonly commitReplyWithoutCaseId?: boolean;
 }
 
 export interface ManagedKeeper {
@@ -49,6 +51,8 @@ export interface ManagedKeeper {
   readonly cases: readonly ManagedCase[];
   /** Cases actually opened: a replayed or refused commit opens none. */
   readonly opened: () => number;
+  /** Change the plan digest later preflights return, as if the template bytes changed since. */
+  bumpPlanDigest(): void;
   stop(): void;
 }
 
@@ -60,6 +64,7 @@ export function startManagedKeeper(options: ManagedKeeperOptions = {}): ManagedK
   const cases: ManagedCase[] = [];
   const seen = new Map<string, { readonly body: string; readonly reply: Record<string, unknown> }>();
   let counter = 0;
+  let planSalt = 0;
   let hangLeft = options.hangFirstCommit === true ? 1 : 0;
   const opened = (): number => cases.length;
   const fake = fakeCaseKeeper((request): FakeReply => {
@@ -78,8 +83,8 @@ export function startManagedKeeper(options: ManagedKeeperOptions = {}): ManagedK
             template_ref: templateRef,
             errors: [],
             items: [{ plan_item_id: "step_1", name: "First step", item_kind: "human_task" }],
-            precondition: { ref: `template:${templateRef}`, expected_digest: "sha256:template" },
-            plan_precondition: { ref: `plan:${templateRef}`, expected_digest: planDigest(templateRef, params) },
+            precondition: { ref: `template:${templateRef}`, expected_digest: `sha256:template:${planSalt}` },
+            plan_precondition: { ref: `plan:${templateRef}`, expected_digest: `${planDigest(templateRef, params)}:${planSalt}` },
           },
         };
       }
@@ -110,7 +115,7 @@ export function startManagedKeeper(options: ManagedKeeperOptions = {}): ManagedK
           created_at: new Date(Date.UTC(2026, 10, 6, 10, counter, 0)).toISOString(),
         };
         cases.push(created);
-        const reply = options.commitAwaitingApproval === true ? { case_id: created.case_id, state: "awaiting_approval", exit_code: 5 } : { case_id: created.case_id, state: "active", exit_code: 0 };
+        const reply = options.commitReplyWithoutCaseId === true ? { ok: true, state: "active", exit_code: 0 } : options.commitAwaitingApproval === true ? { case_id: created.case_id, state: "awaiting_approval", exit_code: 5 } : { case_id: created.case_id, state: "active", exit_code: 0 };
         seen.set(id, { body, reply });
         if (hangLeft > 0) {
           hangLeft -= 1;
@@ -140,5 +145,5 @@ export function startManagedKeeper(options: ManagedKeeperOptions = {}): ManagedK
         return { json: { error: `unknown verb ${String(request.verb)}`, error_class: "bad_request" } };
     }
   });
-  return { fake, socketPath: fake.socketPath, cases, opened, stop: () => fake.stop() };
+  return { fake, socketPath: fake.socketPath, cases, opened, bumpPlanDigest: () => { planSalt += 1; }, stop: () => fake.stop() };
 }

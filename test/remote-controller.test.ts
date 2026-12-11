@@ -289,7 +289,7 @@ describe("sign-in with the passkey, and the phone's live views", () => {
 });
 
 describe("commands: one command id, one outcome; claims stay distinct", () => {
-  test("a case opened from the phone is refused when blank and accepted once, and a retry is answered not repeated", async () => {
+  test("a case opened from the phone is refused when blank, refused as a device delegation when valid, and a retry is answered not repeated", async () => {
     const blank = await postJson("/m/api/command", { command_id: randomUUID(), kind: "open_case", purpose: "   " });
     expect(blank.status).toBe(400);
     const body = (await blank.json()) as { received: boolean; accepted: boolean; outcome: { state: string; code: string } };
@@ -298,12 +298,14 @@ describe("commands: one command id, one outcome; claims stay distinct", () => {
     expect(body.outcome.code).toBe("empty");
     const id = randomUUID();
     const first = await postJson("/m/api/command", { command_id: id, kind: "open_case", purpose: "Open from the phone" });
-    expect(first.status).toBe(200);
+    expect(first.status).toBe(409);
     const firstBody = await first.text();
+    expect(JSON.parse(firstBody)).toMatchObject({ accepted: false, outcome: { state: "refused", code: "no_device_delegation" } });
     const retry = await postJson("/m/api/command", { command_id: id, kind: "open_case", purpose: "Open from the phone" });
     expect(await retry.text()).toBe(firstBody);
+    expect(keeper.opened()).toBe(1); // only the desktop-opened case from the earlier test
     const cases = JSON.stringify(await (await fetch(`${cockpitBase}/desk/state.json`)).json());
-    expect(cases).toContain("Open from the phone");
+    expect(cases).not.toContain("Open from the phone");
   });
 
   test("a malformed command id and an unknown kind are refused", async () => {

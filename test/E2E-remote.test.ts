@@ -149,11 +149,14 @@ suite("phone remote control, end to end in Chromium", () => {
     expect(panel).toBe("Phone connected");
   }, 90_000);
 
-  test("the phone opens a case from its own form, and a case opened on the desktop appears on the phone without a reload", async () => {
+  test("the phone's own case open is refused as a device delegation, and a case opened on the desktop appears on the phone without a reload", async () => {
     const { page } = phone;
     await page.getByLabel("Purpose of the case").fill("Phone opens the first case");
     await page.getByRole("button", { name: "Open a case" }).click();
-    await (page.getByText("Phone opens the first case")).waitFor({ state: "visible", timeout: 15_000 });
+    const notice = page.locator("#notice[data-kind='error']");
+    await notice.waitFor({ state: "visible", timeout: 15_000 });
+    expect(await notice.textContent()).toContain("desktop");
+    expect(keeper.opened()).toBe(0);
     // The paired desktop browser sends its session cookie with this form post, as the desk's own form does.
     const posted = await desktop.request.post(`${cockpitBase}/desk/case`, { form: { purpose: "Desktop changes the case", template_ref: PURPOSE_TEMPLATE.template_ref }, maxRedirects: 0 });
     expect(posted.status()).toBe(303);
