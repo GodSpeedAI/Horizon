@@ -701,6 +701,7 @@ describe("#226 HTTP evaluated send: POST /desk/handoff assign:true admits, verif
   let scripted: ScriptedKeeper;
   let app: DeskApp;
   let plan: string[] = [];
+  let advanceFails = false;
   const replies = new Map<string, unknown>();
   const adds: Record<string, unknown>[] = [];
   const bindings: AssignmentBindingFake = createAssignmentBindingFake();
@@ -741,7 +742,7 @@ describe("#226 HTTP evaluated send: POST /desk/handoff assign:true admits, verif
           return { json: reply };
         }
         case "case_advance":
-          return { json: { ok: true } };
+          return advanceFails ? { json: { ok: false, error_class: "advance_failed", error: "the case keeper could not start it" } } : { json: { ok: true } };
         case "assignment_delegate_admit":
           return { json: bindings.admit(r as Record<string, any>) };
         case "assignment_binding_get":
@@ -771,6 +772,7 @@ describe("#226 HTTP evaluated send: POST /desk/handoff assign:true admits, verif
 
   const resetHttp = (): void => {
     plan = [];
+    advanceFails = false;
     replies.clear();
     adds.length = 0;
     w.invokes.length = 0;
@@ -782,7 +784,12 @@ describe("#226 HTTP evaluated send: POST /desk/handoff assign:true admits, verif
     const previewResponse = await app.post("/desk/handoff/preview", { draft_id: draftId, text });
     expect(previewResponse.status).toBe(200);
     const preview = (await previewResponse.json()) as Record<string, any>;
-    const sent = await app.post("/desk/handoff", { draft_id: draftId, text, plan_precondition: preview.preview.plan_precondition, assign: true });
+    const request = { draft_id: draftId, text, plan_precondition: preview.preview.plan_precondition, assign: true };
+    const sent = await app.post("/desk/handoff", request);
+    return { status: sent.status, body: (await sent.json()) as Record<string, any>, request };
+  };
+  const sendAgain = async (request: Record<string, unknown>) => {
+    const sent = await app.post("/desk/handoff", request);
     return { status: sent.status, body: (await sent.json()) as Record<string, any> };
   };
 
@@ -845,6 +852,46 @@ describe("#226 HTTP evaluated send: POST /desk/handoff assign:true admits, verif
       expect(scripted.received.filter((r) => r.verb === "assignment_binding_get")).toHaveLength(readsBefore);
     } finally {
       bindings.refusal = null;
+    }
+  });
+
+  test("a failed start over HTTP is retryable before any workshop call, and the same-send retry completes the evaluated send", async () => {
+    resetHttp();
+    advanceFails = true;
+    try {
+      const admitsBefore = scripted.received.filter((r) => r.verb === "assignment_delegate_admit").length;
+      const { status, body, request } = await previewAndSend("Fix the started total");
+      expect(status).toBe(502);
+      expect(body).toMatchObject({ ok: false, outcome: "not_started", draft_id: request.draft_id, assigned: null });
+      expect(body.message).toContain("Press Confirm again");
+      expect(body.message).not.toContain("Start it under Work");
+      expect(body.started.ok).toBe(false);
+      // The step is added; nothing was admitted and no workshop verb was invoked.
+      expect(plan).toHaveLength(1);
+      expect(adds).toHaveLength(1);
+      expect(w.invokes).toEqual([]);
+      expect(w.starts).toEqual([]);
+      expect(scripted.received.filter((r) => r.verb === "assignment_delegate_admit")).toHaveLength(admitsBefore);
+      expect((await app.get("/desk/draft")).draftId).toBe(request.draft_id);
+      // The keeper recovers: the identical send resumes (add replays, no second step), then
+      // the evaluated chain runs exactly once.
+      advanceFails = false;
+      const retried = await sendAgain(request);
+      expect(retried.status).toBe(200);
+      expect(retried.body.ok).toBe(true);
+      expect(retried.body.assigned).toEqual({ done: true, words: "Given to an agent under its verified case assignment." });
+      expect(plan).toHaveLength(1);
+      expect(adds).toHaveLength(1);
+      const realAdds = scripted.received.filter((r) => r.verb === "case_add_item" && r.dry_run !== true && (r.item as { plan_item_id?: string }).plan_item_id === plan[0]);
+      expect(realAdds).toHaveLength(2);
+      expect(realAdds[0]!.request_id).toBe(realAdds[1]!.request_id);
+      expect(scripted.received.filter((r) => r.verb === "assignment_delegate_admit")).toHaveLength(admitsBefore + 1);
+      expect(w.invokes).toHaveLength(1);
+      expect(w.invokes[0]!.capability).toBe("session.caseAssignment.admit");
+      expect(w.starts).toHaveLength(1);
+      expect(retried.body.sea_assignment_id).toBe(`assign:${CASE}:${plan[0]}:1:1`);
+    } finally {
+      advanceFails = false;
     }
   });
 });

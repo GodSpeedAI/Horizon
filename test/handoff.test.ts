@@ -236,6 +236,53 @@ describe("Hand off", () => {
     expect((await app.refusals()).some((r) => r.operation === "run.start")).toBe(true);
   });
 
+  test("a hand off whose start fails is retryable: same draft kept, nothing assigned, and the retry adds no second step", async () => {
+    reset();
+    const receivedBefore = keeper.received.length;
+    advanceFails = true;
+    const { draftId } = await draft();
+    const p = await preview(draftId, "Fix the checkout total");
+    const body = { draft_id: draftId, text: "Fix the checkout total", plan_precondition: p.body.preview.plan_precondition, assign: true };
+    const failed = await send(body);
+    // The step was added but the case did not start: a typed, retryable refusal — not a
+    // direction to Start it under Work, whose generic route still refuses (run.start).
+    expect(failed.status).toBe(502);
+    expect(failed.body).toMatchObject({ ok: false, outcome: "not_started", draft_id: draftId, assigned: null });
+    expect(failed.body.started.ok).toBe(false);
+    expect(failed.body.message).toContain("Press Confirm again");
+    expect(failed.body.message).not.toContain("Start it under Work");
+    expect(failed.body.step_id).toBe(plan[0]);
+    expect(plan).toHaveLength(1);
+    expect(adds).toHaveLength(1);
+    expect(advances).toHaveLength(1);
+    expect(assignCalls).toBe(0);
+    // The draft is kept, so the person's Confirm can send the same hand off again.
+    expect((await draft()).draftId).toBe(draftId);
+    const rows = ((await app.get("/desk/conversation")).rows as any[]).filter((r) => r.kind === "handoff" && r.words === "Fix the checkout total");
+    const partial = rows.at(-1);
+    expect(partial.status).toBe("partial");
+    expect(partial.refs).toMatchObject({ draft_id: draftId, step_id: plan[0] });
+    expect(partial.stages.map((g: any) => [g.name, g.status])).toEqual([["Sent", "done"], ["Started", "refused"], ["Result seen", "unseen"]]);
+    // The keeper recovers: the same send resumes — the add replays under the same request id
+    // (one step applied), the case starts, and only now is the step given to the agent.
+    advanceFails = false;
+    const retried = await send(body);
+    expect(retried.status).toBe(200);
+    expect(retried.body.ok).toBe(true);
+    expect(retried.body.message).toContain("It has started.");
+    expect(retried.body.assigned).toEqual({ done: true, words: "Given to an agent." });
+    expect(plan).toHaveLength(1);
+    expect(adds).toHaveLength(1);
+    const realAdds = keeper.received.slice(receivedBefore).filter((r) => r.verb === "case_add_item" && r.dry_run !== true);
+    expect(realAdds).toHaveLength(2);
+    expect(realAdds[0]!.request_id).toBe(realAdds[1]!.request_id);
+    expect(JSON.stringify(realAdds[0]!.item)).toBe(JSON.stringify(realAdds[1]!.item));
+    expect(advances).toHaveLength(2);
+    expect(assignCalls).toBe(1);
+    // Only the completed retry rotates the draft.
+    expect((await draft()).draftId).not.toBe(draftId);
+  });
+
   test("a plain send does not depend on agent work being connected", async () => {
     reset();
     connected = false;

@@ -3344,10 +3344,14 @@ export async function createApplication(
       else if (!page && words !== "" && response.status !== 400) await logRow({ source, kind: "handoff", words, outcome: outcomeWords, status: "refused", refs: { draft_id: draftId } });
     } else if (words !== "" && draftId !== "" && !(response.status === 400)) {
       const ok = response.ok;
-      const stages = ok ? handoffStages(body) : undefined;
-      const status = !ok ? "refused" : stages?.some((g) => g.status === "refused") ? "partial" : "done";
+      // A step that was added but did not start is partly done, not refused: its stages and
+      // step refs land on the row (the draft is kept, so Confirm can retry the same send).
+      const retryableStart = body?.outcome === "not_started";
+      const stages = ok || retryableStart ? handoffStages(body) : undefined;
+      const status = retryableStart ? "partial" : !ok ? "refused" : stages?.some((g) => g.status === "refused") ? "partial" : "done";
+      const withStep = ok || retryableStart;
       try {
-        await settleDraftRow(runtime.runtime.store, deskWho, draftId, status, outcomeWords, { source: "you", kind: "handoff", words, outcome: outcomeWords, status, refs: { ...(ok && typeof body?.step_id === "string" ? { step_id: body.step_id } : {}), ...(ok && typeof body?.case_id === "string" ? { case_id: body.case_id } : {}), ...(ok && typeof body?.sea_assignment_id === "string" ? { sea_assignment_id: body.sea_assignment_id } : {}), ...(ok && typeof body?.episode_ref === "string" ? { episode_ref: body.episode_ref } : {}), ...(ok && typeof body?.link_id === "string" ? { link_id: body.link_id } : {}) } }, clock(), stages);
+        await settleDraftRow(runtime.runtime.store, deskWho, draftId, status, outcomeWords, { source: "you", kind: "handoff", words, outcome: outcomeWords, status, refs: { ...(withStep && typeof body?.step_id === "string" ? { step_id: body.step_id } : {}), ...(withStep && typeof body?.case_id === "string" ? { case_id: body.case_id } : {}), ...(ok && typeof body?.sea_assignment_id === "string" ? { sea_assignment_id: body.sea_assignment_id } : {}), ...(ok && typeof body?.episode_ref === "string" ? { episode_ref: body.episode_ref } : {}), ...(ok && typeof body?.link_id === "string" ? { link_id: body.link_id } : {}) } }, clock(), stages);
       } catch {
         // The hand off already happened; the answer says the row is missing instead of failing.
         recorded = false;
@@ -3454,6 +3458,26 @@ export async function createApplication(
     if (sent.kind !== "ok") return fail(sent.kind === "refused" ? 409 : 502, sent.kind, sent.words, detailsOf(sent));
     // A step that was added stays waiting until the case is advanced. If starting fails, the step is still there.
     const started = await startCase(target.case_id, `advance:${sentId}`);
+    if (!started.ok) {
+      // Retryable, before any assignment: the draft is kept (no rotation below) and the same
+      // send resumes on Confirm — the add replays under the same request id, so no second step
+      // is added, then the advance and the assignment run as normal. The guidance never points
+      // at Start it under Work: /desk/start (run.start) still refuses at this freeze, so that
+      // direction could never recover this step.
+      return Response.json(
+        {
+          ok: false,
+          outcome: "not_started",
+          message: `"${item.name}" was added to "${caseTitleNow}" but has not started yet: ${started.words} Press Confirm again to retry the same send — it starts the same step and adds nothing twice.`,
+          step_id: sent.value.plan_item_id,
+          case_id: target.case_id,
+          started,
+          assigned: null,
+          draft_id: draftId,
+        },
+        { status: 502, headers },
+      );
+    }
     let assigned: { readonly done: boolean; readonly words: string } | null = null;
     // Evaluated delegation (#226 Route A): when a delegate principal, its session and a complete
     // approval are configured, an agent hand-off admits at SEA, verifies the binding read, is
@@ -3525,7 +3549,7 @@ export async function createApplication(
       assigned = result.kind === "ok" ? { done: true, words: "Given to an agent." } : { done: false, words: result.words };
     }
     const next = await nextDraft(store, caller.tenant, caller.actor.id, draftId);
-    return out({ ok: true, message: `Handed off: "${item.name}" is now a step in "${caseTitleNow}".${started.ok ? " It has started." : ` It has not started yet: ${started.words} Use Start it under Work.`}${assigned === null ? "" : assigned.done ? " It was given to an agent." : ` It was not given to an agent: ${assigned.words}`}`, step_id: sent.value.plan_item_id, case_id: target.case_id, ...(delegatedEvidence ? { sea_assignment_id: delegatedEvidence.sea_assignment_id, episode_ref: delegatedEvidence.episode_ref, link_id: delegatedEvidence.link_id, binding_digest: delegatedEvidence.binding_digest, case_step_correlation: delegatedEvidence.case_step_correlation } : {}), started, assigned, draft_id: next.draftId }, headers);
+    return out({ ok: true, message: `Handed off: "${item.name}" is now a step in "${caseTitleNow}". It has started.${assigned === null ? "" : assigned.done ? " It was given to an agent." : ` It was not given to an agent: ${assigned.words}`}`, step_id: sent.value.plan_item_id, case_id: target.case_id, ...(delegatedEvidence ? { sea_assignment_id: delegatedEvidence.sea_assignment_id, episode_ref: delegatedEvidence.episode_ref, link_id: delegatedEvidence.link_id, binding_digest: delegatedEvidence.binding_digest, case_step_correlation: delegatedEvidence.case_step_correlation } : {}), started, assigned, draft_id: next.draftId }, headers);
   }
 
   /** Whether a step can be given to an agent right now, in words. Nothing is offered that would fail silently.

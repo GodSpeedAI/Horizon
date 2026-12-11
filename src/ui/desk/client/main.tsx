@@ -410,7 +410,8 @@ function App() {
       }
     },
     conversation: {
-      // Try again re-previews: it reads the steps waiting now and shows them. It does not start anything; the person starts from Work.
+      // Try again re-reads the steps waiting now. Starting happens by sending the same hand off
+      // again (Confirm on its preview), never from Work: /desk/start still refuses at this freeze.
       retryStart: async (caseId) => {
         try {
           const work = (await (await fetch("/desk/work.json", { headers: { accept: "application/json" } })).json()) as { cases?: { items?: { case_id: string; waiting?: { name: string }[] }[] } };
@@ -418,7 +419,7 @@ function App() {
           void loadWork();
           const waiting = work.cases?.items?.find((c) => c.case_id === caseId)?.waiting ?? [];
           if (waiting.length === 0) return { ok: false, message: "Nothing is waiting to start in that case now." };
-          return { ok: false, message: `Waiting to start now: ${waiting.map((w) => w.name).join(", ")}. Look again, then start it from Work.` };
+          return { ok: false, message: `Waiting to start now: ${waiting.map((w) => w.name).join(", ")}. Press Confirm again on the hand-off to start the same step — sending again adds no second step.` };
         } catch {
           return { ok: false, message: "Horizon did not answer, so the steps could not be read again." };
         }
