@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { canonicalJson, hashCanonical, SeaForgeAuthority, type GovernanceAuthority, type GovernedOperation } from "@godspeedai/cognate-runtime-bun";
 import { createApplication, seaForgeLedgerTrustPaths } from "../src/app.ts";
+import { loadConfig } from "../src/config/load.ts";
 import { approvalAuthority } from "../src/adapters/sea-forge-config.ts";
 import { loadWorld } from "../src/adapters/semantic.ts";
 import { startDeskApp } from "./support/desk-app.ts";
@@ -156,6 +157,33 @@ describe("seaForgeLedgerTrustPaths (#190 R2)", () => {
     expect(seaForgeLedgerTrustPaths("", "/var/lib/godspeed-horizon/app.sqlite")).toBeUndefined();
     expect(seaForgeLedgerTrustPaths("  ", "/var/lib/godspeed-horizon/app.sqlite")).toBeUndefined();
   });
+
+  test("the pin follows the store the application opens, even with an empty HORIZON_STORE", async () => {
+    // loadConfig ignores an empty HORIZON_STORE (its `store ? … : config` test), so the opened store is the
+    // configured one. The pin derivation must use that same resolved path — never the raw env value, which
+    // `??` would retain as "" and resolve against the process cwd's parent instead.
+    const root = tempRoot("emptystore");
+    const configPath = await writeConfig(join(root, "horizon.toml"), horizonDocument({ storePath: join(root, "s.sqlite"), secretPath: join(root, "launch.secret") }));
+    const saved = { store: process.env.HORIZON_STORE, agentKey: process.env.HORIZON_AGENT_KEY_FILE, secret: process.env.HORIZON_SECRET_FILE };
+    process.env.HORIZON_STORE = "";
+    process.env.HORIZON_AGENT_KEY_FILE = join(root, "agent.key");
+    process.env.HORIZON_SECRET_FILE = join(root, "launch.secret");
+    try {
+      const loaded = loadConfig(configPath);
+      expect(loaded.config.runtime_store).toBe(join(root, "s.sqlite"));
+      expect(seaForgeLedgerTrustPaths("/run/godspeed-sea-forge/sea-forge.sock", loaded.config.runtime_store)?.pinPath).toBe(join(root, "trust", "sea-forge.json"));
+      const appSource = readFileSync(join(import.meta.dir, "..", "src", "app.ts"), "utf8");
+      expect(appSource.includes("process.env.HORIZON_STORE ??")).toBe(false);
+      expect(appSource.includes("openedStorePath")).toBe(true);
+    } finally {
+      if (saved.store === undefined) delete process.env.HORIZON_STORE;
+      else process.env.HORIZON_STORE = saved.store;
+      if (saved.agentKey === undefined) delete process.env.HORIZON_AGENT_KEY_FILE;
+      else process.env.HORIZON_AGENT_KEY_FILE = saved.agentKey;
+      if (saved.secret === undefined) delete process.env.HORIZON_SECRET_FILE;
+      else process.env.HORIZON_SECRET_FILE = saved.secret;
+    }
+  });
 });
 
 describe("the verified client against a fake gateway (app.ts wiring)", () => {
@@ -226,18 +254,36 @@ describe("the verified client against a fake gateway (app.ts wiring)", () => {
 describe("governed start (fake delegation client seam)", () => {
   const fakeAuthority = (): GovernanceAuthority => ({ decide: async () => ({ disposition: "allow", reason: "scripted test double" }) });
 
+  // The agent key and launch secret a start generates belong to the test root, never the checkout's
+  // `.cognate/` (the desk-app.ts isolation pattern): restored afterwards, including when startup fails.
+  async function withIsolatedKeys<T>(root: string, run: () => Promise<T>): Promise<T> {
+    const saved = { agentKey: process.env.HORIZON_AGENT_KEY_FILE, secret: process.env.HORIZON_SECRET_FILE };
+    process.env.HORIZON_AGENT_KEY_FILE = join(root, "agent.key");
+    process.env.HORIZON_SECRET_FILE = join(root, "launch.secret");
+    try {
+      return await run();
+    } finally {
+      if (saved.agentKey === undefined) delete process.env.HORIZON_AGENT_KEY_FILE;
+      else process.env.HORIZON_AGENT_KEY_FILE = saved.agentKey;
+      if (saved.secret === undefined) delete process.env.HORIZON_SECRET_FILE;
+      else process.env.HORIZON_SECRET_FILE = saved.secret;
+    }
+  }
+
   test("governed mode starts against the published contract with no test bypass", async () => {
     const root = tempRoot("start");
     mkdirSync(root, { recursive: true });
     const configPath = await writeConfig(join(root, "horizon.toml"), horizonDocument({ storePath: join(root, "s.sqlite"), secretPath: join(root, "launch.secret") }));
-    const app = await createApplication({
-      configPath,
-      governance: { mode: "sea-forge", authority: fakeAuthority(), worldRef: loadWorld(PINNED_WORLD_REF).cognateWorldRef },
-      approvals: approvalAuthority({ socketPath: join(root, "none.sock"), operatorId: "actor:operator" }),
-      realityTrace: null,
-      operators: { desktop_operator: "operator", delegable_actors: ["sea-actor-alice", "operator"], actors: { operator: "sea-actor-alice" } },
-      delegationClient: { decide: async () => ({ disposition: "allow", reason: "scripted test double", decisionVerified: true }) },
-    });
+    const app = await withIsolatedKeys(root, () =>
+      createApplication({
+        configPath,
+        governance: { mode: "sea-forge", authority: fakeAuthority(), worldRef: loadWorld(PINNED_WORLD_REF).cognateWorldRef },
+        approvals: approvalAuthority({ socketPath: join(root, "none.sock"), operatorId: "actor:operator" }),
+        realityTrace: null,
+        operators: { desktop_operator: "operator", delegable_actors: ["sea-actor-alice", "operator"], actors: { operator: "sea-actor-alice" } },
+        delegationClient: { decide: async () => ({ disposition: "allow", reason: "scripted test double", decisionVerified: true }) },
+      }),
+    );
     try {
       expect(app.caller.actor.id).toBeTruthy();
     } finally {
@@ -248,14 +294,16 @@ describe("governed start (fake delegation client seam)", () => {
   test("the unpublishedAuthorityForTests bypass still starts governed mode with a scripted wire", async () => {
     const root = tempRoot("bypass");
     const configPath = await writeConfig(join(root, "horizon.toml"), horizonDocument({ storePath: join(root, "s.sqlite"), secretPath: join(root, "launch.secret") }));
-    const app = await createApplication({
-      configPath,
-      governance: { mode: "sea-forge", authority: fakeAuthority(), worldRef: loadWorld(PINNED_WORLD_REF).cognateWorldRef },
-      approvals: approvalAuthority({ socketPath: join(root, "none.sock"), operatorId: "actor:operator" }),
-      realityTrace: null,
-      delegationClient: { decide: async () => ({ disposition: "allow", reason: "scripted test double" }) },
-      unpublishedAuthorityForTests: true,
-    });
+    const app = await withIsolatedKeys(root, () =>
+      createApplication({
+        configPath,
+        governance: { mode: "sea-forge", authority: fakeAuthority(), worldRef: loadWorld(PINNED_WORLD_REF).cognateWorldRef },
+        approvals: approvalAuthority({ socketPath: join(root, "none.sock"), operatorId: "actor:operator" }),
+        realityTrace: null,
+        delegationClient: { decide: async () => ({ disposition: "allow", reason: "scripted test double" }) },
+        unpublishedAuthorityForTests: true,
+      }),
+    );
     try {
       expect(app.caller.actor.id).toBeTruthy();
     } finally {

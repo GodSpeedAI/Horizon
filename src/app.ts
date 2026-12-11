@@ -612,7 +612,11 @@ export async function createApplication(
   // The verified client (#190): every granting decision from this client stands only if its committed proof verifies
   // against the gateway's published key, pinned beside the store on first use. Without the paths Cognate accepts
   // decisions as before with `decisionVerified: false` — which governed mode must never silently become.
-  const ledgerTrust = seaForgeLedgerTrustPaths(delegationSocket, options.storePath ?? process.env.HORIZON_STORE ?? loaded.config.runtime_store);
+  // The store this application opens: an explicit option wins, else the loaded config's store, which already
+  // carries a non-empty HORIZON_STORE override (loadConfig ignores an empty one). The ledger-trust pin, the
+  // RealityTrace default repo and the store open below all derive from this one path, never the raw env value.
+  const openedStorePath = options.storePath ?? loaded.config.runtime_store;
+  const ledgerTrust = seaForgeLedgerTrustPaths(delegationSocket, openedStorePath);
   // The receipt relay pair, when the environment configures it (governanceFromEnv has already validated the pairing):
   // the direct path below routes through this client, so it carries the same relay the env-derived authority would.
   const relayPath = process.env.COGNATE_SEA_FORGE_RECEIPT_RELAY?.trim();
@@ -660,11 +664,11 @@ export async function createApplication(
       ? undefined
       : options.realityTrace === null
         ? undefined
-        : (options.realityTrace ?? realityTraceFromEnv(process.env, defaultRealityTraceRepo(options.storePath ?? process.env.HORIZON_STORE ?? loaded.config.runtime_store)));
+        : (options.realityTrace ?? realityTraceFromEnv(process.env, defaultRealityTraceRepo(openedStorePath)));
   // Design v3, section 2: one local writer per desk database. The store is opened and the writer lock taken before any runtime, recovery
   // worker, projection runner or poller is built, so a second desk on the same store is refused before it touches the outbox. A read-only
   // open reads through a guard that refuses writes, and takes no lock and gives none up.
-  const storeFile = assertStoreBoundary(loaded.config, options.storePath ?? loaded.config.runtime_store);
+  const storeFile = assertStoreBoundary(loaded.config, openedStorePath);
   // The process-level lock file comes before any open of the store: opening a store at an older schema migrates it, so a second desk
   // must be refused before that open (R3-4). The store's own record lock below stays as a second check.
   let storeLock: StoreLockFile | undefined;
