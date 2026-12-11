@@ -6,6 +6,8 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createMemoryStore } from "@godspeedai/cognate-store-memory";
 import type { Access } from "../src/adapters/workshop.ts";
 import { currentDraft, handoffItem, nextDraft, saveDraft } from "../src/capabilities/handoff.ts";
+import { frozenRefusal } from "../src/contracts/identity/enforcement.ts";
+import { loadOperationManifest } from "../src/contracts/identity/manifest.ts";
 import { startDeskApp, type DeskApp } from "./support/desk-app.ts";
 import { fakeCaseKeeper, type FakeKeeper } from "./support/fake-case-keeper.ts";
 
@@ -114,6 +116,23 @@ const send = async (body: Record<string, unknown>) => {
 };
 
 describe("Hand off", () => {
+  test("the catalog row is lifted at the P3 maximum: it runs, is not enforced, and names what is still missing", () => {
+    const manifest = loadOperationManifest();
+    const row = manifest.manifest.live_enforcement.rows.find((r) => r.id === "handoff.send") as Record<string, unknown>;
+    expect(row).toMatchObject({
+      enforced_today: false,
+      refused_today: false,
+      missing: ["evidence_A3_UV", "pending_record"],
+      required_stage: "Stage 3",
+    });
+    expect(row.target_effect).toBeUndefined();
+    expect(row.refusal_reason).toBeUndefined();
+    expect(row.refusal_audit).toBeUndefined();
+    expect((row.enforced_by as string)).toContain("authority_sea_forge");
+    expect((row.enforced_by as string)).toContain("durable_principal_binding");
+    expect(frozenRefusal(manifest, "handoff.send")).toBeNull();
+  });
+
   test("the preview names the step, the case and the check, and sends nothing", async () => {
     reset();
     const { draftId } = await draft();
@@ -125,40 +144,40 @@ describe("Hand off", () => {
     expect(keeper.received.filter((r) => r.verb === "case_add_item").every((r) => r.dry_run === true)).toBe(true);
   });
 
-  test("a send is refused before the case keeper is called, and the refusal is kept", async () => {
+  test("a send adds the step through the case keeper, starts it and gives it to an agent; no refusal is recorded", async () => {
     reset();
     const { draftId } = await draft();
     const p = await preview(draftId, "Fix the checkout total");
     const request = { draft_id: draftId, text: "Fix the checkout total", plan_precondition: p.body.preview.plan_precondition, assign: true };
-    // The catalog's row is refused at this freeze: no pending record, no protected confirmation,
-    // no authority. The route answers 403 in the catalog's own words and adds nothing (R5-01).
+    // The handoff.send catalog gate is lifted (owner ruling 2026-12-11, Slice A): the row now
+    // runs (`refused_today:false`) on the paired desk session cookie, pinned to the preview's
+    // plan precondition. This app has no delegate configured, so the exploratory path runs.
+    const before = (await app.refusals()).filter((r) => r.operation === "handoff.send").length;
     const sent = await send(request);
-    expect(sent.status).toBe(403);
-    expect(sent.body.outcome).toBe("refused");
-    expect(sent.body.message).toContain("refused at this release");
-    expect(plan).toHaveLength(0);
-    expect(adds).toHaveLength(0);
-    expect(advances).toHaveLength(0);
-    expect(assignCalls).toBe(0);
-    // Where the refusal is recorded: one audit per attempt, naming the row and the route.
-    const audits = (await app.refusals()).filter((r) => r.operation === "handoff.send");
-    expect(audits).toHaveLength(1);
-    expect(audits[0]).toMatchObject({ route: "POST /desk/handoff", code_op: null });
-    expect(audits[0]!.reason).toContain("refused before any target effect");
-    // Trying again refuses again and still changes nothing.
-    expect((await send(request)).status).toBe(403);
-    expect((await app.refusals()).filter((r) => r.operation === "handoff.send")).toHaveLength(2);
-    expect(adds).toHaveLength(0);
-    // The draft is untouched, so the person keeps their words.
-    expect((await draft()).draftId).toBe(draftId);
+    expect(sent.status).toBe(200);
+    expect(sent.body.ok).toBe(true);
+    expect(sent.body.message).toContain("Handed off:");
+    expect(sent.body.assigned).toEqual({ done: true, words: "Given to an agent." });
+    expect(plan).toHaveLength(1);
+    expect(adds).toHaveLength(1);
+    expect(advances).toHaveLength(1);
+    expect(assignCalls).toBe(1);
+    expect((await app.refusals()).filter((r) => r.operation === "handoff.send")).toHaveLength(before);
+    // Trying again replays the keeper's reply for the same request id: still one step added.
+    expect((await send(request)).status).toBe(200);
+    expect(adds).toHaveLength(1);
+    expect(plan).toHaveLength(1);
+    expect((await app.refusals()).filter((r) => r.operation === "handoff.send")).toHaveLength(before);
+    // The sent draft is rotated, so the person starts fresh words.
+    expect((await draft()).draftId).not.toBe(draftId);
   });
 
-  test("a refused send leaves the preview's own checks in place", async () => {
+  test("a send leaves the preview's own checks in place", async () => {
     reset();
     const { draftId } = await draft();
     const p = await preview(draftId, "Fix the checkout total");
-    // Input the person could not have meant is still refused as input, before the effect gate:
-    // a missing plan precondition and a missing draft id never reach the catalog's refusal.
+    // Input the person could not have meant is still refused as input, before any effect:
+    // a missing plan precondition and a missing draft id never reach the case keeper.
     expect((await send({ draft_id: draftId, text: "Fix the checkout total" })).status).toBe(400);
     expect((await send({ draft_id: "not-a-uuid", text: "x", plan_precondition: p.body.preview.plan_precondition })).status).toBe(400);
     expect((await send({ draft_id: draftId, text: "   ", plan_precondition: p.body.preview.plan_precondition })).body.outcome).toBe("empty");
@@ -171,48 +190,53 @@ describe("Hand off", () => {
     expect(plan).toEqual(["someone_elses_step"]);
   });
 
-  test("a refusal names the catalog's reason and writes no step, no start and no assignment", async () => {
+  test("a plain send writes one step, one start and no assignment, and records no refusal", async () => {
     reset();
     const { draftId } = await draft();
     const p = await preview(draftId, "Fix the checkout total");
     const body = { draft_id: draftId, text: "Fix the checkout total", plan_precondition: p.body.preview.plan_precondition };
     const before = (await app.refusals()).filter((r) => r.operation === "handoff.send").length;
     const [a, b, c] = await Promise.all([send(body), send(body), send(body)]);
-    expect([a.status, b.status, c.status]).toEqual([403, 403, 403]);
-    // Three attempts, three audits, and the case keeper was never asked to add anything.
-    expect((await app.refusals()).filter((r) => r.operation === "handoff.send")).toHaveLength(before + 3);
-    expect(keeper.received.filter((r) => r.verb === "case_add_item" && r.dry_run === false)).toHaveLength(0);
-    expect(plan).toHaveLength(0);
-    expect(advances).toHaveLength(0);
+    expect([a.status, b.status, c.status]).toEqual([200, 200, 200]);
+    // Three attempts under one draft request id: the keeper applies the step once and replays
+    // the rest, and no attempt appends a catalog refusal audit.
+    expect((await app.refusals()).filter((r) => r.operation === "handoff.send")).toHaveLength(before);
+    expect(adds).toHaveLength(1);
+    expect(plan).toHaveLength(1);
+    expect(advances.length).toBeGreaterThanOrEqual(1);
+    expect(assignCalls).toBe(0);
   });
 
-  test("the person's started step under Work shows nothing added, because nothing was sent", async () => {
+  test("the person's started step under Work shows the step that was sent", async () => {
     reset();
     const { draftId } = await draft();
     const p = await preview(draftId, "Fix the checkout total");
     const done = await send({ draft_id: draftId, text: "Fix the checkout total", plan_precondition: p.body.preview.plan_precondition });
-    expect(done.status).toBe(403);
+    expect(done.status).toBe(200);
+    expect(plan).toHaveLength(1);
+    expect(done.body.step_id).toBe(plan[0]);
     const work = await app.get("/desk/work.json");
     expect(work.cases.items[0].waiting.map((w: any) => w.plan_item_id)).toEqual(plan);
-    expect(plan).toEqual([]);
   });
 
-  test("a refused send never asks the case keeper to start the case", async () => {
+  test("a sent hand off asks the case keeper to start the case, while Start it under Work stays refused", async () => {
     reset();
     const { draftId } = await draft();
     const p = await preview(draftId, "Fix the checkout total");
     const done = await send({ draft_id: draftId, text: "Fix the checkout total", plan_precondition: p.body.preview.plan_precondition });
-    expect(done.status).toBe(403);
-    expect(advances).toHaveLength(0);
-    // Start it is refused too: the dispatcher's targets are not resolved at this freeze (R5-02).
+    expect(done.status).toBe(200);
+    // The send itself starts the case through the keeper (case_advance), as it always has.
+    expect(advances).toHaveLength(1);
+    // Start it is still refused: run.start is a sibling row, untouched by this lift, and its
+    // dispatcher's targets are not resolved at this freeze (R5-02).
     const start = await app.post("/desk/start", { case_id: CASE, also_starts: [...plan] });
     expect(start.status).toBe(403);
     expect(((await start.json()) as Record<string, any>).message).toContain("refused at this release");
-    expect(advances).toHaveLength(0);
+    expect(advances).toHaveLength(1);
     expect((await app.refusals()).some((r) => r.operation === "run.start")).toBe(true);
   });
 
-  test("a refusal does not depend on agent work being connected", async () => {
+  test("a plain send does not depend on agent work being connected", async () => {
     reset();
     connected = false;
     const { draftId, agent } = await draft();
@@ -220,15 +244,16 @@ describe("Hand off", () => {
     const p = await preview(draftId, "Fix it");
     expect(p.body.preview.agent.offered).toBe(false);
     expect(p.body.preview.agent.words).toContain("Not connected");
-    // Asking for an agent is refused first, because there is no agent to give it to; either way
-    // nothing is added, and the plain send is refused by the catalog's own row.
+    // Asking for an agent is refused first, because there is no agent to give it to, and
+    // nothing is added; the plain send needs no agent and now runs.
     const refused = await send({ draft_id: draftId, text: "Fix it", plan_precondition: p.body.preview.plan_precondition, assign: true });
     expect(refused.status).toBe(409);
     expect(refused.body.outcome).toBe("not_connected");
     expect(adds).toHaveLength(0);
     expect(assignCalls).toBe(0);
-    expect((await send({ draft_id: draftId, text: "Fix it", plan_precondition: p.body.preview.plan_precondition })).status).toBe(403);
-    expect(adds).toHaveLength(0);
+    expect((await send({ draft_id: draftId, text: "Fix it", plan_precondition: p.body.preview.plan_precondition })).status).toBe(200);
+    expect(adds).toHaveLength(1);
+    expect(plan).toHaveLength(1);
   });
 
   test("bad input is refused in words before anything is sent", async () => {

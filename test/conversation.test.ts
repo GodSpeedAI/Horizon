@@ -149,22 +149,25 @@ describe("rows from each desk operation", () => {
     await post("/desk/handoff/preview", { draft_id: id, text: "Fix the checkout total" });
     expect((await rows()).length).toBe(now.length);
     const sent = await post("/desk/handoff", { draft_id: id, text: "Fix the checkout total", plan_precondition: p.body.preview.plan_precondition });
-    // The send is refused at this freeze (R5-01), and the row the desk keeps says so.
-    expect(sent.status).toBe(403);
+    // The gate is lifted (2026-12-11, Slice A): the send runs and the waiting row turns done.
+    expect(sent.status).toBe(200);
     now = await rows();
     expect(now.length).toBe(before + 3);
-    expect(now.at(-1)).toMatchObject({ kind: "handoff", status: "refused", source: "you" });
-    expect(now.at(-1)!.outcome).toContain("refused at this release");
+    expect(now.at(-1)).toMatchObject({ kind: "handoff", status: "done", source: "you" });
+    expect(now.at(-1)!.outcome).toContain("Handed off:");
     expect(JSON.stringify(now)).not.toContain("Error");
   });
 
-  test("a refused hand off turns its row refused with plain words", async () => {
+  test("a stale hand off turns its row refused with plain words", async () => {
     const id = await draftId();
     await post("/desk/handoff/preview", { draft_id: id, text: "Another step" });
+    // The catalog gate is lifted, so a send with a version the keeper no longer holds is
+    // refused by the keeper as stale — still no step added, and the row says so.
     const refused = await post("/desk/handoff", { draft_id: id, text: "Another step", plan_precondition: { ref: "plan:x", expected_digest: "sha256:old" } });
-    expect(refused.status).toBe(403);
+    expect(refused.status).toBe(409);
+    expect(refused.body.outcome).toBe("preview_out_of_date");
     expect((await rows()).at(-1)).toMatchObject({ status: "refused", kind: "handoff" });
-    expect((await rows()).at(-1)!.outcome).toContain("refused at this release");
+    expect((await rows()).at(-1)!.outcome).toContain("Preview out of date");
   });
 
   test("a refused note appends a refused row", async () => {
@@ -243,10 +246,11 @@ describe("the agent caller", () => {
     const p = await post("/desk/handoff/preview", { draft_id: id, text: "Agent suggested step" });
     expect((await rows()).filter((r) => r.kind === "handoff-proposal" || (r.refs.draft_id === id && r.status === "waiting"))).toHaveLength(1); // the person's own preview of the same draft settles the same row
     const sent = await post("/desk/handoff", { draft_id: id, text: "Agent suggested step", plan_precondition: p.body.preview.plan_precondition });
-    // The send is refused, so the proposal keeps waiting instead of turning done (R5-01).
-    expect(sent.status).toBe(403);
+    // The gate is lifted (2026-12-11, Slice A): confirming the proposal sends it, and the
+    // same row turns done instead of staying waiting.
+    expect(sent.status).toBe(200);
     const still = (await rows()).find((r) => r.row_id === proposal.row_id)!;
-    expect(still).toMatchObject({ status: "refused", source: "page-agent", kind: "handoff-proposal" });
+    expect(still).toMatchObject({ status: "done", source: "page-agent", kind: "handoff-proposal" });
 
     const next = await asAgent("/desk/handoff/preview", { draft_id: await draftId(), text: "Second suggestion" });
     expect(next.status).toBe(200);

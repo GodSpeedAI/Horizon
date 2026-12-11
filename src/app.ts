@@ -3429,10 +3429,12 @@ export async function createApplication(
     }
     const wantsAgent = body.assign === true;
     if (wantsAgent && !agent.offered) return fail(409, "not_connected", `${agent.words} Nothing was sent.`);
-    // The catalog refuses this row at this freeze: sending a hand off adds a step to a case and
-    // starts it, and the row has no pending record, no protected confirmation and no authority for
-    // either. The checks above refuse what a person could not have meant; this gate refuses the
-    // effect itself, after them and before anything is added, and records the refusal (R5-01).
+    // The catalog gate stays, fail-closed, after the checks above: the handoff.send row is
+    // lifted (owner ruling 2026-12-11, Slice A), so it now returns "run" for every send and the
+    // effect proceeds pinned to the preview's plan precondition. An unloadable catalog still
+    // refuses here (503, R5-01), and a future re-refusal of the row would refuse the effect
+    // itself — after input checks, before anything is added — and record the refusal. No A3-T
+    // confirmation or pending record is consulted on this path (Slice B is not wired).
     {
       const gate = await frozenGate(store, caller.tenant, "handoff.send", { route: "POST /desk/handoff" }, caller.actor.id);
       if (gate.state === "unavailable") return fail(503, "unavailable", gate.message);
@@ -3457,9 +3459,10 @@ export async function createApplication(
     // approval are configured, an agent hand-off admits at SEA, verifies the binding read, is
     // established in the workshop as the delegate, and starts assigned — never `expert.converse`.
     // A review step keeps the exploratory path (its reviewed-assignment semantics are expert-only
-    // today), as does an explicit `assign: "exploratory"` choice or an unconfigured delegate.
+    // today), as does an unconfigured delegate. `assign` is the boolean the frozen params schema
+    // declares; there is no string form.
     const evaluatedDelegation =
-      wantsAgent && !reviewAsked && body.assign !== "exploratory" && delegatedHandoffConfigured(loaded.config.workshop);
+      wantsAgent && !reviewAsked && delegatedHandoffConfigured(loaded.config.workshop);
     let delegatedEvidence: { readonly sea_assignment_id: string; readonly episode_ref: string; readonly link_id: string; readonly binding_digest: string; readonly case_step_correlation: string } | null = null;
     if (evaluatedDelegation) {
       const workshopConfig = loaded.config.workshop!;

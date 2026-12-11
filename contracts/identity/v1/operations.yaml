@@ -1465,19 +1465,26 @@ live_enforcement:
     - id: handoff.send
       caller_path: human_session
       enforced_today: false
-      refused_today: true
-      refusal_reason: >-
-        P2 and the handoff commits to SEA-Forge: there is no SEA-Forge bridge and no
-        bounded grant at this freeze, so the row is refused before any target effect and
-        the refusal is audited.
-      target_effect: none
-      refusal_audit: appends_refusal_audit
-      enforced_by: "The paired desk session cookie only. The hand off is sent immediately."
-      missing: [durable_principal_binding, evidence_A3_UV, authority_sea_forge, pending_record]
+      refused_today: false
+      enforced_by: >-
+        Implemented, not claimed as enforced: plain and exploratory sends run on the paired desk
+        session cookie only, pinned to the preview's plan precondition; the hand off is sent
+        immediately. For an evaluated send (#226), authority_sea_forge and
+        durable_principal_binding are satisfied: the SEA-Forge case keeper's record-only delegate
+        admission and verified binding read, the workshop assigned start, the boot-validated SEA
+        actor mapping, and the workshop's durable delegate session for assigned starts.
+      missing: [evidence_A3_UV, pending_record]
       required_stage: "Stage 3"
       note: >-
-        A hand off is shared state outside the caller's own scope, so it stays refused in Stage 0B
-        even with a valid interim A3-T receipt; the local pending confirmation cannot enable it.
+        Lifted (owner ruling 2026-12-11, Slice A; OR4 carry-over from #227, enabling the #226
+        evaluated branch): this row was refused in Stage 0B even with a valid interim A3-T
+        receipt, because it had no pending record, no protected confirmation and no authority,
+        and the refusal was audited before any target effect. It now runs for every send (plain,
+        exploratory, review and evaluated alike) on the paired desk session cookie pinned to the
+        preview; no A3-T confirmation is required or consulted, and wiring the interim
+        confirmationGate is Slice B, a separate future decision that is not wired today.
+        evidence_A3_UV and pending_record remain missing, so the row closes only at Stage 3 and
+        stays enforced_today:false (the P3 maximum for a row that runs).
     - id: lesson.decide
       caller_path: human_session
       enforced_today: false

@@ -30,6 +30,7 @@ import { tidyRow } from "../src/ui/desk/conversation-model.ts";
 import { readSurface } from "../src/ui/desk/shared-surface.ts";
 import { startDeskApp, type DeskApp } from "./support/desk-app.ts";
 import { fakeCaseKeeper, type FakeKeeper as ScriptedKeeper } from "./support/fake-case-keeper.ts";
+import { createAssignmentBindingFake, type AssignmentBindingFake } from "./support/assignment-binding-fake.ts";
 
 const CASE = "case_managed_1";
 const STEP = "handoff_step1";
@@ -691,5 +692,159 @@ describe("#226 desk offer: delegated work is offered only when delegate access i
     const draft = await readyDelegateApp.get("/desk/draft");
     expect(draft.agent.offered).toBe(true);
     expect(draft.agent.words).toContain("case assignment");
+  });
+});
+
+// ---- the gate lift: the evaluated branch reached end-to-end over HTTP ----
+
+describe("#226 HTTP evaluated send: POST /desk/handoff assign:true admits, verifies, then starts assigned", () => {
+  let scripted: ScriptedKeeper;
+  let app: DeskApp;
+  let plan: string[] = [];
+  const replies = new Map<string, unknown>();
+  const adds: Record<string, unknown>[] = [];
+  const bindings: AssignmentBindingFake = createAssignmentBindingFake();
+  const w = recordingWorkshop();
+  const digestOf = (ids: string[]): string => `sha256:${ids.join(",")}`;
+  const resulting = (id: string): string[] => (plan.includes(id) ? plan : [...plan, id]);
+  const proposerOf = (r: Record<string, unknown>): string => String((r.on_behalf_of as { actor_id?: string } | undefined)?.actor_id ?? (r.actor as { actor_id?: string } | undefined)?.actor_id ?? "");
+  const planDigest = (r: Record<string, unknown>, id: string): string => digestOf([...resulting(id), `proposed_by:${proposerOf(r)}`]);
+
+  beforeAll(async () => {
+    scripted = fakeCaseKeeper((r) => {
+      switch (r.verb) {
+        case "authority_approvals":
+          return { json: { ok: true, approvals: [] } };
+        case "approval_list":
+          return { json: { approvals: [] } };
+        case "case_list":
+          return { json: { cases: [{ case_id: CASE, case_state: "active", summary: "Managed case", created_at: "2026-11-07T06:13:12.793Z" }], unreadable: [] } };
+        case "case_get_horizon":
+          return { json: { case_id: CASE, case_state: "active", items: plan.map((id) => ({ plan_item_id: id, name: `Step ${id}`, item_kind: "human_task", execution: "pending", settlement: "unsettled" })) } };
+        case "case_entry_options":
+          return { json: { templates: [{ template_ref: "tpl@1", description: "x", parameters: {} }] } };
+        case "case_add_item": {
+          const item = r.item as { plan_item_id: string };
+          if (r.dry_run === true) return { json: { ok: true, dry_run: true, outcome: "would_add", case_id: CASE, plan_item_id: item.plan_item_id, proposed_by: "operator_local", item, plan_precondition: { ref: `plan:${CASE}`, expected_digest: planDigest(r, item.plan_item_id) } } };
+          const requestId = String(r.request_id);
+          if (replies.has(requestId)) return { json: replies.get(requestId) };
+          const pre = (r.preconditions as { records: { expected_digest: string }[] } | undefined)?.records[0];
+          if (pre === undefined || pre.expected_digest !== planDigest(r, item.plan_item_id)) {
+            const stale = { outcome: "rejected_as_stale", code: "precondition_failed", changed_records: [{ ref: `plan:${CASE}`, expected_digest: pre?.expected_digest ?? "", current_digest: planDigest(r, item.plan_item_id) }] };
+            replies.set(requestId, stale);
+            return { json: stale };
+          }
+          plan = resulting(item.plan_item_id);
+          adds.push(r);
+          const reply = { ok: true, case_id: CASE, plan_item_id: item.plan_item_id, proposed_by: "operator_local" };
+          replies.set(requestId, reply);
+          return { json: reply };
+        }
+        case "case_advance":
+          return { json: { ok: true } };
+        case "assignment_delegate_admit":
+          return { json: bindings.admit(r as Record<string, any>) };
+        case "assignment_binding_get":
+          return { json: bindings.get(r as Record<string, any>) };
+        default:
+          return { json: { ok: false, error_class: "unscripted_verb" } };
+      }
+    });
+    app = await startDeskApp({
+      approvals: { socketPath: scripted.socketPath, service: { actor_id: "cognate-service", role: "service" }, operator: { actor_id: "actor:operator", role: "operator" }, timeoutMs: 1_500 },
+      workshop: () => w.access,
+      workshopConfig: {
+        expert_id: "builder",
+        workspace_id: "ws-1",
+        delegate_principal: DELEGATE,
+        delegate_session_id: "session-1",
+        assignment_domain_meaning: approval.domain_meaning,
+        assignment_budget: approval.budget,
+      },
+      now: () => new Date(),
+    });
+  });
+  afterAll(async () => {
+    await app.stop();
+    scripted.stop();
+  });
+
+  const resetHttp = (): void => {
+    plan = [];
+    replies.clear();
+    adds.length = 0;
+    w.invokes.length = 0;
+    w.starts.length = 0;
+    bindings.refusal = null;
+  };
+  const previewAndSend = async (text: string) => {
+    const { draftId } = await app.get("/desk/draft");
+    const previewResponse = await app.post("/desk/handoff/preview", { draft_id: draftId, text });
+    expect(previewResponse.status).toBe(200);
+    const preview = (await previewResponse.json()) as Record<string, any>;
+    const sent = await app.post("/desk/handoff", { draft_id: draftId, text, plan_precondition: preview.preview.plan_precondition, assign: true });
+    return { status: sent.status, body: (await sent.json()) as Record<string, any> };
+  };
+
+  test("assign:true over HTTP runs keeper admit, verified binding read, workshop admit and assigned start", async () => {
+    resetHttp();
+    const { status, body } = await previewAndSend("Fix the checkout total");
+    expect(status).toBe(200);
+    expect(body.ok).toBe(true);
+    expect(body.assigned).toEqual({ done: true, words: "Given to an agent under its verified case assignment." });
+    expect(plan).toHaveLength(1);
+    expect(adds).toHaveLength(1);
+    const stepId = body.step_id as string;
+    expect(plan[0]).toBe(stepId);
+    const assignmentId = `assign:${CASE}:${stepId}:1:1`;
+    expect(body.sea_assignment_id).toBe(assignmentId);
+    expect(body.episode_ref).toMatch(/^episode:[^:@\s]+:[^:@\s]+:1@sha256:[0-9a-f]{64}$/);
+    expect(body.link_id).toBeTruthy();
+    expect(body.binding_digest).toMatch(/^[0-9a-f]{64}$/);
+    expect(body.case_step_correlation).toBe(`assign:${CASE}:${stepId}`);
+    // Keeper order: the record-only admission landed before the joined binding read that verifies it.
+    const verbs = scripted.received.map((r) => r.verb);
+    const admitAt = verbs.indexOf("assignment_delegate_admit");
+    const readAt = verbs.indexOf("assignment_binding_get");
+    expect(admitAt).toBeGreaterThanOrEqual(0);
+    expect(readAt).toBeGreaterThan(admitAt);
+    // Then the workshop stages, in order, presenting only the ref + session addressing.
+    expect(w.invokes).toHaveLength(1);
+    expect(w.invokes[0]).toMatchObject({
+      capability: "session.caseAssignment.admit",
+      input: {
+        assignmentRef: { caseId: CASE, assignmentId, episodeRef: body.episode_ref, linkId: body.link_id },
+        sessionId: "session-1",
+      },
+    });
+    expect(w.starts).toHaveLength(1);
+    expect(w.starts[0]).toMatchObject({
+      caller: { actor: { id: DELEGATE, kind: "agent" }, tenant: "local" },
+      assignmentRef: { caseId: CASE, assignmentId, episodeRef: body.episode_ref, linkId: body.link_id },
+      idempotencyKey: assignmentId,
+    });
+    expect(w.invokes.some((i) => i.capability === "expert.converse")).toBe(false);
+  });
+
+  test("an admission refusal over HTTP keeps the step, names its stage, and reaches no workshop verb", async () => {
+    resetHttp();
+    bindings.refusal = { error_class: "ASSIGNMENT_APPROVAL_MISMATCH", error: "the re-admission's approval differs" };
+    try {
+      const readsBefore = scripted.received.filter((r) => r.verb === "assignment_binding_get").length;
+      const { status, body } = await previewAndSend("Fix the other total");
+      expect(status).toBe(200);
+      expect(body.ok).toBe(true);
+      expect(body.assigned.done).toBe(false);
+      expect(body.assigned.words).toContain("Assignment admission refused");
+      expect(body.sea_assignment_id).toBeUndefined();
+      // The step was still added and started; only the assignment was refused.
+      expect(plan).toHaveLength(1);
+      expect(adds).toHaveLength(1);
+      expect(w.invokes).toEqual([]);
+      expect(w.starts).toEqual([]);
+      expect(scripted.received.filter((r) => r.verb === "assignment_binding_get")).toHaveLength(readsBefore);
+    } finally {
+      bindings.refusal = null;
+    }
   });
 });

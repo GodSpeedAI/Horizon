@@ -65,13 +65,15 @@ describe("the confirmation says what will start", () => {
     expect(advances).toBe(0);
   });
 
-  test("the same set sent back is refused too: the row is refused at this freeze, not the preview", async () => {
+  test("the same set sent back is sent: the gate is lifted, so the step is added and the case starts", async () => {
     plan = ["old_a"];
+    advances = 0;
     const { draftId, p } = await preview();
     const sent = await app.post("/desk/handoff", { draft_id: draftId, text, plan_precondition: p.preview.plan_precondition, also_starts: p.preview.also_starts.map((s: any) => s.step_id) });
-    expect(sent.status).toBe(403);
-    expect(plan).toEqual(["old_a"]);
-    expect(advances).toBe(0);
+    expect(sent.status).toBe(200);
+    expect(plan).toHaveLength(2);
+    expect(plan[0]).toBe("old_a");
+    expect(advances).toBe(1);
   });
 
   const pv: HandoffPreview = { draft_id: "d", case_id: "c1", case_title: "Seed: triage inbox", step_name: "Fix the footer", step_id: "s", check: "ok", plan_precondition: { ref: "plan:c1", expected_digest: "x" }, agent: { offered: false, words: "" }, also_starts: [{ step_id: "a", name: "Call the supplier" }, { step_id: "b", name: "Write the rollback note" }] };
