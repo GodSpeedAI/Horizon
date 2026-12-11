@@ -11,9 +11,10 @@ import { createClient } from "@godspeedai/cognate-client";
 import { createRemoteRuntimeService } from "@godspeedai/cognate-protocol-connect";
 import { connectTransport } from "@godspeedai/cognate-protocol-connect-bun";
 import type { Json } from "@godspeedai/cognate-events";
-import type { Caller, CaseContext, RuntimeService } from "@godspeedai/cognate-runtime-api";
+import type { Caller, CaseContext, RuntimeService, SeaAssignmentRef } from "@godspeedai/cognate-runtime-api";
 import { caseContextIssues } from "@godspeedai/cognate-runtime-api";
 import type { WorkshopConfig } from "../config/types.ts";
+import type { AssignmentApproval, AssignmentBindingView, DelegateAdmissionRequest, DelegateAdmissionView, Outcome } from "./sea-forge-case.ts";
 
 export const KEY_WARNING_DAYS = 7;
 
@@ -40,14 +41,14 @@ const readKey = (keyPath: string): string | null => {
   return read.state === "ok" ? read.key : null;
 };
 
-/** State of the key from the companion file only; the key itself is not opened. */
-export function keyState(config: WorkshopConfig, now: Date = new Date()): KeyState {
-  if (!existsSync(config.key_path)) return { state: "missing" };
-  const read = readKeyChecked(config.key_path);
+/** State of one key file from its companion file only; the key itself is not opened. */
+export function keyStateForPath(keyPath: string, now: Date = new Date()): KeyState {
+  if (!existsSync(keyPath)) return { state: "missing" };
+  const read = readKeyChecked(keyPath);
   if (read.state !== "ok") return { state: read.state };
   let expiresAt: string | null = null;
   try {
-    const doc = JSON.parse(readFileSync(`${config.key_path}.json`, "utf8")) as { expiresAt?: unknown };
+    const doc = JSON.parse(readFileSync(`${keyPath}.json`, "utf8")) as { expiresAt?: unknown };
     if (typeof doc.expiresAt === "string") expiresAt = doc.expiresAt;
   } catch {
     // The key exists but its expiry is unknown: shown as ok with no date, never as a guess.
@@ -58,15 +59,20 @@ export function keyState(config: WorkshopConfig, now: Date = new Date()): KeySta
   return { state: days < 0 ? "expired" : days <= KEY_WARNING_DAYS ? "expiring" : "ok", expiresAt, days_left: days };
 }
 
+/** State of the operator key file, as before. */
+export function keyState(config: WorkshopConfig, now: Date = new Date()): KeyState {
+  return keyStateForPath(config.key_path, now);
+}
+
 export interface WorkshopConnection {
   readonly service: RuntimeService;
   readonly client: ReturnType<typeof createClient>;
 }
 
 /** A client bound to the workshop, or null when the key is missing, empty or readable by others. The token is supplied lazily to the transport. */
-export function connectWorkshop(config: WorkshopConfig, caller: Caller): WorkshopConnection | null {
-  if (readKey(config.key_path) === null) return null;
-  const service = createRemoteRuntimeService(connectTransport(config.url), () => readKey(config.key_path) ?? "");
+export function connectWorkshop(config: WorkshopConfig, caller: Caller, keyPath: string = config.key_path): WorkshopConnection | null {
+  if (readKey(keyPath) === null) return null;
+  const service = createRemoteRuntimeService(connectTransport(config.url), () => readKey(keyPath) ?? "");
   return { service, client: createClient({ service, caller }) };
 }
 
@@ -84,14 +90,45 @@ export function keyWords(state: "missing" | "empty" | "unsafe" | "expired"): str
   }
 }
 
+/** An assigned start (#226): only the verified assignment ref crosses to the workshop; no brief,
+ *  case context or agent input is supplied by Horizon (the workshop resolves them from SEA). */
+export interface AssignedRunStart {
+  readonly caller: Caller;
+  readonly assignmentRef: SeaAssignmentRef;
+  readonly idempotencyKey: string;
+}
+
 /** The smallest client the hand-off needs. A real connection and a test double both fit. */
 export interface WorkshopCaller {
   invoke(capability: string, input: Json): Promise<Json>;
+  /** Start work under a verified Case Assignment. Absent on a connection that cannot: the
+   *  evaluated path then refuses at its start stage instead of falling back silently. */
+  startAssignedRun?(request: AssignedRunStart): Promise<Json>;
 }
 
 export type Access =
   | { readonly kind: "ready"; readonly client: WorkshopCaller }
   | { readonly kind: "not_connected"; readonly why: "not_set_up" | "missing" | "empty" | "unsafe" | "expired"; readonly words: string };
+
+/** Wrap a real connection as the hand-off caller: capability invokes ride the bound client, and an
+ *  assigned start rides the runtime service with only the assignment ref (Cognate 0.20.0 routes
+ *  `service.startRun` with an `assignmentRef` to the assigned-start RPC; agent/input are the
+ *  workshop's resolved facts on that path, never Horizon's). */
+function callerOf(connection: WorkshopConnection): WorkshopCaller {
+  const client = connection.client as unknown as WorkshopCaller;
+  return {
+    invoke: (capability, input) => client.invoke(capability, input),
+    startAssignedRun: async (request) => {
+      const run = await connection.service.startRun(request.caller, {
+        agent: "",
+        input: null,
+        idempotencyKey: request.idempotencyKey,
+        assignmentRef: request.assignmentRef,
+      });
+      return run as unknown as Json;
+    },
+  };
+}
 
 /** Whether work can be handed to an agent right now, with the reason in words when it cannot. Nothing is sent. */
 export function workshopAccess(config: WorkshopConfig | undefined, caller: Caller, now: Date = new Date()): Access {
@@ -100,7 +137,58 @@ export function workshopAccess(config: WorkshopConfig | undefined, caller: Calle
   if (state.state === "missing" || state.state === "empty" || state.state === "unsafe" || state.state === "expired") return { kind: "not_connected", why: state.state, words: keyWords(state.state) };
   const connection = connectWorkshop(config, caller);
   if (connection === null) return { kind: "not_connected", why: "missing", words: keyWords("missing") };
-  return { kind: "ready", client: connection.client as unknown as WorkshopCaller };
+  return { kind: "ready", client: callerOf(connection) };
+}
+
+/** The provisionable actorId form a delegate principal must take (#226 R3; SEA refuses any other). */
+export const DELEGATE_PRINCIPAL_FORM = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
+/**
+ * The configured agent-kind delegate caller for evaluated starts, or null when no delegate is
+ * configured. The credential itself is operator-minted in the workshop (`identity.session.issue`)
+ * and configured by key path/value — Horizon refuses to self-issue it (#226 R4). The tenant is the
+ * workshop's `local` tenant, which the assignment admission provider checks the ref against (R5);
+ * Horizon's own operator tenant string never crosses this seam.
+ */
+export function delegateCallerOf(config: WorkshopConfig | undefined): Caller | null {
+  const principal = config?.delegate_principal;
+  if (principal === undefined || !DELEGATE_PRINCIPAL_FORM.test(principal)) return null;
+  return { actor: { id: principal, kind: "agent" }, tenant: "local" };
+}
+
+/** The configured AssignmentApproval (domain meaning + five ceilings), or null when not configured.
+ *  Context refs are empty at this desk: no retrieved context is attached to a hand-off step. */
+export function assignmentApprovalOf(config: WorkshopConfig | undefined): AssignmentApproval | null {
+  if (config?.assignment_domain_meaning === undefined || config?.assignment_budget === undefined) return null;
+  return {
+    domain_meaning: config.assignment_domain_meaning,
+    context_refs: [],
+    budget: config.assignment_budget.map((entry) => ({ currency: entry.currency, limit: entry.limit, unit: entry.unit })),
+  };
+}
+
+/** Whether evaluated delegation is configured at all: a delegate principal, its session addressing,
+ *  and a complete approval. Without all three the desk keeps today's exploratory path, unchanged. */
+export function delegatedHandoffConfigured(config: WorkshopConfig | undefined): boolean {
+  return delegateCallerOf(config) !== null && config?.delegate_session_id !== undefined && config.delegate_session_id !== "" && assignmentApprovalOf(config) !== null;
+}
+
+/**
+ * A workshop connection presenting as the configured delegate (#226 R4): the delegate key file when
+ * one is configured (mode 0600, read like the operator key), else the operator key — in which case
+ * a live workshop refuses the delegate caller fail-closed, and only in-process test doubles accept
+ * the presented principal. Nothing is sent by asking.
+ */
+export function delegateWorkshopAccess(config: WorkshopConfig | undefined, now: Date = new Date()): Access {
+  if (config === undefined) return { kind: "not_connected", why: "not_set_up", words: "Agent work is not connected: the workshop is not set up." };
+  const caller = delegateCallerOf(config);
+  if (caller === null) return { kind: "not_connected", why: "not_set_up", words: "Delegated agent work is not set up: no delegate agent is configured." };
+  const keyPath = config.delegate_key_path ?? config.key_path;
+  const state = keyStateForPath(keyPath, now);
+  if (state.state === "missing" || state.state === "empty" || state.state === "unsafe" || state.state === "expired") return { kind: "not_connected", why: state.state, words: keyWords(state.state) };
+  const connection = connectWorkshop(config, caller, keyPath);
+  if (connection === null) return { kind: "not_connected", why: "missing", words: keyWords("missing") };
+  return { kind: "ready", client: callerOf(connection) };
 }
 
 export type WorkshopOutcome<T> =
@@ -266,4 +354,249 @@ export async function assign(access: Access, request: AssignRequest): Promise<Wo
   } catch (error) {
     return workshopFailure(error, { write: true });
   }
+}
+
+// ---- Evaluated delegation (#226 Route A): admit, verify, workshop-admit, assigned start ----
+//
+// The desk's evaluated path. Order is the ruling (R8): SEA record-only admission at the hand-off
+// commit, then Horizon's own binding-read checklist, and only then anything reaches the workshop —
+// first `session.caseAssignment.admit` (verify-then-establish, as the configured delegate itself),
+// then the assigned start carrying only the assignment ref. Every refusal is typed by stage and
+// words, and no workshop call is recorded for a step refused at admission or verification.
+
+/** The margin Horizon requires beyond the link expiry before it will start work from a binding. */
+export const BINDING_EXPIRY_MARGIN_MS = 300_000;
+
+export type BindingVerificationCode =
+  | "binding_incomplete"
+  | "binding_case_mismatch"
+  | "assignment_scope_mismatch"
+  | "episode_mismatch"
+  | "episode_kind_mismatch"
+  | "delegate_mismatch"
+  | "instruction_mismatch"
+  | "binding_expired";
+
+export type BindingVerification =
+  | { readonly kind: "ok" }
+  | { readonly kind: "refused"; readonly code: BindingVerificationCode; readonly words: string };
+
+const SEA_ASSIGNMENT_SCOPED = /^assign:([^:\s]+):([^:\s]+):([1-9][0-9]*):([1-9][0-9]*)$/;
+const HEX64 = /^[0-9a-f]{64}$/;
+
+/**
+ * The binding checklist Horizon runs on the joined read before any workshop call (#226 §3):
+ * the binding's case is the target case; the Case Assignment id joins case and step; the frozen
+ * Execution Episode is the one admission resolved; the episode kind is the intended kind; the
+ * link delegate is the configured delegate principal; the brief is the desk's own text; and the
+ * link expiry is beyond now + margin. A binding read back different from what admission returned
+ * (forged or tampered in between) fails the episode/agreement checks fail-closed.
+ */
+export function verifyAssignmentBinding(
+  view: AssignmentBindingView,
+  expected: {
+    readonly caseId: string;
+    readonly planItemId: string;
+    readonly assignmentId: string;
+    readonly episodeRef: string;
+    readonly kind: "evaluated" | "exploratory";
+    readonly delegatePrincipal: string;
+    readonly instruction: string;
+    readonly now: Date;
+    readonly marginMs?: number;
+  },
+): BindingVerification {
+  const refuse = (code: BindingVerificationCode, words: string): BindingVerification => ({ kind: "refused", code, words });
+  const binding = view.binding;
+  const assignment = binding?.assignment;
+  const link = binding?.link;
+  if (!binding || !assignment || !link || !HEX64.test(binding.binding_digest)) {
+    return refuse("binding_incomplete", "The case assignment record is incomplete, so Horizon cannot check it. Nothing was handed to an agent.");
+  }
+  if (view.case_id !== expected.caseId || assignment.case_id !== expected.caseId || link.case_id !== expected.caseId) {
+    return refuse("binding_case_mismatch", "The case assignment belongs to a different case than the one this step was added to. Nothing was handed to an agent.");
+  }
+  const parts = SEA_ASSIGNMENT_SCOPED.exec(expected.assignmentId);
+  const scopedOk =
+    parts !== null &&
+    parts[1] === expected.caseId &&
+    parts[2] === expected.planItemId &&
+    assignment.assignment_id === expected.assignmentId &&
+    assignment.step_id === expected.planItemId &&
+    assignment.n === Number(parts[3]) &&
+    assignment.k === Number(parts[4]) &&
+    link.link_id === binding.link_id &&
+    link.assignment_id === expected.assignmentId;
+  if (!scopedOk) {
+    return refuse("assignment_scope_mismatch", "The case assignment does not join this case and step. Nothing was handed to an agent.");
+  }
+  if (assignment.episode_ref !== expected.episodeRef || link.episode_ref !== expected.episodeRef) {
+    return refuse("episode_mismatch", "The case assignment's Execution Episode is not the episode this step froze. Nothing was handed to an agent.");
+  }
+  if (binding.episode_kind !== expected.kind) {
+    return refuse("episode_kind_mismatch", `The case assignment was admitted for ${binding.episode_kind || "an unknown"} work, not ${expected.kind} work. Nothing was handed to an agent.`);
+  }
+  if (link.delegate !== expected.delegatePrincipal) {
+    return refuse("delegate_mismatch", "The case assignment names a different agent than the one configured here. Nothing was handed to an agent.");
+  }
+  if (assignment.brief.instruction !== expected.instruction) {
+    return refuse("instruction_mismatch", "The case assignment's brief is not the step's own words. Nothing was handed to an agent.");
+  }
+  const expiresAt = Date.parse(link.expires_at);
+  const margin = expected.marginMs ?? BINDING_EXPIRY_MARGIN_MS;
+  if (!Number.isFinite(expiresAt) || expiresAt <= expected.now.getTime() + margin) {
+    return refuse("binding_expired", "The case assignment's link has run out (or runs out too soon), so evaluated work cannot start from it. Nothing was handed to an agent.");
+  }
+  return { kind: "ok" };
+}
+
+export interface DelegatedStepInput {
+  readonly caseId: string;
+  readonly planItemId: string;
+  /** The desk text: the brief's instruction, and the words the binding must carry back. */
+  readonly instruction: string;
+  readonly assignment: AssignmentApproval;
+  readonly delegatePrincipal: string;
+  /** The existing Workbench session the assignment is admitted to; Horizon creates no session. */
+  readonly delegateSessionId: string;
+  /** Optional task the delegate session is already bound to in the workshop. */
+  readonly delegateTaskId?: string;
+  /** The episode counter proposed at admission (SEA validates it against the freeze). */
+  readonly episodeNumber?: number;
+  /** The delegation instance within the episode (SEA validates it is the next unused `k`). */
+  readonly delegationInstance?: number;
+  readonly kind?: "evaluated" | "exploratory";
+  /** The admission request id (durable locator); an identical retry replays, never re-records. */
+  readonly requestId: string;
+  readonly timeoutMs?: number;
+}
+
+export interface DelegatedStepDeps {
+  readonly admit: (request: DelegateAdmissionRequest) => Promise<Outcome<DelegateAdmissionView>>;
+  readonly readBinding: (caseId: string, assignmentId: string) => Promise<Outcome<AssignmentBindingView>>;
+  readonly access: Access;
+  readonly now?: () => Date;
+}
+
+export type DelegatedStepStage = "admit" | "verify" | "workshop-admit" | "start";
+
+export type DelegatedStepOutcome =
+  | {
+      readonly kind: "ok";
+      readonly value: {
+        /** The SEA Case Assignment id (`assign:<case>:<item>:<n>:<k>`). */
+        readonly caseAssignmentId: string;
+        /** The frozen Execution Episode ref admission resolved. */
+        readonly episodeRef: string;
+        readonly linkId: string;
+        readonly bindingDigest: string;
+        /** Horizon's own Case-Step Correlation (`assign:<case>:<step>`), beside the SEA identity. */
+        readonly caseStepCorrelation: string;
+        /** The workshop run id when the assigned start returned one. */
+        readonly runId: string | null;
+        /** True when SEA reused the recorded binding instead of writing a new one. */
+        readonly reused: boolean;
+      };
+    }
+  | { readonly kind: "refused"; readonly stage: DelegatedStepStage; readonly code: string; readonly words: string };
+
+/**
+ * Hand one managed-case step to the configured delegate as evaluated work: admit at SEA
+ * (record-only), verify the joined binding read against the desk's own expectations, establish
+ * the assignment in the workshop as the delegate itself, then start the assigned run. Refusals
+ * name their stage in words; a refusal before the workshop stages records no workshop call.
+ */
+export async function handOffDelegatedStep(deps: DelegatedStepDeps, input: DelegatedStepInput): Promise<DelegatedStepOutcome> {
+  const kind = input.kind ?? "evaluated";
+  const n = input.episodeNumber ?? 1;
+  const k = input.delegationInstance ?? 1;
+  const caseAssignmentId = `assign:${input.caseId}:${input.planItemId}:${n}:${k}`;
+  const caseStepCorrelation = assignmentId(input.caseId, input.planItemId);
+
+  const admitted = await deps.admit({
+    case_id: input.caseId,
+    episode_ref: { case_id: input.caseId, plan_item_id: input.planItemId, n, kind },
+    assignment_id: caseAssignmentId,
+    assignment: input.assignment,
+    instruction: input.instruction,
+    delegate_principal: input.delegatePrincipal,
+    request_id: input.requestId,
+  });
+  if (admitted.kind !== "ok") {
+    const code = admitted.kind === "refused" ? admitted.error_class : admitted.kind;
+    const words = admitted.kind === "refused" ? admitted.words : admitted.words;
+    return { kind: "refused", stage: "admit", code, words: `Assignment admission refused: ${words}` };
+  }
+  const admission = admitted.value;
+  if (admission.assignment_id !== caseAssignmentId || admission.case_id !== input.caseId || admission.binding.assignment.assignment_id !== caseAssignmentId) {
+    return { kind: "refused", stage: "admit", code: "admission_mismatch", words: "Assignment admission refused: the case keeper admitted a different assignment than the one asked for. Nothing was handed to an agent." };
+  }
+
+  const read = await deps.readBinding(input.caseId, caseAssignmentId);
+  if (read.kind !== "ok") {
+    return { kind: "refused", stage: "verify", code: "binding_unreadable", words: `Assignment check: the verified assignment could not be read back. ${read.kind === "refused" ? read.words : read.words} Nothing was handed to an agent.` };
+  }
+  const verified = verifyAssignmentBinding(read.value, {
+    caseId: input.caseId,
+    planItemId: input.planItemId,
+    assignmentId: caseAssignmentId,
+    episodeRef: admission.episode_ref,
+    kind,
+    delegatePrincipal: input.delegatePrincipal,
+    instruction: input.instruction,
+    now: (deps.now ?? (() => new Date()))(),
+  });
+  if (verified.kind === "refused") {
+    return { kind: "refused", stage: "verify", code: verified.code, words: `Assignment check: ${verified.words}` };
+  }
+
+  const binding = read.value.binding;
+  const assignmentRef: SeaAssignmentRef = {
+    caseId: input.caseId,
+    assignmentId: caseAssignmentId,
+    episodeRef: admission.episode_ref,
+    linkId: binding.link_id,
+  };
+  const delegateCaller: Caller = { actor: { id: input.delegatePrincipal, kind: "agent" }, tenant: "local" };
+
+  if (deps.access.kind !== "ready") {
+    return { kind: "refused", stage: "workshop-admit", code: "workshop_not_connected", words: `Workshop admission refused: ${deps.access.words}` };
+  }
+  try {
+    await guarded(deps.access.client.invoke("session.caseAssignment.admit", {
+      assignmentRef,
+      sessionId: input.delegateSessionId,
+      ...(input.delegateTaskId !== undefined && input.delegateTaskId !== "" ? { taskId: input.delegateTaskId } : {}),
+    } as unknown as Json), input.timeoutMs ?? DEFAULT_WORKSHOP_TIMEOUT_MS);
+  } catch (error) {
+    const failure = workshopFailure(error, { write: true });
+    return { kind: "refused", stage: "workshop-admit", code: failure.kind, words: `Workshop admission refused: ${failure.kind === "ok" ? "the workshop did not admit the assignment" : failure.words}` };
+  }
+
+  const startAssignedRun = deps.access.client.startAssignedRun;
+  if (startAssignedRun === undefined) {
+    return { kind: "refused", stage: "start", code: "start_not_available", words: "Workshop start refused: this workshop connection cannot start assigned work. The assignment was admitted, but no agent was started." };
+  }
+  let runId: string | null = null;
+  try {
+    const started = await guarded(startAssignedRun({ caller: delegateCaller, assignmentRef, idempotencyKey: caseAssignmentId }), input.timeoutMs ?? DEFAULT_WORKSHOP_TIMEOUT_MS);
+    const got = typeof started === "object" && started !== null && !Array.isArray(started) ? (started as { runId?: unknown }).runId : undefined;
+    runId = typeof got === "string" ? got : null;
+  } catch (error) {
+    const failure = workshopFailure(error, { write: true });
+    return { kind: "refused", stage: "start", code: failure.kind, words: `Workshop start refused: ${failure.kind === "ok" ? "the workshop did not start the assigned work" : failure.words}` };
+  }
+
+  return {
+    kind: "ok",
+    value: {
+      caseAssignmentId,
+      episodeRef: admission.episode_ref,
+      linkId: binding.link_id,
+      bindingDigest: binding.binding_digest,
+      caseStepCorrelation,
+      runId,
+      reused: admission.reused,
+    },
+  };
 }
