@@ -31,6 +31,13 @@ export interface RowRefs {
   readonly draft_id?: string;
   /** The key of the agent whose authenticated call made this row's claim (DEF-ASK-ROUTE-EXECUTOR). */
   readonly executor_key?: string;
+  /** The SEA Case Assignment id (`assign:<case>:<item>:<n>:<k>`) a delegated hand-off was admitted
+   *  under (#226) — distinct from the step id and from Horizon's Case-Step Correlation. */
+  readonly sea_assignment_id?: string;
+  /** The frozen Execution Episode ref of that assignment (`episode:...@sha256:...`). */
+  readonly episode_ref?: string;
+  /** The SEA delegation link the assignment was admitted under. */
+  readonly link_id?: string;
 }
 
 export interface ConversationRow {
@@ -51,7 +58,7 @@ export type ConversationAction =
   | { readonly type: "append"; readonly row: ConversationRow }
   | { readonly type: "update"; readonly row_id: string; readonly status?: RowStatus; readonly outcome?: string; readonly stages?: readonly RowStage[] };
 
-const REF_KEYS = ["case_id", "step_id", "intent_id", "panel_id", "ask_id", "draft_id", "executor_key"] as const;
+const REF_KEYS = ["case_id", "step_id", "intent_id", "panel_id", "ask_id", "draft_id", "executor_key", "sea_assignment_id", "episode_ref", "link_id"] as const;
 const clean = (text: string, max: number): string => text.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 
 /** A name an agent gives itself: plain text, no markup or control characters, at most 60 characters. */

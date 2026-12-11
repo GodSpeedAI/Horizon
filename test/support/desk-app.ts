@@ -29,14 +29,14 @@ function withRequestId(path: string, body: unknown): unknown {
   return { ...body, request_id: crypto.randomUUID() };
 }
 
-export async function startDeskApp(options: { readonly repoPath?: string; readonly now?: () => Date; readonly approvals?: ApprovalAuthority; readonly economics?: EconomicsSource; readonly reader?: RecordReader; readonly workshop?: () => Access; readonly root?: string; /** A promise the record migration waits for (a test holds it pending). */ readonly migrationHold?: Promise<unknown>; /** Default true: the call returns once the records are migrated, so a test can change them at once. */ readonly awaitMigration?: boolean; /** Open read-only, as the CLI surface path does. */ readonly readOnly?: boolean; /** The workstation's environments.toml (`endpoint`/device metadata only). */ readonly environmentsPath?: string; /** The attached-Project registry for the one local Cell. */ readonly projectsPath?: string } = {}): Promise<DeskApp> {
+export async function startDeskApp(options: { readonly repoPath?: string; readonly now?: () => Date; readonly approvals?: ApprovalAuthority; readonly economics?: EconomicsSource; readonly reader?: RecordReader; readonly workshop?: () => Access; /** Extra `[workshop]` config fields merged into the written horizon.toml. */ readonly workshopConfig?: Record<string, unknown>; readonly root?: string; /** A promise the record migration waits for (a test holds it pending). */ readonly migrationHold?: Promise<unknown>; /** Default true: the call returns once the records are migrated, so a test can change them at once. */ readonly awaitMigration?: boolean; /** Open read-only, as the CLI surface path does. */ readonly readOnly?: boolean; /** The workstation's environments.toml (`endpoint`/device metadata only). */ readonly environmentsPath?: string; /** The attached-Project registry for the one local Cell. */ readonly projectsPath?: string } = {}): Promise<DeskApp> {
   const root = options.root ?? mkdtempSync(join(tmpdir(), "desk-"));
   const reader: RecordReader = options.reader ?? {
     repos: () => ({ ok: true, repos: options.repoPath ? [{ repo_id: "R1", path: options.repoPath }] : [] }),
     ledger: () => ({ ok: true, rows: [] }),
     verify: () => ({ ok: true, intact: true, records: 0, divergence: null }),
   };
-  const document = { ...horizonDocument({ storePath: join(root, "d.sqlite"), secretPath: join(root, "launch.secret") }), records: { sources: [{ name: "personal", kind: "personal" }] }, ui: { timezone: "UTC" } };
+  const document = { ...horizonDocument({ storePath: join(root, "d.sqlite"), secretPath: join(root, "launch.secret") }), records: { sources: [{ name: "personal", kind: "personal" }] }, ui: { timezone: "UTC" }, ...(options.workshopConfig === undefined ? {} : { workshop: { url: "http://127.0.0.1:4310", key_path: join(root, "workbench.key"), ...options.workshopConfig } }) };
   const configPath = await writeConfig(join(root, "horizon.toml"), document);
   // Secret files live in this test's temp root: never .cognate/ or ~/.horizon. Restored in stop().
   const saved = { agentKey: process.env.HORIZON_AGENT_KEY_FILE, secret: process.env.HORIZON_SECRET_FILE };

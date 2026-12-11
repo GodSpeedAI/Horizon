@@ -104,7 +104,7 @@ import { answerEcho, cleanAgentName, MAX_WAITING_PROPOSALS, TOO_MANY_PROPOSALS, 
 import { listLabels, putLabel, type RunLabel } from "./capabilities/labels.ts";
 import { CASE_COLLECTION, presentingOn, setPresenting, UI_STATE_COLLECTION } from "./capabilities/workspace-records.ts";
 import { NoteRefused, getNote, listCase, listDay, listDays, listTags, noteHistory, saveNote, search as searchNotes, type Who } from "./capabilities/notes.ts";
-import { assign as assignToAgent, assignmentId, deriveCaseHandoff, keyState, workshopAccess, type Access } from "./adapters/workshop.ts";
+import { assign as assignToAgent, assignmentApprovalOf, assignmentId, delegateWorkshopAccess, delegatedHandoffConfigured, deriveCaseHandoff, handOffDelegatedStep, keyState, workshopAccess, type Access } from "./adapters/workshop.ts";
 import { refused as attemptRefused, requestIdFor } from "./adapters/request-id.ts";
 import { checkReassign } from "./capabilities/question-rules.ts";
 import { acceptanceBlocked, AGREED_COLLECTION, agreedFingerprint, agreedFingerprintOf, agreedId, answerFor, guardIdOf, PANEL_ANSWERS_COLLECTION, answerState, listAnswers, listConflicts, NOTHING_SENT, QuestionAlreadyAnswered, planReassign, planRoute, planStopWaiting, recordAnswer, checkValue, waitsForAgent, OUTCOMES, WAITING_WORDS, type AgreedQuestion, type PanelAnswer } from "./capabilities/panel-answers.ts";
@@ -118,7 +118,7 @@ import { caseTitle, matches, partsOf, plainWords, sourcesOf, type CaseTemplateOp
 import { confirmedDecision, failedDecision } from "./ui/desk/decision-words.ts";
 import { buildDecide, waitingCount, type CaseApprovals, type HumanStepInput } from "./ui/desk/decide-build.ts";
 import { conflictLogLines } from "./ui/desk/conflict-model.ts";
-import { addItem, advance as caseAdvance, commit as caseCommit, detailsOf, entryOptions, approvalList, caseDigest, caseSteps, decide as caseKeeperDecide, humanTaskComplete, listCases, preflight as casePreflight, reasonOf, runGet, type CaseKeeper, type CaseLine, type RecordDigest, type TemplateLine } from "./adapters/sea-forge-case.ts";
+import { addItem, advance as caseAdvance, assignmentBindingGet, assignmentDelegateAdmit, commit as caseCommit, detailsOf, entryOptions, approvalList, caseDigest, caseSteps, decide as caseKeeperDecide, humanTaskComplete, listCases, preflight as casePreflight, reasonOf, runGet, type CaseKeeper, type CaseLine, type RecordDigest, type TemplateLine } from "./adapters/sea-forge-case.ts";
 import { settlementsForCase } from "./adapters/sea-settlements.ts";
 import { activeHolds, checkReason, putHold, recordDecision } from "./capabilities/decisions.ts";
 import { recordRefusal } from "./capabilities/refusals.ts";
@@ -1863,6 +1863,7 @@ export async function createApplication(
     const entries = await settlementsForCase(caseId, {
       readSteps: (id) => caseSteps(caseKeeper, id),
       readRun: (id) => runGet(caseKeeper, id),
+      readBinding: (id, assignmentId) => assignmentBindingGet(caseKeeper, id, assignmentId),
       lastKnown: lastKnownSettlements,
     });
     settlementCache.set(caseId, { at: Date.now(), entries });
@@ -3344,7 +3345,7 @@ export async function createApplication(
       const stages = ok ? handoffStages(body) : undefined;
       const status = !ok ? "refused" : stages?.some((g) => g.status === "refused") ? "partial" : "done";
       try {
-        await settleDraftRow(runtime.runtime.store, deskWho, draftId, status, outcomeWords, { source: "you", kind: "handoff", words, outcome: outcomeWords, status, refs: { ...(ok && typeof body?.step_id === "string" ? { step_id: body.step_id } : {}), ...(ok && typeof body?.case_id === "string" ? { case_id: body.case_id } : {}) } }, clock(), stages);
+        await settleDraftRow(runtime.runtime.store, deskWho, draftId, status, outcomeWords, { source: "you", kind: "handoff", words, outcome: outcomeWords, status, refs: { ...(ok && typeof body?.step_id === "string" ? { step_id: body.step_id } : {}), ...(ok && typeof body?.case_id === "string" ? { case_id: body.case_id } : {}), ...(ok && typeof body?.sea_assignment_id === "string" ? { sea_assignment_id: body.sea_assignment_id } : {}), ...(ok && typeof body?.episode_ref === "string" ? { episode_ref: body.episode_ref } : {}), ...(ok && typeof body?.link_id === "string" ? { link_id: body.link_id } : {}) } }, clock(), stages);
       } catch {
         // The hand off already happened; the answer says the row is missing instead of failing.
         recorded = false;
@@ -3405,7 +3406,20 @@ export async function createApplication(
       const dry = await addItem(caseKeeper, { case_id: target.case_id, item, dry_run: true });
       if (dry.kind !== "ok") return fail(dry.kind === "refused" ? 409 : dry.kind === "stale" ? 409 : 502, dry.kind, dry.kind === "stale" ? REFUSED_OLD : dry.words, detailsOf(dry));
       if (dry.value.plan_precondition === null) return fail(502, "unreadable", "The case keeper did not give a version code for this case, so the hand off cannot be tied to what you see. Try again in a moment.");
-      return out({ ok: true, preview: { draft_id: draftId, case_id: target.case_id, case_title: caseTitleNow, step_name: item.name, step_id: dry.value.plan_item_id, check: "The case keeper checked this step against the case and it fits.", plan_precondition: dry.value.plan_precondition, also_starts: alsoStarts, agent, review: reviewAsked ? { reviewable } : null } }, headers);
+      // The approval an agent hand-off would be admitted under is shown before anything is sent
+      // (#226 R6): the configured domain meaning, delegate principal and ceilings, operator-visible
+      // in this preview exactly as the step itself is.
+      const approval = assignmentApprovalOf(loaded.config.workshop);
+      const assignmentPreview =
+        delegatedHandoffConfigured(loaded.config.workshop) && approval !== null
+          ? {
+              delegate_principal: loaded.config.workshop?.delegate_principal ?? "",
+              domain_meaning: approval.domain_meaning,
+              budget: approval.budget.map((entry) => ({ currency: entry.currency, limit: entry.limit, unit: entry.unit })),
+              delegate_session_id: loaded.config.workshop?.delegate_session_id ?? "",
+            }
+          : null;
+      return out({ ok: true, preview: { draft_id: draftId, case_id: target.case_id, case_title: caseTitleNow, step_name: item.name, step_id: dry.value.plan_item_id, check: "The case keeper checked this step against the case and it fits.", plan_precondition: dry.value.plan_precondition, also_starts: alsoStarts, agent, ...(assignmentPreview ? { assignment: assignmentPreview } : {}), review: reviewAsked ? { reviewable } : null } }, headers);
     }
     const pre = body.plan_precondition;
     if (typeof pre !== "object" || pre === null || typeof (pre as { ref?: unknown }).ref !== "string" || typeof (pre as { expected_digest?: unknown }).expected_digest !== "string") {
@@ -3437,7 +3451,54 @@ export async function createApplication(
     // A step that was added stays waiting until the case is advanced. If starting fails, the step is still there.
     const started = await startCase(target.case_id, `advance:${sentId}`);
     let assigned: { readonly done: boolean; readonly words: string } | null = null;
-    if (wantsAgent) {
+    // Evaluated delegation (#226 Route A): when a delegate principal, its session and a complete
+    // approval are configured, an agent hand-off admits at SEA, verifies the binding read, is
+    // established in the workshop as the delegate, and starts assigned — never `expert.converse`.
+    // A review step keeps the exploratory path (its reviewed-assignment semantics are expert-only
+    // today), as does an explicit `assign: "exploratory"` choice or an unconfigured delegate.
+    const evaluatedDelegation =
+      wantsAgent && !reviewAsked && body.assign !== "exploratory" && delegatedHandoffConfigured(loaded.config.workshop);
+    let delegatedEvidence: { readonly sea_assignment_id: string; readonly episode_ref: string; readonly link_id: string; readonly binding_digest: string; readonly case_step_correlation: string } | null = null;
+    if (evaluatedDelegation) {
+      const workshopConfig = loaded.config.workshop!;
+      const approval = assignmentApprovalOf(workshopConfig)!;
+      const access = options.workshop?.() ?? delegateWorkshopAccess(workshopConfig, clock());
+      const admitBase = `assignment-admit:${target.case_id}:${sent.value.plan_item_id}`;
+      const admitId = await requestIdFor(store, caller.tenant, admitBase);
+      const result = await handOffDelegatedStep(
+        {
+          access,
+          now: clock,
+          admit: (request) => assignmentDelegateAdmit(caseKeeper, request),
+          readBinding: (caseId, assignmentId) => assignmentBindingGet(caseKeeper, caseId, assignmentId),
+        },
+        {
+          caseId: target.case_id,
+          planItemId: sent.value.plan_item_id,
+          instruction: text,
+          assignment: approval,
+          delegatePrincipal: workshopConfig.delegate_principal ?? "",
+          delegateSessionId: workshopConfig.delegate_session_id ?? "",
+          ...(workshopConfig.delegate_task_id ? { delegateTaskId: workshopConfig.delegate_task_id } : {}),
+          requestId: admitId,
+        },
+      );
+      if (result.kind === "ok") {
+        delegatedEvidence = {
+          sea_assignment_id: result.value.caseAssignmentId,
+          episode_ref: result.value.episodeRef,
+          link_id: result.value.linkId,
+          binding_digest: result.value.bindingDigest,
+          case_step_correlation: result.value.caseStepCorrelation,
+        };
+        assigned = { done: true, words: "Given to an agent under its verified case assignment." };
+      } else {
+        // A definite admission refusal is remembered by SEA under this id, so the next try gets a
+        // new one; an unreachable admission keeps its id (it may have landed).
+        if (result.stage === "admit" && result.code !== "unreachable") await attemptRefused(store, caller.tenant, admitBase, admitId);
+        assigned = { done: false, words: result.words };
+      }
+    } else if (wantsAgent) {
       const access = options.workshop?.() ?? workshopAccess(loaded.config.workshop, caller, clock());
       // J8: the exploratory handoff carries the CEP world identity and provenance. `world` was
       // corroborated against the pinned world registry at boot, so the context is `verified` only
@@ -3459,15 +3520,23 @@ export async function createApplication(
       assigned = result.kind === "ok" ? { done: true, words: "Given to an agent." } : { done: false, words: result.words };
     }
     const next = await nextDraft(store, caller.tenant, caller.actor.id, draftId);
-    return out({ ok: true, message: `Handed off: "${item.name}" is now a step in "${caseTitleNow}".${started.ok ? " It has started." : ` It has not started yet: ${started.words} Use Start it under Work.`}${assigned === null ? "" : assigned.done ? " It was given to an agent." : ` It was not given to an agent: ${assigned.words}`}`, step_id: sent.value.plan_item_id, case_id: target.case_id, started, assigned, draft_id: next.draftId }, headers);
+    return out({ ok: true, message: `Handed off: "${item.name}" is now a step in "${caseTitleNow}".${started.ok ? " It has started." : ` It has not started yet: ${started.words} Use Start it under Work.`}${assigned === null ? "" : assigned.done ? " It was given to an agent." : ` It was not given to an agent: ${assigned.words}`}`, step_id: sent.value.plan_item_id, case_id: target.case_id, ...(delegatedEvidence ? { sea_assignment_id: delegatedEvidence.sea_assignment_id, episode_ref: delegatedEvidence.episode_ref, link_id: delegatedEvidence.link_id, binding_digest: delegatedEvidence.binding_digest, case_step_correlation: delegatedEvidence.case_step_correlation } : {}), started, assigned, draft_id: next.draftId }, headers);
   }
 
   /** Whether a step can be given to an agent right now, in words. Nothing is offered that would fail silently. */
   function deskAgent(): { readonly offered: boolean; readonly words: string } {
     const access = options.workshop?.() ?? workshopAccess(loaded.config.workshop, caller, clock());
-    if (access.kind !== "ready") return { offered: false, words: access.words.replace(/^Agent work is not connected: /, "Agent work: Not connected. ") };
-    if (options.workshop === undefined && (!loaded.config.workshop?.expert_id || !loaded.config.workshop?.workspace_id)) return { offered: false, words: "Agent work: Not connected. No agent is chosen for handed-off steps yet." };
-    return { offered: true, words: "An agent can take this step." };
+    // Evaluated delegation (#226) needs no expert/workspace choice: the delegate session and the
+    // assignment approval are its whole configuration. Without it, the classic expert offer stands.
+    const delegated = delegatedHandoffConfigured(loaded.config.workshop);
+    if (access.kind !== "ready") {
+      if (!delegated) return { offered: false, words: access.words.replace(/^Agent work is not connected: /, "Agent work: Not connected. ") };
+      const delegateAccess = options.workshop?.() ?? delegateWorkshopAccess(loaded.config.workshop, clock());
+      if (delegateAccess.kind !== "ready") return { offered: false, words: delegateAccess.words.replace(/^Agent work is not connected: /, "Agent work: Not connected. ") };
+      return { offered: true, words: "An agent can take this step under its case assignment." };
+    }
+    if (options.workshop === undefined && !delegated && (!loaded.config.workshop?.expert_id || !loaded.config.workshop?.workspace_id)) return { offered: false, words: "Agent work: Not connected. No agent is chosen for handed-off steps yet." };
+    return { offered: true, words: delegated ? "An agent can take this step under its case assignment." : "An agent can take this step." };
   }
 
   /** One conversation row. Never fails the move it describes: a row that could not be kept is only missing from the record. */
