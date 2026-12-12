@@ -34,7 +34,7 @@
     "@godspeedai/cognate-store-sqlite": "0.24.0",
     "@godspeedai/cognate-ui-astryx": "0.24.0",
     "@mcp-b/webmcp-polyfill": "6.2.0",
-    "@opentui/core": "0.5.12",
+    "@opentui/core": "0.9.17",
     "@opentui/react": "0.5.12",
     "react": "19.3.1",
     "react-dom": "19.3.1",
