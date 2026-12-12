@@ -13,6 +13,8 @@ export interface RemoteSettings {
   readonly authorityProfile?: AuthorityProfile;
   /** Explicit override (`--allow-rootless-remote`) permitting non-loopback remote binding under `rootless_dev`. */
   readonly allowRootlessRemote?: boolean;
+  /** The headless bootstrap file to redeem (#141 S3c), from `HORIZON_BOOTSTRAP_FILE`, or null when unset. */
+  readonly bootstrapFile?: string | null;
 }
 
 export const REMOTE_DEFAULT_PORT = 4320;
@@ -75,7 +77,8 @@ export function remoteSettings(env: Record<string, string | undefined> = process
     publicUrl,
     allowRootlessRemote: allowRootlessRemoteFromEnv(env),
   });
-  return { port, publicUrl };
+  const rawBootstrap = env.HORIZON_BOOTSTRAP_FILE?.trim();
+  return { port, publicUrl, bootstrapFile: rawBootstrap === undefined || rawBootstrap === "" ? null : rawBootstrap };
 }
 
 /** An origin only: HTTPS, or plain HTTP on localhost for testing. No path, query or credentials. */

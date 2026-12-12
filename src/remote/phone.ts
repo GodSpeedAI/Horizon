@@ -461,3 +461,67 @@ export function pairPage(nonce: string): string {
 </main>`;
   return shell(nonce, "Horizon remote: pair", body, PAIR_SCRIPT);
 }
+
+const BOOTSTRAP_SCRIPT = `
+${SHARED}
+const $ = (id) => document.getElementById(id);
+const say = (text, kind) => { $("notice").textContent = text; $("notice").dataset.kind = kind || ""; };
+const fragment = new URLSearchParams(location.hash.slice(1));
+let token = fragment.get("t");
+// The token leaves the address bar before anything else runs, so it never reaches history or a referrer.
+history.replaceState(null, "", "/m/pair-bootstrap");
+
+async function bootstrap() {
+  if (!window.PublicKeyCredential || !navigator.credentials) return say("Passkeys are not available in this browser.", "error");
+  if (!token) return say("This link is incomplete. Mint a new bootstrap token on the host.", "error");
+  const value = token;
+  token = null;
+  say("Preparing…");
+  const redeemed = await post("/m/api/bootstrap/redeem", { token: value });
+  if (redeemed.status !== 200) return say(messageFor(redeemed.data, "This token is not valid."), "error");
+  say("Use your passkey to enrol as operator.");
+  await create(redeemed.data);
+}
+
+async function create(redeemed) {
+  try {
+    const options = redeemed.options;
+    const credential = await navigator.credentials.create({ publicKey: {
+      challenge: dec(options.challenge),
+      rp: options.rp,
+      user: { id: dec(options.user.id), name: options.user.name, displayName: options.user.displayName },
+      pubKeyCredParams: options.pubKeyCredParams,
+      authenticatorSelection: options.authenticatorSelection,
+      attestation: "none",
+      timeout: options.timeout,
+    } });
+    const finished = await post("/m/api/bootstrap/finish", { ticket: redeemed.ticket, credential: credentialJSON(credential) });
+    if (finished.status !== 200) return say(messageFor(finished.data, "The passkey could not be registered."), "error");
+    location.replace("/m");
+  } catch {
+    say("The passkey prompt was closed.", "error");
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "primary";
+    retry.textContent = "Create passkey";
+    retry.addEventListener("click", () => { retry.remove(); say("Use your passkey to continue."); void create(redeemed); }, { once: true });
+    $("app").append(retry);
+    retry.focus();
+  }
+}
+
+bootstrap();
+`;
+
+/** The headless bootstrap page (#141 S3c): the CLI-minted token arrives in the fragment (`#t=…`) and is exchanged once for an operator passkey. */
+export function pairBootstrapPage(nonce: string): string {
+  const body = `<header><h1>Horizon</h1></header>
+<main id="app" tabindex="-1">
+<section class="card">
+<h2>Enrol as operator</h2>
+<p>This link came from <code>godspeed pair --bootstrap</code> on the host. It creates the operator passkey once and then stops working.</p>
+</section>
+<p id="notice" class="notice" aria-live="polite"></p>
+</main>`;
+  return shell(nonce, "Horizon remote: bootstrap", body, BOOTSTRAP_SCRIPT);
+}

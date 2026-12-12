@@ -9,6 +9,9 @@ import type { DurableStore, Json } from "@godspeedai/cognate-events";
 export const DEVICE_COLLECTION = "horizon-remote-devices";
 export const AUDIT_COLLECTION = "horizon-remote-audit";
 
+/** The role a Horizon ledger device plays (#141 S3/R7): a phone controller, or the operator's own passkey. */
+export type RemoteDeviceRole = "device" | "operator";
+
 export interface RemoteDevice {
   readonly device_id: string;
   readonly credential_id: string;
@@ -22,10 +25,18 @@ export interface RemoteDevice {
   readonly created_at: string;
   readonly last_seen: string | null;
   readonly revoked_at: string | null;
+  /** Additive (#141): rows written before the role existed default to `"device"` (see `roleOf`). */
+  readonly role?: RemoteDeviceRole;
+}
+
+/** The device's role, with pre-role rows reading as phone devices. */
+export function roleOf(device: RemoteDevice): RemoteDeviceRole {
+  return device.role === "operator" ? "operator" : "device";
 }
 
 function asDevice(value: { readonly [key: string]: Json }): RemoteDevice {
-  return value as unknown as RemoteDevice;
+  const device = value as unknown as RemoteDevice;
+  return { ...device, role: roleOf(device) };
 }
 
 export async function addDevice(store: DurableStore, device: RemoteDevice): Promise<void> {

@@ -145,6 +145,11 @@ ${link === null ? "" : `<h3>Replacement link</h3>
 <p class="muted" role="status" aria-live="polite" id="state" data-state="${status.state}">${esc(stateText(status.state))}</p>
 ${reach}
 ${section}
+<section class="card" aria-labelledby="enrol-title">
+<h2 id="enrol-title">Operator passkey on this desk</h2>
+<p>Enrol this browser's passkey as the operator credential. It can authorize the first phone when no phone is paired yet. It works here at the localhost address; a phone or tailnet address needs its own passkey.</p>
+<p class="row"><button type="button" id="enrol-passkey">Enrol operator passkey</button><span id="enrol-result" class="muted" aria-live="polite"></span></p>
+</section>
 <p class="muted">The phone never decides anything. Approvals and moves go through SEA-Forge exactly as they do at this desk.</p>
 </main>
 <script type="module" nonce="${nonce}">
@@ -168,6 +173,38 @@ if (copy) copy.addEventListener("click", async () => {
   const text = document.getElementById("pair-link").textContent;
   try { await navigator.clipboard.writeText(text); document.getElementById("copied").textContent = "Copied."; }
   catch { document.getElementById("copied").textContent = "Select the link above and copy it."; }
+});
+const enrol = document.getElementById("enrol-passkey");
+if (enrol) enrol.addEventListener("click", async () => {
+  const result = document.getElementById("enrol-result");
+  const say = (text) => { result.textContent = text; };
+  const dec = (text) => { const padded = text.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((text.length + 3) % 4); const binary = atob(padded); const out = new Uint8Array(binary.length); for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i); return out; };
+  const enc = (buffer) => { let text = ""; for (const byte of new Uint8Array(buffer)) text += String.fromCharCode(byte); return btoa(text).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/, ""); };
+  try {
+    if (!window.PublicKeyCredential || !navigator.credentials) return say("Passkeys are not available in this browser.");
+    say("Preparing…");
+    const optionsResponse = await fetch("/desk/passkey/enroll/options", { method: "POST", headers: { "content-type": "application/json" }, body: "{}", credentials: "same-origin" });
+    const optionsBody = await optionsResponse.json().catch(() => ({}));
+    if (optionsResponse.status !== 200) return say(optionsBody.message || "Enrolment could not start.");
+    const options = optionsBody.options;
+    say("Use your passkey to continue.");
+    const credential = await navigator.credentials.create({ publicKey: {
+      challenge: dec(options.challenge),
+      rp: options.rp,
+      user: { id: dec(options.user.id), name: options.user.name, displayName: options.user.displayName },
+      pubKeyCredParams: options.pubKeyCredParams,
+      authenticatorSelection: options.authenticatorSelection,
+      attestation: "none",
+      timeout: options.timeout,
+    } });
+    const response = {};
+    for (const key of ["clientDataJSON", "attestationObject"]) { const value = credential.response[key]; if (value instanceof ArrayBuffer) response[key] = enc(value); }
+    const finished = await fetch("/desk/passkey/enroll/finish", { method: "POST", headers: { "content-type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ ticket: optionsBody.ticket, credential: { id: credential.id, rawId: enc(credential.rawId), type: credential.type, response } }) });
+    const finishedBody = await finished.json().catch(() => ({}));
+    say(finished.status === 200 ? "Operator passkey enrolled." : (finishedBody.message || "The passkey could not be registered."));
+  } catch {
+    say("The passkey prompt was closed.");
+  }
 });
 const events = new EventSource("/desk/remote/events");
 let generation = ${status.generation};

@@ -4,8 +4,7 @@
  * every refusal named in the brief must be refused by the verifier, not merely absent.
  */
 import { describe, expect, test } from "bun:test";
-import { decodeCbor, decodeCborAt, CborError } from "../src/remote/cbor.ts";
-import { assertionOptions, b64url, fromB64url, newChallenge, registrationOptions, verifyAssertion, verifyRegistration, WebAuthnError } from "../src/remote/webauthn.ts";
+import { CborError, assertionOptions, b64url, decodeCbor, decodeCborAt, fromB64url, newChallenge, registrationOptions, verifyAssertion, verifyRegistration, WebAuthnError } from "@godspeedai/cognate-identity";
 import { cborEncode, FLAGS, SoftwareAuthenticator } from "./support/remote-authenticator.ts";
 
 const ORIGIN = "https://horizon.example";
@@ -157,7 +156,7 @@ describe("assertion (software authenticator)", () => {
     const options = assertionOptions({ challenge, rpId: RP_ID, credentialIds: ["abc"] });
     expect(options.userVerification).toBe("required");
     expect(options.challenge).toBe(b64url(challenge));
-    const creation = registrationOptions({ challenge, rpId: RP_ID, userId: new Uint8Array(16), userName: "operator" });
+    const creation = registrationOptions({ challenge, rpId: RP_ID, rpName: "Horizon", userId: new Uint8Array(16), userName: "operator" });
     expect(creation.authenticatorSelection).toEqual({ residentKey: "preferred", userVerification: "required" });
     expect(creation.attestation).toBe("none");
   });
