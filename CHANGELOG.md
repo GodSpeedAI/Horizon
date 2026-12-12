@@ -1,5 +1,58 @@
 # Changelog
 
+## [0.2.0](https://github.com/GodSpeedAI/Horizon/compare/horizon-v0.1.2...horizon-v0.2.0) (2026-12-12)
+
+
+### Features
+
+* **adapters:** keeper run readers and run-bound reference reader ([#225](https://github.com/GodSpeedAI/Horizon/issues/225)) ([79014d4](https://github.com/GodSpeedAI/Horizon/commit/79014d4eb685aa3bcd5ae67e8b766f858cd7aef8))
+* **case-keeper:** assignment_delegate_admit and binding read client ([#226](https://github.com/GodSpeedAI/Horizon/issues/226)) ([23b1ea0](https://github.com/GodSpeedAI/Horizon/commit/23b1ea09373fb125fccfa982e4af18401e081e2b))
+* **check:** pin the DF 0.23.0 world ref in check-world-ref ([d1e45ba](https://github.com/GodSpeedAI/Horizon/commit/d1e45baa8722854cbb846d6d9fbaf0b624cbab0c))
+* **contracts:** publish sea_forge.authority_decision at the pinned SEA-Forge commit ([#190](https://github.com/GodSpeedAI/Horizon/issues/190)) ([4b10613](https://github.com/GodSpeedAI/Horizon/commit/4b1061313560b54ac50cd30f7e8643feb6836534))
+* **convergence:** 0.11.0 alignment, cell profiles and the /desk route (T1b, T2, T4) ([763b33f](https://github.com/GodSpeedAI/Horizon/commit/763b33f674ec144a3693437c8f3f14a04f6792e2))
+* **desk:** hand off delegated steps under the managed case assignment ([#226](https://github.com/GodSpeedAI/Horizon/issues/226)) ([c53904a](https://github.com/GodSpeedAI/Horizon/commit/c53904a911f51096ec24960ea60cdca01ff57e75))
+* **desk:** hand off delegated steps under the managed case assignment ([#226](https://github.com/GodSpeedAI/Horizon/issues/226)) ([2e56d9c](https://github.com/GodSpeedAI/Horizon/commit/2e56d9c0f393bbf1c8c3ca9854aa323681b49d8d))
+* **desk:** open managed cases through the case keeper ([#224](https://github.com/GodSpeedAI/Horizon/issues/224)) ([258b15a](https://github.com/GodSpeedAI/Horizon/commit/258b15aad728f0196050b4146fcf05680bb777ee))
+* **desk:** open managed cases through the SEA-Forge case keeper ([#224](https://github.com/GodSpeedAI/Horizon/issues/224)) ([8ff4e1d](https://github.com/GodSpeedAI/Horizon/commit/8ff4e1d746b747ddb5fd4484a910baadbe2329ca))
+* **desk:** retire the local governed-case writer ([#227](https://github.com/GodSpeedAI/Horizon/issues/227)) ([e7a2ae1](https://github.com/GodSpeedAI/Horizon/commit/e7a2ae14f4a1a55069b8d169d9ba0cdeee059c76))
+* **desk:** serve the operator desk on /desk and switch Cells by environment ([#140](https://github.com/GodSpeedAI/Horizon/issues/140)) ([05cde36](https://github.com/GodSpeedAI/Horizon/commit/05cde36aba41bd5d682484835250e7099e8b71d1))
+* **desk:** show the keeper settlement disposition in the case inspector ([#225](https://github.com/GodSpeedAI/Horizon/issues/225)) ([d9af011](https://github.com/GodSpeedAI/Horizon/commit/d9af011a00975706435f01fe004b9b09837370d3))
+* **desk:** show the keeper settlement disposition in the case inspector ([#225](https://github.com/GodSpeedAI/Horizon/issues/225)) ([0433aff](https://github.com/GodSpeedAI/Horizon/commit/0433aff315a949ed8e22fd37337d426019525d61))
+* **gateway:** install the SEA-Forge receipt relay for the Horizon runtime ([#74](https://github.com/GodSpeedAI/Horizon/issues/74)) ([5fb1b6e](https://github.com/GodSpeedAI/Horizon/commit/5fb1b6e4dc9d848ce238824599d92ce840c749f9))
+* **gateway:** sign authority decisions with a pinned ledger key ([#190](https://github.com/GodSpeedAI/Horizon/issues/190)) ([320fc82](https://github.com/GodSpeedAI/Horizon/commit/320fc8295159a94e459db32173c77e6c863431e0))
+* **governance:** verify SEA-Forge decisions against the pinned ledger trust ([#190](https://github.com/GodSpeedAI/Horizon/issues/190) slice 3) ([778534b](https://github.com/GodSpeedAI/Horizon/commit/778534b997b4439487fdc5f7f88e668080687bb0))
+* **governance:** verify SEA-Forge decisions against the pinned ledger trust ([#190](https://github.com/GodSpeedAI/Horizon/issues/190)) ([cc44d67](https://github.com/GodSpeedAI/Horizon/commit/cc44d676ff09d82b38b4257dae79a60f551aab0b))
+* **identity:** lift the frozen handoff.send gate ([#226](https://github.com/GodSpeedAI/Horizon/issues/226)) ([2ece6b2](https://github.com/GodSpeedAI/Horizon/commit/2ece6b2ba429a5fb2cfabdcf305c0ddfd3063207))
+* **identity:** lift the frozen handoff.send gate (Slice A) ([4f7e83e](https://github.com/GodSpeedAI/Horizon/commit/4f7e83e0e6de450ac6811263f065d9f91cd3e383))
+* **remote:** add Cell security profiles and hardened gateway mediation ([#138](https://github.com/GodSpeedAI/Horizon/issues/138)) ([8533b79](https://github.com/GodSpeedAI/Horizon/commit/8533b794deb5c52ff05117d49d566f66230dd800))
+* **remote:** canonical identity dedupe, restart restore, operator enrolment ([#141](https://github.com/GodSpeedAI/Horizon/issues/141)) ([793bdea](https://github.com/GodSpeedAI/Horizon/commit/793bdea6e2f48fa7945bc35e9e7e5e2a62512e67))
+* **remote:** canonical WebAuthn dedupe, restart generation restore, operator enrolment ([#141](https://github.com/GodSpeedAI/Horizon/issues/141) S1-S3) ([4018cc3](https://github.com/GodSpeedAI/Horizon/commit/4018cc3d70be78b427c52a0ab007da533097755e))
+* **trace:** mint one traceparent per desk draft and carry it to the workshop ([#142](https://github.com/GodSpeedAI/Horizon/issues/142)) ([1ce025d](https://github.com/GodSpeedAI/Horizon/commit/1ce025d7823ac05097501cef6950bc48b48d96c8))
+* **trace:** mint one W3C traceparent per desk draft and carry it to the workshop ([34719a7](https://github.com/GodSpeedAI/Horizon/commit/34719a789904f9b01c78dee879929a82ad3bc74a)), closes [#142](https://github.com/GodSpeedAI/Horizon/issues/142)
+* **workshop:** delegate configuration and evaluated handoff path ([#226](https://github.com/GodSpeedAI/Horizon/issues/226)) ([8553377](https://github.com/GodSpeedAI/Horizon/commit/8553377031708097497b0d3b02bd9303969f91bc))
+* **workshop:** forward a CEP caseContext with provenance on handoff ([de33473](https://github.com/GodSpeedAI/Horizon/commit/de334737fe7fc27ddb77b6fbf94bfe97c0635062))
+* **workshop:** track stream cursor/requestId and name invalid_cursor ([#153](https://github.com/GodSpeedAI/Horizon/issues/153)) ([2d7b4c7](https://github.com/GodSpeedAI/Horizon/commit/2d7b4c7e621db0f8438922d46ce76d1813190421))
+* **workshop:** track stream cursor/requestId and name invalid_cursor ([#153](https://github.com/GodSpeedAI/Horizon/issues/153)) ([012b923](https://github.com/GodSpeedAI/Horizon/commit/012b923e79cb24b93367d711b99d4ba02f4f260e))
+
+
+### Bug Fixes
+
+* **check:** refuse foreign roots in check-world-ref ([0f7c096](https://github.com/GodSpeedAI/Horizon/commit/0f7c09631e96f022161b4ef3db6b6b7e7776344a))
+* **ci:** install DomainForge 0.23.0 CLI to match check-toolchain ([4207a04](https://github.com/GodSpeedAI/Horizon/commit/4207a04d564ee8fe7f5905b40839ea6d456c725a))
+* **delegation:** address PR [#93](https://github.com/GodSpeedAI/Horizon/issues/93) review threads ([#226](https://github.com/GodSpeedAI/Horizon/issues/226)) ([bffade1](https://github.com/GodSpeedAI/Horizon/commit/bffade130aa08d7cd4bf861ae4482b7115afff03))
+* **deps:** consume @godspeedai/cognate-identity 0.11.0 from npm and gate exact registry pins ([#70](https://github.com/GodSpeedAI/Horizon/issues/70)) ([788b20a](https://github.com/GodSpeedAI/Horizon/commit/788b20a998792b0b83057ce25594eae55245a1bb))
+* **deps:** pin Cognate 0.12.0, harden the pin gate, test settlement finality ([#73](https://github.com/GodSpeedAI/Horizon/issues/73)) ([636cd4d](https://github.com/GodSpeedAI/Horizon/commit/636cd4d0fb0c832410846ab1bf3f6f12ad769522))
+* **deps:** pin Cognate 0.19.0 for the verified authority decision ([#190](https://github.com/GodSpeedAI/Horizon/issues/190)) ([7798062](https://github.com/GodSpeedAI/Horizon/commit/7798062a1076113b2bc8602aee1389c8881d2ef4))
+* **desk:** make a failed hand-off start retryable by resending the same send ([8b571c4](https://github.com/GodSpeedAI/Horizon/commit/8b571c494e12372412be851d79c6c38154728a4a))
+* **desk:** point the handler-binding checks at the /desk routes ([#140](https://github.com/GodSpeedAI/Horizon/issues/140)) ([ac8d001](https://github.com/GodSpeedAI/Horizon/commit/ac8d0018aba456b455c4a00fcd0d78f24e84d4b7))
+* **desk:** settle pending case-open retries and refuse phone delegation ([#224](https://github.com/GodSpeedAI/Horizon/issues/224) review) ([1a1ba00](https://github.com/GodSpeedAI/Horizon/commit/1a1ba0045f8442927f77efa9097744f703cf0605))
+* **gateway:** drop the ineffective ExecStartPre from the gateway unit ([#72](https://github.com/GodSpeedAI/Horizon/issues/72)) ([b736fe3](https://github.com/GodSpeedAI/Horizon/commit/b736fe3905a96f11dd57ca7d8b7187819268b474))
+* **gateway:** recreate the socket directory at boot with tmpfiles.d ([#71](https://github.com/GodSpeedAI/Horizon/issues/71)) ([a58916a](https://github.com/GodSpeedAI/Horizon/commit/a58916aa46cb135f4a19003eca55e2a09be8b690))
+* **gateway:** run the runtime from its state directory and stage contracts ([#75](https://github.com/GodSpeedAI/Horizon/issues/75)) ([3394453](https://github.com/GodSpeedAI/Horizon/commit/3394453c62c5c8211a5e9320d70b0841aed74294))
+* **governance:** derive the ledger-trust pin from the opened store path ([#190](https://github.com/GodSpeedAI/Horizon/issues/190)) ([51984bb](https://github.com/GodSpeedAI/Horizon/commit/51984bb24b358c16402bfd6aca1ec78587726037))
+* **teeth:** point M18 at the renamed PE-34 test ([#190](https://github.com/GodSpeedAI/Horizon/issues/190)) ([3153b3d](https://github.com/GodSpeedAI/Horizon/commit/3153b3d525a16c88fa1436937db4a6c90927f99a))
+* **trace:** sent-draft trace survives rotation; conditional legacy upgrade; safeguards restored ([#142](https://github.com/GodSpeedAI/Horizon/issues/142)) ([2da443b](https://github.com/GodSpeedAI/Horizon/commit/2da443b6cdc1be87330040d040b854d6bbdfcdb3))
+
 ## [0.1.2](https://github.com/GodSpeedAI/Horizon/compare/horizon-v0.1.1...horizon-v0.1.2) (2026-11-16)
 
 
