@@ -190,6 +190,16 @@ const BINDINGS: readonly Binding[] = [
   // The phone's two rows it really performs: the case it opens and the move it commits.
   { operation: "device.case.open", reads: [REMOTE_OPEN_CASE] },
   { operation: "device.surface.intent.commit", reads: [REMOTE_COMMIT] },
+  // The device P2 decide rows (#141 S4): start reads the decision the person saw, finish
+  // reads the pending id and the passkey assertion; together they are the row's parameters.
+  { operation: "device.lesson.decide", reads: [
+    { file: REMOTE, kind: "function", marker: "private async decideStart", variables: ["body"] },
+    { file: REMOTE, kind: "function", marker: "private async decideFinish", variables: ["body"] },
+  ] },
+  { operation: "device.case.task.complete", reads: [
+    { file: REMOTE, kind: "function", marker: "private async decideStart", variables: ["body"] },
+    { file: REMOTE, kind: "function", marker: "private async decideFinish", variables: ["body"] },
+  ] },
   // The probe's detail is its own read, and it is the only route that reports the deployment.
   { operation: "horizon.diagnostics.read", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/diagnostics"' }] },
   // The phone's own routes: the transport's probe, the two signed-in reads, the pairing and

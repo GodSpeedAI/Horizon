@@ -16,6 +16,7 @@ import {
   WebAuthnError,
   assertionOptions,
   equalBytes,
+  fromB64url,
   newChallenge,
   registrationOptions,
   verifyAssertion,
@@ -26,6 +27,13 @@ import {
   type VerifiedRegistration,
 } from "@godspeedai/cognate-identity";
 import { auditRemote, addDevice, listDevices, roleOf, updateDevice, type RemoteDevice } from "../capabilities/remote-records.ts";
+import { confirmWithProof, describe as describePending } from "../capabilities/pending-confirmations.ts";
+import {
+  addDeviceDecideOutcome,
+  deviceDecideOutcomeOf,
+  isDeviceDecideOperation,
+  type DeviceDecideOutcome,
+} from "../capabilities/remote-decide-records.ts";
 import { checkPurpose } from "../capabilities/workspace-records.ts";
 import type { WorkspaceChrome, WorkspaceMove, WorkspaceReceipt } from "../ui/workspace/model.ts";
 import { identityStoreOf } from "./identity-store.ts";
@@ -127,6 +135,44 @@ export interface RemoteDeps {
    * contract and this route cannot drift.
    */
   readonly resolveCommand: (kind: string, phase: string | null) => { readonly operation: string; readonly class: string; readonly fields: readonly string[]; readonly refusal: FrozenRefusal | null } | null;
+  /**
+   * Device P2 decide, phase one (#141 S4): resolve the named card to its catalog P2 device
+   * operation, check the preview the person saw still holds, and open the pending-proof record
+   * whose operation digest the phone must sign. Refusals carry their HTTP status and typed
+   * code; a refusal writes no pending record and dispatches nothing.
+   */
+  readonly beginDeviceDecide?: (input: {
+    readonly card_id: string;
+    readonly choice: string;
+    readonly preview_code: string;
+    readonly records: readonly { readonly ref: string; readonly expected_digest: string }[];
+    readonly reason: string | null;
+    readonly deviceId: string;
+  }) => Promise<
+    | { readonly ok: true; readonly pending_id: string; readonly operation: string; readonly digest: string; readonly expires_at: string }
+    | { readonly ok: false; readonly status: number; readonly code: string; readonly message: string }
+  >;
+  /**
+   * Device P2 decide, phase two (#141 S4): after this listener has verified the phone's
+   * user-verified assertion over the pending digest and confirmed the record once, run the
+   * effect through the shared decide executor and consume the confirmation. The device id is
+   * attribution recorded beside the operator; the effect itself runs as the desk's caller
+   * does, exactly as a desk decision does (R2: Horizon verifies and forwards).
+   */
+  readonly executeDeviceDecide?: (input: { readonly pending_id: string; readonly deviceId: string }) => Promise<{
+    readonly ok: boolean;
+    readonly status: number;
+    readonly code: string;
+    readonly message: string;
+    readonly operation?: string;
+  }>;
+  /**
+   * The /workbench proxy target (#141 S5), when a workshop is configured: where the loopback
+   * Workbench listens, and how to read its key at request time. The token reader is supplied
+   * by the application (the `workshop.key_path` file reader); this listener never reads a
+   * config path itself and never logs the token.
+   */
+  readonly workbench?: { readonly target: string; readonly readToken: () => string | null } | null;
 }
 
 export interface RemoteStatus {
@@ -847,6 +893,8 @@ export class RemoteController {
     if (request.method === "GET" && path === "/m/api/pair/pending") return this.pendingEnrolment(now, null);
     if (request.method === "POST" && path === "/m/api/pair/authorize") return this.authorizeEnrolment(request, now, null);
     if (request.method === "POST" && path === "/m/api/command") return this.command(request, session, now);
+    if (request.method === "POST" && path === "/m/api/decide/start") return this.decideStart(request, session, now);
+    if (request.method === "POST" && path === "/m/api/decide/finish") return this.decideFinish(request, session, now);
     return refusal(404, "not_found", "REMOTE: no such route");
   }
 
@@ -928,6 +976,120 @@ export class RemoteController {
         at: new Date(now).toISOString(),
       });
       return json(200, { status: "authorized" });
+    });
+  }
+
+  /**
+   * Device decide, phase one (#141 S4): open a pending-proof record for one P2 decision. The
+   * application resolves the card the request names (never the request's own say-so), refuses
+   * every non-P2 card as `wrong_op_class` before anything is written, and returns the
+   * operation digest the phone's passkey must sign with user verification.
+   */
+  private async decideStart(request: Request, session: ResolvedSession, now: number): Promise<Response> {
+    if (!this.limiter.allow(`decide:${session.session.sid}`, 60, 60_000, now)) return refusal(429, "rate_limited", "REMOTE: too many attempts, wait a minute");
+    const body = await bodyOf(request);
+    if (body === null) return refusal(400, "invalid_argument", "REMOTE: that decision could not be read. Nothing was done.");
+    const named = reservedActorField(body);
+    if (named !== null) return refusal(400, "forbidden_field", `REMOTE: a request cannot name its own actor (${named}); the actor comes from the signed-in session`);
+    const extra = unknownField(body, ["card_id", "choice", "preview_code", "records", "reason"]);
+    if (extra !== null) return refusal(400, "unknown_field", `REMOTE: that decision does not take ${extra}. Nothing was done.`);
+    if (this.deps.beginDeviceDecide === undefined) return refusal(503, "decide_unavailable", "REMOTE: device decisions are not wired in this build. Nothing was done.");
+    const card_id = typeof body.card_id === "string" ? body.card_id : "";
+    const choice = typeof body.choice === "string" ? body.choice : "";
+    const preview_code = typeof body.preview_code === "string" ? body.preview_code : "";
+    const records = (Array.isArray(body.records) ? body.records : []).flatMap((entry: unknown) =>
+      typeof entry === "object" && entry !== null && typeof (entry as { ref?: unknown }).ref === "string" && typeof (entry as { expected_digest?: unknown }).expected_digest === "string"
+        ? [{ ref: (entry as { ref: string }).ref, expected_digest: (entry as { expected_digest: string }).expected_digest }]
+        : [],
+    );
+    const reason = typeof body.reason === "string" ? body.reason : null;
+    const begun = await this.deps.beginDeviceDecide({ card_id, choice, preview_code, records, reason, deviceId: session.session.deviceId ?? session.session.sid });
+    if (!begun.ok) {
+      await this.audit(session, "decide", `refused:${begun.code}`, now);
+      return refusal(begun.status, begun.code, begun.message);
+    }
+    const device = await this.liveDevice();
+    const options = assertionOptions({
+      challenge: fromB64url(begun.digest),
+      rpId: this.rpId,
+      credentialIds: device === null ? [] : [device.credential_id],
+    });
+    await this.audit(session, "decide", `started:${begun.operation}`, now);
+    return json(200, { pending_id: begun.pending_id, operation: begun.operation, digest: begun.digest, challenge: begun.digest, expires_at: begun.expires_at, options });
+  }
+
+  /**
+   * Device decide, phase two (#141 S4): verify the phone's user-verified assertion over the
+   * pending operation digest, confirm the record once, and execute through the shared decide
+   * executor. Canonical `verifyAssertion` requires the UP and UV flags, so a UV-clear
+   * assertion, a proof over another challenge and a spent sign count all refuse here — before
+   * confirmation and before anything is dispatched. A replayed finish answers with the
+   * recorded outcome and dispatches nothing again.
+   */
+  private async decideFinish(request: Request, session: ResolvedSession, now: number): Promise<Response> {
+    if (!this.limiter.allow(`decide:${session.session.sid}`, 60, 60_000, now)) return refusal(429, "rate_limited", "REMOTE: too many attempts, wait a minute");
+    const body = await bodyOf(request);
+    if (body === null) return refusal(400, "invalid_argument", "REMOTE: that decision could not be read. Nothing was done.");
+    const named = reservedActorField(body);
+    if (named !== null) return refusal(400, "forbidden_field", `REMOTE: a request cannot name its own actor (${named}); the actor comes from the signed-in session`);
+    const extra = unknownField(body, ["pending_id", "credential"]);
+    if (extra !== null) return refusal(400, "unknown_field", `REMOTE: that decision does not take ${extra}. Nothing was done.`);
+    const pendingId = typeof body.pending_id === "string" ? body.pending_id : "";
+    const credential = body.credential as Parameters<typeof verifyAssertion>[0] | undefined;
+    return this.serial(async () => {
+      const recorded = await deviceDecideOutcomeOf(this.deps.store, pendingId);
+      if (recorded !== null && recorded.tenant === this.deps.tenant) return json(recorded.status, recorded.body);
+      const device = await this.liveDevice();
+      if (device === null || device.device_id !== session.session.deviceId) return refusal(401, "not_signed_in", "Use your passkey to continue.");
+      const descriptor = pendingId === "" ? null : await describePending(this.deps.store, pendingId);
+      if (descriptor === null || descriptor.tenant !== this.deps.tenant) return refusal(404, "decide_unknown", "REMOTE: no waiting device decision has that id. Nothing was done.");
+      if (!isDeviceDecideOperation(descriptor.operation_id)) {
+        await this.audit(session, "decide", "refused:wrong_op_class", now);
+        return refusal(403, "wrong_op_class", "REMOTE: device decisions cover only P2 lessons and your own case steps. Escalations, case approvals and settlements stay on the desktop. Nothing was done.");
+      }
+      if (this.deps.executeDeviceDecide === undefined) return refusal(503, "decide_unavailable", "REMOTE: device decisions are not wired in this build. Nothing was done.");
+      if (credential === undefined || (credential as { id?: unknown }).id !== device.credential_id) {
+        return refusal(401, "passkey_refused", "The passkey was not recognised as this phone's passkey. Nothing was done.");
+      }
+      const identityDevice = (await this.deps.identity.listDevices(this.deps.identityTenant, this.deps.operator)).find(
+        (candidate) => candidate.credentialId === device.credential_id && candidate.revokedAt === null,
+      );
+      if (identityDevice === undefined) return refusal(401, "passkey_refused", "The phone's passkey is not enrolled with the identity service.");
+      let signedCount: number | null = null;
+      const confirmed = await confirmWithProof(
+        this.deps.store,
+        { tenant: this.deps.tenant, pendingId, now: new Date(now), reason: "device P2 decide authorized by a user-verified passkey" },
+        async (pending) => {
+          const verified = await verifyAssertion(credential, {
+            challenge: fromB64url(pending.operation_digest),
+            origin: this.origin,
+            rpId: this.rpId,
+            publicKey: identityDevice.publicKey,
+            signCount: Math.max(identityDevice.signCount, device.sign_count),
+          });
+          signedCount = verified.signCount;
+        },
+      );
+      if (!confirmed.ok) {
+        await this.audit(session, "decide", `refused:${confirmed.code}`, now);
+        if (confirmed.code === "expired") return refusal(410, "decide_expired", "REMOTE: that device decision expired before it was proved. Nothing was done.");
+        if (confirmed.code === "unverified") return refusal(401, "passkey_refused", "REMOTE: the passkey proof did not verify for that decision. Nothing was done.");
+        if (confirmed.code === "unknown") return refusal(404, "decide_unknown", "REMOTE: no waiting device decision has that id. Nothing was done.");
+        return refusal(409, "decide_not_pending", "REMOTE: that device decision is no longer waiting. Nothing was done.");
+      }
+      if (signedCount !== null) await updateDevice(this.deps.store, device.device_id, { sign_count: signedCount, last_seen: new Date(now).toISOString() });
+      const executed = await this.deps.executeDeviceDecide({ pending_id: pendingId, deviceId: device.device_id });
+      const outcomeBody = {
+        ok: executed.ok,
+        code: executed.code,
+        message: executed.message,
+        operation: executed.operation ?? descriptor.operation_id,
+        pending_id: pendingId,
+      };
+      const outcome: DeviceDecideOutcome = { pending_id: pendingId, tenant: this.deps.tenant, status: executed.status, body: outcomeBody, recorded_at: new Date(now).toISOString() };
+      await addDeviceDecideOutcome(this.deps.store, outcome);
+      await this.audit(session, "decide", executed.ok ? `executed:${outcomeBody.operation}` : `refused:${executed.code}`, now);
+      return json(executed.status, outcomeBody);
     });
   }
 

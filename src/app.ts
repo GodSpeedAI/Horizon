@@ -131,7 +131,14 @@ import { recordReader, type RecordReader } from "./adapters/realitytrace-economi
 import { buildExport, chooseStandIns, writeExport } from "./exports/export.ts";
 import { resourcePath } from "./runtime/resource-root.ts";
 import { clearedSessionCookie, createDeskPairing, NOT_PAIRED_WORDS, PAIR_FIRST_WORDS, PairingNeedsTerminal, printPairingCode } from "./desk/pairing.ts";
-import { gate as confirmationGate, type ConsumeResult } from "./capabilities/pending-confirmations.ts";
+import { abandon as abandonPending, applyConfirmed, gate as confirmationGate, openAwaitingProof, type ConsumeResult } from "./capabilities/pending-confirmations.ts";
+import {
+  addDeviceDecideRequest,
+  DEVICE_DECIDE_TARGETS,
+  deviceDecideRequestOf,
+  isDeviceDecideOperation,
+  type DeviceDecideOperation,
+} from "./capabilities/remote-decide-records.ts";
 import { runConfirm, type ConfirmIO, type ConfirmOutcome } from "./capabilities/confirm-command.ts";
 import { AUTHORITY_DECISION_INTERFACE, interfacePublicationStatus } from "./contracts/identity/interface-status.ts";
 import { terminalOutput as confirmationTerminal } from "./desk/pairing.ts";
@@ -2278,6 +2285,228 @@ export async function createApplication(
     return withRecorded(response, recorded);
   }
 
+  /**
+   * The shared decide executor (#141 S4): the effect half of one P2 decision, run by the desk
+   * route and by the phone's device-decide finish alike. The caller has already resolved the
+   * card, the operation and the preview; this runs the effect itself — a lesson decision or a
+   * human step marked done — and records the decision audit. What differs is only the
+   * confirmation consumed before the effect: the desk waits on the local terminal code
+   * (Stage 0B, A3-T), the phone consumes the pending record its user-verified passkey proof
+   * confirmed (`applyConfirmed`, exactly once). Neither path borrows the other's session.
+   */
+  type DecideEffectResult =
+    | { readonly kind: "done"; readonly message: string }
+    | { readonly kind: "awaiting_confirmation"; readonly waiting: Extract<ConsumeResult, { ok: false }> }
+    | { readonly kind: "failed"; readonly status: number; readonly outcome: string; readonly message: string; readonly details?: string | null };
+
+  async function executeDecideEffect(input: {
+    readonly card: DecisionCardData;
+    readonly operation: "lesson.decide" | "case.task.complete";
+    readonly choice: string;
+    readonly reason: string | null;
+    readonly sentRecords: readonly { readonly ref: string; readonly expected_digest: string }[];
+    readonly previewCode: string;
+    readonly source: "desk" | "device";
+    readonly pendingId?: string;
+    readonly now: Date;
+  }): Promise<DecideEffectResult> {
+    const store = runtime.runtime.store;
+    const { card, choice, reason, now } = input;
+    const audit = async (outcome: string): Promise<void> => {
+      try {
+        await recordDecision(store, { tenant: caller.tenant, operator: caller.actor.id, card_id: card.id, choice, reason, preview_code: input.previewCode, outcome, now });
+      } catch {
+        // The decision itself is already recorded where it counts; a missing audit row is not hidden by failing the answer.
+      }
+    };
+    const failed = (status: number, outcome: string, message: string, details: string | null = null): DecideEffectResult => ({ kind: "failed", status, outcome, message, details });
+
+    if (input.operation === "lesson.decide") {
+      if (input.source === "desk") {
+        // Stage 0B: a lesson decision is a reserved person change; it waits for the local terminal.
+        const lessonWaiting = await confirmationGate(store, { tenant: caller.tenant, operator: caller.actor.id, operationId: "lesson.decide", params: { lesson_id: card.id, choice }, now }, confirmationTerminal());
+        if (!lessonWaiting.ok) return { kind: "awaiting_confirmation", waiting: lessonWaiting };
+      } else {
+        // The phone's UV proof already confirmed this pending record; consuming it here is the
+        // one compare-and-swap that lets the effect run, and a second execution cannot pass it.
+        const consumed = input.pendingId !== undefined && (await applyConfirmed(store, input.pendingId, now, "device decide consumed its user-verified pending record"));
+        if (!consumed) return failed(409, "decide_not_pending", "That device decision was already used or is no longer waiting. Nothing was done.");
+      }
+      const decided = await decideLesson(store, { lesson_id: card.id, choice: choice === "accept" ? "accept" : "reject", person: caller.actor.id, now });
+      if (!decided.ok) {
+        await audit("refused");
+        return failed(409, "refused", decided.message);
+      }
+      await audit(choice === "accept" ? "lesson_active" : "lesson_rejected");
+      return { kind: "done", message: choice === "accept" ? "Lesson accepted. It is now active, recorded with your name and the time." : "Lesson rejected. It will not become active." };
+    }
+
+    // case.task.complete: the person marks a step of their own case done, with a reason.
+    if (caseKeeper === null) return failed(503, "unreachable", "The case keeper is not set up, so this cannot be done.");
+    const [, caseId, itemId] = /^human:([^:]+):(.+)$/.exec(card.id) ?? [];
+    if (caseId === undefined || itemId === undefined) return failed(400, "unreadable", "That step is not one Horizon knows. Nothing was done.");
+    if (reason === null) return failed(400, "reason_needed", "Type a reason first. It is kept with the decision.");
+    // `human_task_complete` takes no preconditions, so the case keeper cannot refuse a stale request itself. Horizon reads the
+    // case's version again right now and refuses locally if it is not the one the card pinned: on the desk the card resolved
+    // in this request pins it; on the phone the records proved at start pin it.
+    const pinned = input.source === "desk" ? card.preview.records[0] : input.sentRecords[0];
+    const fresh = await caseDigest(caseKeeper, caseId);
+    if (fresh.kind !== "ok") return failed(fresh.kind === "stale" ? 409 : fresh.kind === "refused" ? 409 : 502, fresh.kind, fresh.kind === "stale" ? REFUSED_OLD : fresh.words, detailsOf(fresh));
+    if (pinned === undefined || fresh.value.digest === null || fresh.value.digest.expected_digest !== pinned.expected_digest) {
+      return failed(409, "preview_out_of_date", "Preview out of date. This case changed after you looked at it. Nothing was done. Look at the new preview and decide again.");
+    }
+    if (input.source === "device") {
+      const consumed = input.pendingId !== undefined && (await applyConfirmed(store, input.pendingId, now, "device decide consumed its user-verified pending record"));
+      if (!consumed) return failed(409, "decide_not_pending", "That device decision was already used or is no longer waiting. Nothing was done.");
+    }
+    const humanBase = `horizon:human:${caseId}:${itemId}`;
+    const humanId = await requestIdFor(store, caller.tenant, humanBase);
+    const result = await humanTaskComplete(caseKeeper, { case_id: caseId, item_id: itemId, justification: reason, request_id: humanId });
+    if (result.kind === "stale" || result.kind === "refused") await attemptRefused(store, caller.tenant, humanBase, humanId);
+    if (result.kind === "ok") {
+      await audit("marked_done");
+      return { kind: "done", message: "Marked done. The case keeper recorded your reason." };
+    }
+    await audit(result.kind);
+    if (result.kind === "stale") return failed(409, "stale", `The case keeper refused this: ${result.words}`);
+    return failed(result.kind === "refused" ? 409 : 502, result.kind, result.words, detailsOf(result));
+  }
+
+  /**
+   * Device decide, phase one (#141 S4): resolve the card the phone names to a P2 device
+   * operation and open its pending-proof record. The card kind comes from the server's own
+   * lookup, never from the request; a card the device dispatch does not list (every P3 card:
+   * escalation, case task, acceptance) is refused `wrong_op_class` before anything is
+   * written, and the catalog class is re-checked so a future dispatch edit cannot widen this
+   * to a governed row.
+   */
+  async function beginDeviceDecide(input: {
+    readonly card_id: string;
+    readonly choice: string;
+    readonly preview_code: string;
+    readonly records: readonly { readonly ref: string; readonly expected_digest: string }[];
+    readonly reason: string | null;
+    readonly deviceId: string;
+  }): Promise<
+    | { readonly ok: true; readonly pending_id: string; readonly operation: string; readonly digest: string; readonly expires_at: string }
+    | { readonly ok: false; readonly status: number; readonly code: string; readonly message: string }
+  > {
+    const refuse = (status: number, code: string, message: string) => ({ ok: false as const, status, code, message });
+    if (input.card_id === "" || (input.choice !== "accept" && input.choice !== "reject")) return refuse(400, "unreadable", "Choose accept or reject on a card. Nothing was done.");
+    const store = runtime.runtime.store;
+    const now = clock();
+    let state: DecideLookup;
+    try {
+      state = await decideState(await recentMoves());
+    } catch (error) {
+      return refuse(503, "unavailable", `The decision could not be looked up, so nothing was started (${error instanceof Error ? error.message : String(error)}).`);
+    }
+    const card = state.cards.find((candidate) => candidate.id === input.card_id);
+    if (card === undefined) return refuse(404, "gone", "That decision is no longer waiting. It may have been answered somewhere else. Nothing was done.");
+    let operation: string | null;
+    try {
+      operation = resolveDispatchedOperation(identityCatalogOf(), "POST /m/api/decide/start", input.choice, deskCardKind(card));
+    } catch (error) {
+      return refuse(503, "unavailable", `The identity catalog could not be loaded, so nothing was decided (${error instanceof Error ? error.message : String(error)}).`);
+    }
+    if (operation === null || !isDeviceDecideOperation(operation) || identityCatalogOf().byId.get(operation)?.class !== "P2") {
+      return refuse(403, "wrong_op_class", "Device decisions cover only P2 lessons and your own case steps. Escalations, case approvals and settlements stay on the desktop. Nothing was done.");
+    }
+    const refusalCheck = checkFrozenRefusal(operation, { route: "POST /m/api/decide/finish" });
+    if (!refusalCheck.ok) return refuse(503, "unavailable", refusalCheck.message);
+    if (refusalCheck.refusal !== null) return refuse(403, "refused", refusalWords(refusalCheck.refusal));
+    if (card.held !== null) return refuse(409, "held", "This one is on hold. Release the hold first.");
+    if (input.preview_code !== card.preview.code) return refuse(409, "preview_out_of_date", "Preview out of date. What this decision shows changed while you were looking. Nothing was done. Look at the new preview and decide again.");
+    if (card.blocked !== null) return refuse(409, "blocked", card.blocked);
+    const needsReason = operation === "device.case.task.complete" || (input.choice === "accept" && card.reason_for_accept);
+    const reasonCheck = checkReason(input.reason);
+    if (needsReason && !reasonCheck.ok) return refuse(400, "reason_needed", reasonCheck.message);
+    const reason = reasonCheck.ok ? reasonCheck.reason : null;
+    const records = input.records.map((record) => ({ ref: record.ref, expected_digest: record.expected_digest }));
+    const opened = await openAwaitingProof(store, {
+      tenant: caller.tenant,
+      operator: caller.actor.id,
+      operationId: operation,
+      params: { card_id: card.id, choice: input.choice, preview_code: input.preview_code, records, reason },
+      now,
+      ttlMs: 600_000,
+    });
+    try {
+      await addDeviceDecideRequest(store, {
+        pending_id: opened.pending_id,
+        tenant: caller.tenant,
+        device_id: input.deviceId,
+        operation,
+        card_id: card.id,
+        choice: input.choice,
+        preview_code: input.preview_code,
+        records,
+        reason,
+        created_at: now.toISOString(),
+        expires_at: opened.expires_at,
+      });
+    } catch {
+      await abandonPending(store, opened.pending_id, now, "the device decision request could not be recorded");
+      return refuse(500, "unavailable", "The device decision could not be started. Nothing was done.");
+    }
+    return { ok: true, pending_id: opened.pending_id, operation, digest: opened.operation_digest, expires_at: opened.expires_at };
+  }
+
+  /**
+   * Device decide, phase two (#141 S4): re-derive the effect from the durable request start
+   * recorded, re-check the card and its preview still hold, then run the shared executor,
+   * which consumes the UV-confirmed pending record exactly once before the effect. The
+   * phone's device is attribution beside the desk operator, recorded on the remote audit;
+   * the effect itself runs as the desk's caller does (R2).
+   */
+  async function executeDeviceDecide(input: { readonly pending_id: string; readonly deviceId: string }): Promise<{
+    readonly ok: boolean;
+    readonly status: number;
+    readonly code: string;
+    readonly message: string;
+    readonly operation?: string;
+  }> {
+    const done = (ok: boolean, status: number, code: string, message: string, operation?: string) => ({ ok, status, code, message, ...(operation !== undefined ? { operation } : {}) });
+    const request = await deviceDecideRequestOf(runtime.runtime.store, input.pending_id);
+    if (request === null || request.tenant !== caller.tenant) return done(false, 404, "decide_unknown", "REMOTE: no waiting device decision has that id. Nothing was done.");
+    const operation: DeviceDecideOperation = request.operation;
+    if (!isDeviceDecideOperation(operation) || identityCatalogOf().byId.get(operation)?.class !== "P2") {
+      return done(false, 403, "wrong_op_class", "Device decisions cover only P2 lessons and your own case steps. Escalations, case approvals and settlements stay on the desktop. Nothing was done.", operation);
+    }
+    if (request.device_id !== input.deviceId) return done(false, 403, "decide_device_mismatch", "REMOTE: that device decision was started by another phone. Nothing was done.", operation);
+    const refusalCheck = checkFrozenRefusal(operation, { route: "POST /m/api/decide/finish" });
+    if (!refusalCheck.ok) return done(false, 503, "unavailable", refusalCheck.message, operation);
+    if (refusalCheck.refusal !== null) return done(false, 403, "refused", refusalWords(refusalCheck.refusal), operation);
+    let state: DecideLookup;
+    try {
+      state = await decideState(await recentMoves());
+    } catch (error) {
+      return done(false, 503, "unavailable", `The decision could not be looked up, so nothing was done (${error instanceof Error ? error.message : String(error)}).`, operation);
+    }
+    const card = state.cards.find((candidate) => candidate.id === request.card_id);
+    if (card === undefined) return done(false, 404, "gone", "That decision is no longer waiting. It may have been answered somewhere else. Nothing was done.", operation);
+    if (resolveDispatchedOperation(identityCatalogOf(), "POST /m/api/decide/start", request.choice, deskCardKind(card)) !== operation) {
+      return done(false, 409, "preview_out_of_date", "Preview out of date. What this decision shows changed while you were looking. Nothing was done. Look at the new preview and decide again.", operation);
+    }
+    if (card.held !== null) return done(false, 409, "held", "This one is on hold. Release the hold first.", operation);
+    if (request.preview_code !== card.preview.code) return done(false, 409, "preview_out_of_date", "Preview out of date. What this decision shows changed while you were looking. Nothing was done. Look at the new preview and decide again.", operation);
+    if (card.blocked !== null) return done(false, 409, "blocked", card.blocked, operation);
+    const effect = await executeDecideEffect({
+      card,
+      operation: DEVICE_DECIDE_TARGETS[operation],
+      choice: request.choice,
+      reason: request.reason,
+      sentRecords: request.records,
+      previewCode: request.preview_code,
+      source: "device",
+      pendingId: request.pending_id,
+      now: clock(),
+    });
+    if (effect.kind === "done") return done(true, 200, "decided", effect.message, operation);
+    if (effect.kind === "awaiting_confirmation") return done(false, 409, "decide_not_pending", "That device decision was not confirmed by a passkey proof. Nothing was done.", operation);
+    return done(false, effect.status, effect.outcome, effect.message, operation);
+  }
+
   async function deskDecideCore(request: Request, looked: DecideLookup | null = null): Promise<Response> {
     const fail = (status: number, outcome: string, message: string, details: string | null = null): Response => Response.json({ ok: false, outcome, message, ...(details === null ? {} : { details }) }, { status, headers: { "cache-control": "no-store" } });
     let body: Record<string, unknown>;
@@ -2374,17 +2603,13 @@ export async function createApplication(
       return Response.json({ ok: confirmed.ok, ...(confirmed.ok ? {} : { outcome: "unconfirmed" }), message: confirmed.message, receipt: intentId }, { headers: { "cache-control": "no-store" } });
     }
 
-    if (operation === "lesson.decide") {
-      // Stage 0B: a lesson decision is a reserved person change; it waits for the local terminal.
-      const lessonWaiting = await confirmationGate(store, { tenant: caller.tenant, operator: caller.actor.id, operationId: "lesson.decide", params: { lesson_id: card.id, choice }, now }, confirmationTerminal());
-      if (!lessonWaiting.ok) return awaitingDeskConfirmation(lessonWaiting);
-      const decided = await decideLesson(store, { lesson_id: card.id, choice: choice === "accept" ? "accept" : "reject", person: caller.actor.id, now });
-      if (!decided.ok) {
-        await audit("refused");
-        return fail(409, "refused", decided.message);
-      }
-      await audit(choice === "accept" ? "lesson_active" : "lesson_rejected");
-      return Response.json({ ok: true, message: choice === "accept" ? "Lesson accepted. It is now active, recorded with your name and the time." : "Lesson rejected. It will not become active." }, { headers: { "cache-control": "no-store" } });
+    if (operation === "lesson.decide" || operation === "case.task.complete") {
+      // The shared decide executor (#141 S4): the desk consumes the terminal-code confirmation
+      // inside it; the phone path consumes its UV-confirmed pending record there instead.
+      const effect = await executeDecideEffect({ card, operation, choice, reason, sentRecords, previewCode, source: "desk", now });
+      if (effect.kind === "awaiting_confirmation") return awaitingDeskConfirmation(effect.waiting);
+      if (effect.kind === "failed") return fail(effect.status, effect.outcome, effect.message, effect.details ?? null);
+      return Response.json({ ok: true, message: effect.message }, { headers: { "cache-control": "no-store" } });
     }
 
     if (operation === "case.task.decide") {
@@ -2415,29 +2640,8 @@ export async function createApplication(
       return fail(result.kind === "refused" ? 409 : 502, result.kind, result.words, detailsOf(result));
     }
 
-    if (operation === "case.task.complete") {
-      if (caseKeeper === null) return fail(503, "unreachable", "The case keeper is not set up, so this cannot be done.");
-      const [, caseId, itemId] = /^human:([^:]+):(.+)$/.exec(card.id) ?? [];
-      if (caseId === undefined || itemId === undefined) return fail(400, "unreadable", "That step is not one Horizon knows. Nothing was done.");
-      if (reason === null) return fail(400, "reason_needed", "Type a reason first. It is kept with the decision.");
-      // `human_task_complete` takes no preconditions, so the case keeper cannot refuse a stale request itself. Horizon reads the
-      // case's version again right now and refuses locally if it is not the one the card pinned.
-      const pinned = card.preview.records[0];
-      const fresh = await caseDigest(caseKeeper, caseId);
-      if (fresh.kind !== "ok") return fail(fresh.kind === "stale" ? 409 : fresh.kind === "refused" ? 409 : 502, fresh.kind, fresh.kind === "stale" ? REFUSED_OLD : fresh.words, detailsOf(fresh));
-      if (pinned === undefined || fresh.value.digest === null || fresh.value.digest.expected_digest !== pinned.expected_digest) return fail(409, "preview_out_of_date", "Preview out of date. This case changed after you looked at it. Nothing was done. Look at the new preview and decide again.");
-      const humanBase = `horizon:human:${caseId}:${itemId}`;
-      const humanId = await requestIdFor(store, caller.tenant, humanBase);
-      const result = await humanTaskComplete(caseKeeper, { case_id: caseId, item_id: itemId, justification: reason, request_id: humanId });
-      if (result.kind === "stale" || result.kind === "refused") await attemptRefused(store, caller.tenant, humanBase, humanId);
-      if (result.kind === "ok") {
-        await audit("marked_done");
-        return Response.json({ ok: true, message: "Marked done. The case keeper recorded your reason." }, { headers: { "cache-control": "no-store" } });
-      }
-      await audit(result.kind);
-      if (result.kind === "stale") return fail(409, "stale", `The case keeper refused this: ${result.words}`);
-      return fail(result.kind === "refused" ? 409 : 502, result.kind, result.words, detailsOf(result));
-    }
+    // case.task.complete runs through the shared executor above: its branch sits with the
+    // lesson branch it shares an effect shape with, before the case-task approval below.
 
     // The settlement halves: the observation and the ruling of a committed move. The card's own
     // phase and the operation the catalog resolved must agree, so a card that names one half
@@ -3736,6 +3940,11 @@ export async function createApplication(
       return { operation, class: row?.class ?? "PX", fields, refusal };
     },
     commitAction: (actionId, intentId, who) => commitForSession(actionId, intentId, who),
+    // Device P2 decide (#141 S4): the phone proves a fresh UV assertion over the pending
+    // digest here; the shared executor (the desk's own) runs the effect once. P3 and
+    // settlement cards never resolve to a device operation and stay refused at start.
+    beginDeviceDecide: (input) => beginDeviceDecide(input),
+    executeDeviceDecide: (input) => executeDeviceDecide(input),
     // A device credential is never turned into the operator, and the keeper has no path that records the
     // device as the caller of a case with its enrolled operator as attribution (the contract requires both
     // recorded on the case, R5-03). So a phone open-case is refused here — the same backstop as

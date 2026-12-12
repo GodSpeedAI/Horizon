@@ -604,6 +604,39 @@ operations:
         lesson becomes active and applies to other people's work. The choice is fixed by the
         operation the card kind resolves to; a body that names a choice this effect does not have
         is refused.
+    - id: device.lesson.decide
+      binding: verified
+      routes: ["POST /m/api/decide/start", "POST /m/api/decide/finish"]
+      executor: device_credential
+      caller_authentication: device_passkey_assertion
+      authority_writer: cognate_local_continuation
+      pending_expiry: 10m
+      params_schema: params.device_lesson_decide
+      note: >-
+        The phone's own lesson-decision row (#141 S4, R1: catalog P2 rows only). Start resolves
+        the card server-side to this row, checks the preview the person saw, and opens a
+        pending-proof record whose operation digest covers the card, choice, preview, records
+        and reason. Finish verifies the enrolled phone's user-verified assertion over that
+        digest (canonical verification requires UP and UV), confirms the record once, and
+        executes through the shared decide executor the desk uses, which consumes the
+        confirmation before the effect. A replayed finish answers with the recorded outcome
+        and dispatches nothing again. The device is attribution beside the operator; a
+        terminal code never substitutes for the proof on this row.
+    - id: device.case.task.complete
+      binding: verified
+      routes: ["POST /m/api/decide/start", "POST /m/api/decide/finish"]
+      executor: device_credential
+      caller_authentication: device_passkey_assertion
+      authority_writer: case_record.authority
+      pending_expiry: 10m
+      params_schema: params.device_case_task_complete
+      note: >-
+        The phone's own row for marking a step of one's own case done (#141 S4, R1): the same
+        two-phase pending-proof ceremony as device.lesson.decide, with the reason the keeper
+        records required. At execution the case version proved at start is re-read and must
+        still hold before the confirmation is consumed and the keeper is asked, once. The
+        case-task approval row (case.task.decide, P3) and the settlement rows have no device
+        row here and stay refused on the phone.
     - id: device.pair.request
       binding: verified
       routes: ["POST /m/api/pair/finish"]
@@ -985,6 +1018,25 @@ dispatch:
       - { resolved: observe, action: settle, operation: device.settlement.observe }
       - { resolved: rule, action: settle, operation: device.settlement.rule }
     unknown_action: PX
+  - route: "POST /m/api/decide/start"
+    action_field: choice
+    # The card kind is resolved by the server from the card the body names, exactly as on the
+    # desk decide route: the pair (resolved card kind, chosen action) selects a device P2 row.
+    # A card kind with no pair here (escalation, case_task, acceptance) selects nothing, and
+    # the handler refuses it wrong_op_class before any pending record is written: P3 and
+    # settlement decisions have no device path (R1).
+    resolved_field: card_kind
+    caller_path: device_credential
+    actions: {}
+    combinations:
+      - { resolved: lesson, action: accept, operation: device.lesson.decide }
+      - { resolved: lesson, action: reject, operation: device.lesson.decide }
+      - { resolved: human_step, action: accept, operation: device.case.task.complete }
+    unknown_action: PX
+    note: >-
+      Phase one of the device P2 decide ceremony (#141 S4). The finish route
+      (POST /m/api/decide/finish) is not a dispatch route: it selects its operation from the
+      pending record it proves, and refuses any operation outside the two P2 device rows.
     note: >-
       The phone's command route. The kind is a closed vocabulary, and the row it selects carries
       the class, the authority writer and the evidence. Every row here is a device-credential
@@ -1493,6 +1545,34 @@ live_enforcement:
         The paired desk session cookie, and the dispatch rule: the card kind is resolved by the
         server and the choice is fixed by the operation.
       missing: [durable_principal_binding, evidence_A3_UV, authority_cognate_local_continuation, pending_record]
+      required_stage: "Stage 0B"
+      production_stage: "Stage 3"
+    - id: device.lesson.decide
+      caller_path: device_credential
+      enforced_today: false
+      refused_today: false
+      enforced_by: >-
+        Implemented, not claimed as enforced (#141 S4): start resolves the card server-side to
+        this P2 row only and opens the pending-proof record; finish verifies the phone's
+        user-verified assertion over its operation digest (verification requires UP and UV),
+        confirms once by compare-and-swap, and the shared decide executor consumes the
+        confirmation before deciding the lesson. A replayed finish answers with the recorded
+        outcome and dispatches nothing. UV-clear, other-challenge, stale and wrong-operation
+        proofs refuse before any effect.
+      missing: [durable_principal_binding]
+      required_stage: "Stage 0B"
+      production_stage: "Stage 3"
+    - id: device.case.task.complete
+      caller_path: device_credential
+      enforced_today: false
+      refused_today: false
+      enforced_by: >-
+        Implemented, not claimed as enforced (#141 S4): the same pending-proof ceremony as
+        device.lesson.decide. At execution the case version proved at start is re-read and must
+        still hold; only then is the confirmation consumed and the case keeper asked, once,
+        with the reason the person gave. A replayed finish answers with the recorded outcome
+        and sends no second keeper verb.
+      missing: [durable_principal_binding]
       required_stage: "Stage 0B"
       production_stage: "Stage 3"
     - id: decision.hold
