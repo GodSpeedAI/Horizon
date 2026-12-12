@@ -38,6 +38,10 @@ export interface RowRefs {
   readonly episode_ref?: string;
   /** The SEA delegation link the assignment was admitted under. */
   readonly link_id?: string;
+  /** The Workbench run id a delegated hand-off started (SEA-Forge#142 R7), when the workshop returned one. */
+  readonly run_id?: string;
+  /** The trace-id part (32 hex) of the W3C `traceparent` this hand-off crossed with (SEA-Forge#142 R2/R7). */
+  readonly trace_id?: string;
 }
 
 export interface ConversationRow {
@@ -58,7 +62,7 @@ export type ConversationAction =
   | { readonly type: "append"; readonly row: ConversationRow }
   | { readonly type: "update"; readonly row_id: string; readonly status?: RowStatus; readonly outcome?: string; readonly stages?: readonly RowStage[]; readonly refs?: RowRefs };
 
-const REF_KEYS = ["case_id", "step_id", "intent_id", "panel_id", "ask_id", "draft_id", "executor_key", "sea_assignment_id", "episode_ref", "link_id"] as const;
+const REF_KEYS = ["case_id", "step_id", "intent_id", "panel_id", "ask_id", "draft_id", "executor_key", "sea_assignment_id", "episode_ref", "link_id", "run_id", "trace_id"] as const;
 const clean = (text: string, max: number): string => text.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 
 /** A name an agent gives itself: plain text, no markup or control characters, at most 60 characters. */

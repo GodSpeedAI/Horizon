@@ -12,7 +12,7 @@ import { createRemoteRuntimeService } from "@godspeedai/cognate-protocol-connect
 import { connectTransport } from "@godspeedai/cognate-protocol-connect-bun";
 import type { Json } from "@godspeedai/cognate-events";
 import type { Caller, CaseContext, RuntimeService, SeaAssignmentRef } from "@godspeedai/cognate-runtime-api";
-import { caseContextIssues } from "@godspeedai/cognate-runtime-api";
+import { caseContextIssues, parseTraceparent } from "@godspeedai/cognate-runtime-api";
 import type { WorkshopConfig } from "../config/types.ts";
 import type { AssignmentApproval, AssignmentBindingView, DelegateAdmissionRequest, DelegateAdmissionView, Outcome } from "./sea-forge-case.ts";
 
@@ -96,11 +96,15 @@ export interface AssignedRunStart {
   readonly caller: Caller;
   readonly assignmentRef: SeaAssignmentRef;
   readonly idempotencyKey: string;
+  /** The draft's W3C `traceparent` (SEA-Forge#142 R1/R2), passed as the 0.23.0 `startRun` field. */
+  readonly traceparent?: string;
 }
 
 /** The smallest client the hand-off needs. A real connection and a test double both fit. */
 export interface WorkshopCaller {
-  invoke(capability: string, input: Json): Promise<Json>;
+  /** `traceparent` is the 0.23.0 optional request field: in-process callers pass it there, the
+   *  Connect transport wrapper turns it into the W3C header. Absent means nothing is sent. */
+  invoke(capability: string, input: Json, options?: { readonly traceparent?: string }): Promise<Json>;
   /** Start work under a verified Case Assignment. Absent on a connection that cannot: the
    *  evaluated path then refuses at its start stage instead of falling back silently. */
   startAssignedRun?(request: AssignedRunStart): Promise<Json>;
@@ -113,17 +117,19 @@ export type Access =
 /** Wrap a real connection as the hand-off caller: capability invokes ride the bound client, and an
  *  assigned start rides the runtime service with only the assignment ref (Cognate 0.20.0 routes
  *  `service.startRun` with an `assignmentRef` to the assigned-start RPC; agent/input are the
- *  workshop's resolved facts on that path, never Horizon's). */
-function callerOf(connection: WorkshopConnection): WorkshopCaller {
+ *  workshop's resolved facts on that path, never Horizon's). The draft's `traceparent` rides the
+ *  0.23.0 request field on both, through the transport wrapper, which puts it on the W3C header. */
+export function workshopCallerOf(connection: WorkshopConnection): WorkshopCaller {
   const client = connection.client as unknown as WorkshopCaller;
   return {
-    invoke: (capability, input) => client.invoke(capability, input),
+    invoke: (capability, input, options) => client.invoke(capability, input, options),
     startAssignedRun: async (request) => {
       const run = await connection.service.startRun(request.caller, {
         agent: "",
         input: null,
         idempotencyKey: request.idempotencyKey,
         assignmentRef: request.assignmentRef,
+        ...(request.traceparent === undefined ? {} : { traceparent: request.traceparent }),
       });
       return run as unknown as Json;
     },
@@ -137,7 +143,7 @@ export function workshopAccess(config: WorkshopConfig | undefined, caller: Calle
   if (state.state === "missing" || state.state === "empty" || state.state === "unsafe" || state.state === "expired") return { kind: "not_connected", why: state.state, words: keyWords(state.state) };
   const connection = connectWorkshop(config, caller);
   if (connection === null) return { kind: "not_connected", why: "missing", words: keyWords("missing") };
-  return { kind: "ready", client: callerOf(connection) };
+  return { kind: "ready", client: workshopCallerOf(connection) };
 }
 
 /** The provisionable actorId form a delegate principal must take (#226 R3; SEA refuses any other). */
@@ -188,7 +194,7 @@ export function delegateWorkshopAccess(config: WorkshopConfig | undefined, now: 
   if (state.state === "missing" || state.state === "empty" || state.state === "unsafe" || state.state === "expired") return { kind: "not_connected", why: state.state, words: keyWords(state.state) };
   const connection = connectWorkshop(config, caller, keyPath);
   if (connection === null) return { kind: "not_connected", why: "missing", words: keyWords("missing") };
-  return { kind: "ready", client: callerOf(connection) };
+  return { kind: "ready", client: workshopCallerOf(connection) };
 }
 
 export type WorkshopOutcome<T> =
@@ -279,6 +285,12 @@ export type DerivedHandoff =
 
 const present = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
 
+/** The normalized W3C `traceparent` a draft carries, or undefined when absent or malformed. A
+ *  missing or bad value is never made into a header, and 0.23.0 would ignore it anyway. */
+export function forwardedTraceparent(value: unknown): string | undefined {
+  return parseTraceparent(value)?.traceparent;
+}
+
 /**
  * Build the CEP `CaseContext` Horizon forwards on `expert.converse`, refusing a typed error when
  * evaluated work lacks its trusted Execution Episode binding, when provenance is invalid, or when a
@@ -328,6 +340,8 @@ export interface AssignRequest {
   readonly worldCorroboration?: "verified" | "asserted";
   /** Horizon's own Case-Step Correlation, carried for evidence (never a CEP identity). */
   readonly caseStepCorrelation?: string;
+  /** The draft's W3C `traceparent` (SEA-Forge#142); absent or malformed sends nothing extra. */
+  readonly traceparent?: string;
 }
 
 /**
@@ -338,6 +352,7 @@ export interface AssignRequest {
 export async function assign(access: Access, request: AssignRequest): Promise<WorkshopOutcome<{ readonly assignmentId: string }>> {
   if (access.kind !== "ready") return { kind: "refused", words: access.words };
   const id = assignmentId(request.caseId, request.stepId);
+  const traceparent = forwardedTraceparent(request.traceparent);
   try {
     const result = await guarded(access.client.invoke("expert.converse", {
       id, requestId: id, expertId: request.expertId, workspaceId: request.workspaceId, message: request.message,
@@ -348,7 +363,7 @@ export async function assign(access: Access, request: AssignRequest): Promise<Wo
         ...(request.worldCorroboration !== undefined ? { worldCorroboration: request.worldCorroboration } : {}),
         ...(request.caseStepCorrelation !== undefined ? { caseStepCorrelation: request.caseStepCorrelation } : {}),
       } : {}),
-    } as unknown as Json), request.timeoutMs ?? DEFAULT_WORKSHOP_TIMEOUT_MS);
+    } as unknown as Json, traceparent === undefined ? undefined : { traceparent }), request.timeoutMs ?? DEFAULT_WORKSHOP_TIMEOUT_MS);
     const got = typeof result === "object" && result !== null && !Array.isArray(result) ? (result as { assignmentId?: unknown }).assignmentId : undefined;
     return { kind: "ok", value: { assignmentId: typeof got === "string" ? got : id } };
   } catch (error) {
@@ -468,6 +483,9 @@ export interface DelegatedStepInput {
   readonly kind?: "evaluated" | "exploratory";
   /** The admission request id (durable locator); an identical retry replays, never re-records. */
   readonly requestId: string;
+  /** The draft's W3C `traceparent` (SEA-Forge#142 R2): sent on the workshop admit and the assigned
+   *  start, and reused on a retry of the same draft. Absent or malformed sends nothing extra. */
+  readonly traceparent?: string;
   readonly timeoutMs?: number;
 }
 
@@ -512,6 +530,8 @@ export async function handOffDelegatedStep(deps: DelegatedStepDeps, input: Deleg
   const k = input.delegationInstance ?? 1;
   const caseAssignmentId = `assign:${input.caseId}:${input.planItemId}:${n}:${k}`;
   const caseStepCorrelation = assignmentId(input.caseId, input.planItemId);
+  const traceparent = forwardedTraceparent(input.traceparent);
+  const traceOptions = traceparent === undefined ? undefined : { traceparent };
 
   const admitted = await deps.admit({
     case_id: input.caseId,
@@ -567,7 +587,7 @@ export async function handOffDelegatedStep(deps: DelegatedStepDeps, input: Deleg
       assignmentRef,
       sessionId: input.delegateSessionId,
       ...(input.delegateTaskId !== undefined && input.delegateTaskId !== "" ? { taskId: input.delegateTaskId } : {}),
-    } as unknown as Json), input.timeoutMs ?? DEFAULT_WORKSHOP_TIMEOUT_MS);
+    } as unknown as Json, traceOptions), input.timeoutMs ?? DEFAULT_WORKSHOP_TIMEOUT_MS);
   } catch (error) {
     const failure = workshopFailure(error, { write: true });
     return { kind: "refused", stage: "workshop-admit", code: failure.kind, words: `Workshop admission refused: ${failure.kind === "ok" ? "the workshop did not admit the assignment" : failure.words}` };
@@ -579,7 +599,7 @@ export async function handOffDelegatedStep(deps: DelegatedStepDeps, input: Deleg
   }
   let runId: string | null = null;
   try {
-    const started = await guarded(startAssignedRun({ caller: delegateCaller, assignmentRef, idempotencyKey: caseAssignmentId }), input.timeoutMs ?? DEFAULT_WORKSHOP_TIMEOUT_MS);
+    const started = await guarded(startAssignedRun({ caller: delegateCaller, assignmentRef, idempotencyKey: caseAssignmentId, ...(traceparent === undefined ? {} : { traceparent }) }), input.timeoutMs ?? DEFAULT_WORKSHOP_TIMEOUT_MS);
     const got = typeof started === "object" && started !== null && !Array.isArray(started) ? (started as { runId?: unknown }).runId : undefined;
     runId = typeof got === "string" ? got : null;
   } catch (error) {
