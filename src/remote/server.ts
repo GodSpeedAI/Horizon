@@ -15,6 +15,7 @@ import {
   SESSIONS,
   WebAuthnError,
   assertionOptions,
+  b64url,
   equalBytes,
   fromB64url,
   newChallenge,
@@ -27,10 +28,11 @@ import {
   type VerifiedRegistration,
 } from "@godspeedai/cognate-identity";
 import { auditRemote, addDevice, listDevices, roleOf, updateDevice, type RemoteDevice } from "../capabilities/remote-records.ts";
-import { confirmWithProof, describe as describePending } from "../capabilities/pending-confirmations.ts";
+import { abandon as abandonPending, confirmWithProof, describe as describePending, stateOf as pendingStateOf } from "../capabilities/pending-confirmations.ts";
 import {
   addDeviceDecideOutcome,
   deviceDecideOutcomeOf,
+  deviceDecideRequestOf,
   isDeviceDecideOperation,
   type DeviceDecideOutcome,
 } from "../capabilities/remote-decide-records.ts";
@@ -174,6 +176,12 @@ export interface RemoteDeps {
     readonly message: string;
     readonly operation?: string;
   }>;
+  /**
+   * A cheap change marker for the decide cards (#141 S4 events): local store facts only, so
+   * the one-second SSE tick never rereads every case from the keeper just to learn whether
+   * a lesson was proposed, a hold released or a decision recorded.
+   */
+  readonly decideCardsMarker?: () => Promise<string>;
   /** The P2 cards a phone may decide (#141 S4), for the phone snapshot: server-resolved, preview pinned. */
   readonly decideCards?: () => Promise<
     readonly {
@@ -272,6 +280,16 @@ async function bodyOf(request: Request): Promise<Record<string, unknown> | null>
 
 function hashed(text: string): Uint8Array {
   return new Uint8Array(createHash("sha256").update(text).digest());
+}
+
+/**
+ * The challenge a device decision's passkey proof must sign: bound to this one pending
+ * record, not just its operation digest. Two starts for the same card/choice/preview produce
+ * equal digests but different pending ids, so deriving from both keeps an unused assertion
+ * from one ceremony from verifying for another.
+ */
+export function decideChallengeOf(pendingId: string, operationDigest: string): Uint8Array {
+  return new Uint8Array(createHash("sha256").update(fromB64url(operationDigest)).update(`:${pendingId}`).digest());
 }
 
 /** The bootstrap file `godspeed pair --bootstrap` writes (#141 S3c/S7): a verifier, never the token. */
@@ -912,7 +930,22 @@ export class RemoteController {
     if (this.deps.workbench === undefined || this.deps.workbench === null) {
       return refusal(503, "workbench_not_configured", "REMOTE: no workshop is configured on this desktop, so /workbench is not available.");
     }
-    return proxyWorkbenchRequest(request, this.deps.workbench, server);
+    // A websocket stream is bound to the operator session that authorized its upgrade: the
+    // bridge re-checks that session (and its expiry) instead of forwarding on an
+    // already-revoked session's stream.
+    const isUpgrade = (request.headers.get("upgrade") ?? "").toLowerCase() === "websocket";
+    const binding = isUpgrade
+      ? {
+          sessionId: resolved.session.sid,
+          expiresAt: Date.parse(resolved.session.expiresAt),
+          isLive: async (): Promise<boolean> => {
+            const stored = await identityStoreOf(this.deps.store).getRecord(SESSIONS, resolved.session.sid);
+            const record = stored?.value as SessionRecord | undefined;
+            return record?.status === "active" && Date.parse(record.expiresAt) > this.clock();
+          },
+        }
+      : undefined;
+    return proxyWorkbenchRequest(request, this.deps.workbench, server, binding);
   }
 
   /**
@@ -1062,17 +1095,18 @@ export class RemoteController {
     const reason = typeof body.reason === "string" ? body.reason : null;
     const begun = await this.deps.beginDeviceDecide({ card_id, choice, preview_code, records, reason, deviceId: session.session.deviceId ?? session.session.sid });
     if (!begun.ok) {
-      await this.audit(session, "decide", `refused:${begun.code}`, now);
+      await this.auditBestEffort(session, "decide", `refused:${begun.code}`, now);
       return refusal(begun.status, begun.code, begun.message);
     }
     const device = await this.liveDevice();
+    const challenge = decideChallengeOf(begun.pending_id, begun.digest);
     const options = assertionOptions({
-      challenge: fromB64url(begun.digest),
+      challenge,
       rpId: this.rpId,
       credentialIds: device === null ? [] : [device.credential_id],
     });
-    await this.audit(session, "decide", `started:${begun.operation}`, now);
-    return json(200, { pending_id: begun.pending_id, operation: begun.operation, digest: begun.digest, challenge: begun.digest, expires_at: begun.expires_at, options });
+    await this.auditBestEffort(session, "decide", `started:${begun.operation}`, now);
+    return json(200, { pending_id: begun.pending_id, operation: begun.operation, digest: begun.digest, challenge: b64url(challenge), expires_at: begun.expires_at, options });
   }
 
   /**
@@ -1092,50 +1126,120 @@ export class RemoteController {
     const extra = unknownField(body, ["pending_id", "credential"]);
     if (extra !== null) return refusal(400, "unknown_field", `REMOTE: that decision does not take ${extra}. Nothing was done.`);
     const pendingId = typeof body.pending_id === "string" ? body.pending_id : "";
-    const credential = body.credential as Parameters<typeof verifyAssertion>[0] | undefined;
+    const credentialRaw: unknown = body.credential;
     return this.serial(async () => {
-      const recorded = await deviceDecideOutcomeOf(this.deps.store, pendingId);
-      if (recorded !== null && recorded.tenant === this.deps.tenant) return json(recorded.status, recorded.body);
+      // Re-read the clock and the session inside the queue: time spent waiting behind another
+      // finish must not let an expired decision be proved, and a session signed out (or
+      // replaced) while this request waited must not proceed on the entry-time resolution.
+      const finishNow = this.clock();
+      const resolvedNow = await this.deps.identity.resolveSession(cookieOf(request));
+      if (
+        resolvedNow === undefined ||
+        resolvedNow.session.sid !== session.session.sid ||
+        resolvedNow.session.deviceId !== session.session.deviceId ||
+        resolvedNow.operator.tenant !== this.deps.identityTenant
+      ) {
+        return refusal(401, "not_signed_in", "Use your passkey to continue.");
+      }
       const device = await this.liveDevice();
       if (device === null || device.device_id !== session.session.deviceId) return refusal(401, "not_signed_in", "Use your passkey to continue.");
       const descriptor = pendingId === "" ? null : await describePending(this.deps.store, pendingId);
       if (descriptor === null || descriptor.tenant !== this.deps.tenant) return refusal(404, "decide_unknown", "REMOTE: no waiting device decision has that id. Nothing was done.");
+      // Ownership before replay or proof: only the device that started this decision may
+      // receive its recorded result or prove it. A replacement phone gets neither.
+      const requestRow = await deviceDecideRequestOf(this.deps.store, pendingId);
+      if (requestRow !== null && requestRow.tenant === this.deps.tenant && requestRow.device_id !== device.device_id) {
+        await this.auditBestEffort(session, "decide", "refused:decide_device_mismatch", finishNow);
+        return refusal(403, "decide_device_mismatch", "REMOTE: that device decision was started by another phone. Nothing was done.");
+      }
+      const recorded = await deviceDecideOutcomeOf(this.deps.store, pendingId);
+      if (recorded !== null && recorded.tenant === this.deps.tenant) {
+        if (recorded.device_id !== undefined && recorded.device_id !== device.device_id) {
+          await this.auditBestEffort(session, "decide", "refused:decide_device_mismatch", finishNow);
+          return refusal(403, "decide_device_mismatch", "REMOTE: that device decision was started by another phone. Nothing was done.");
+        }
+        return json(recorded.status, recorded.body);
+      }
+      if (requestRow === null || requestRow.tenant !== this.deps.tenant) {
+        // A pending proof with no durable start request was not opened by device decide
+        // start (which writes the row before returning the pending id): refuse it unknown
+        // rather than proving a record nobody owns.
+        return refusal(404, "decide_unknown", "REMOTE: no waiting device decision has that id. Nothing was done.");
+      }
       if (!isDeviceDecideOperation(descriptor.operation_id)) {
-        await this.audit(session, "decide", "refused:wrong_op_class", now);
+        await this.auditBestEffort(session, "decide", "refused:wrong_op_class", finishNow);
         return refusal(403, "wrong_op_class", "REMOTE: device decisions cover only P2 lessons and your own case steps. Escalations, case approvals and settlements stay on the desktop. Nothing was done.");
       }
       if (this.deps.executeDeviceDecide === undefined) return refusal(503, "decide_unavailable", "REMOTE: device decisions are not wired in this build. Nothing was done.");
-      if (credential === undefined || (credential as { id?: unknown }).id !== device.credential_id) {
+      if (credentialRaw === null || typeof credentialRaw !== "object") {
+        return refusal(401, "passkey_refused", "The passkey was not recognised as this phone's passkey. Nothing was done.");
+      }
+      const credential = credentialRaw as Parameters<typeof verifyAssertion>[0];
+      if ((credential as { id?: unknown }).id !== device.credential_id) {
         return refusal(401, "passkey_refused", "The passkey was not recognised as this phone's passkey. Nothing was done.");
       }
       const identityDevice = (await this.deps.identity.listDevices(this.deps.identityTenant, this.deps.operator)).find(
         (candidate) => candidate.credentialId === device.credential_id && candidate.revokedAt === null,
       );
       if (identityDevice === undefined) return refusal(401, "passkey_refused", "The phone's passkey is not enrolled with the identity service.");
-      let signedCount: number | null = null;
-      const confirmed = await confirmWithProof(
-        this.deps.store,
-        { tenant: this.deps.tenant, pendingId, now: new Date(now), reason: "device P2 decide authorized by a user-verified passkey" },
-        async (pending) => {
-          const verified = await verifyAssertion(credential, {
-            challenge: fromB64url(pending.operation_digest),
-            origin: this.origin,
-            rpId: this.rpId,
-            publicKey: identityDevice.publicKey,
-            signCount: Math.max(identityDevice.signCount, device.sign_count),
-          });
-          signedCount = verified.signCount;
-        },
-      );
-      if (!confirmed.ok) {
-        await this.audit(session, "decide", `refused:${confirmed.code}`, now);
-        if (confirmed.code === "expired") return refusal(410, "decide_expired", "REMOTE: that device decision expired before it was proved. Nothing was done.");
-        if (confirmed.code === "unverified") return refusal(401, "passkey_refused", "REMOTE: the passkey proof did not verify for that decision. Nothing was done.");
-        if (confirmed.code === "unknown") return refusal(404, "decide_unknown", "REMOTE: no waiting device decision has that id. Nothing was done.");
+      const head = await pendingStateOf(this.deps.store, pendingId);
+      const expired = finishNow > Date.parse(descriptor.expires_at);
+      if (head === "applied") {
+        // Reconcile: a prior attempt applied the effect but its outcome record failed. The
+        // executor replays idempotently (same keeper request id / already-decided lesson);
+        // expiry no longer gates recording an outcome that already happened in-window.
+      } else if (expired) {
+        await abandonPending(this.deps.store, pendingId, new Date(finishNow), "device decision expired before it was proved");
+        await this.auditBestEffort(session, "decide", "refused:expired", finishNow);
+        return refusal(410, "decide_expired", "REMOTE: that device decision expired before it was proved. Nothing was done.");
+      } else if (head === "pending") {
+        let signedCount: number | null = null;
+        const confirmed = await confirmWithProof(
+          this.deps.store,
+          { tenant: this.deps.tenant, pendingId, now: new Date(finishNow), reason: "device P2 decide authorized by a user-verified passkey" },
+          async (pending) => {
+            const verified = await verifyAssertion(credential, {
+              challenge: decideChallengeOf(pendingId, pending.operation_digest),
+              origin: this.origin,
+              rpId: this.rpId,
+              publicKey: identityDevice.publicKey,
+              signCount: Math.max(identityDevice.signCount, device.sign_count),
+            });
+            signedCount = verified.signCount;
+          },
+        );
+        if (!confirmed.ok) {
+          await this.auditBestEffort(session, "decide", `refused:${confirmed.code}`, finishNow);
+          if (confirmed.code === "expired") return refusal(410, "decide_expired", "REMOTE: that device decision expired before it was proved. Nothing was done.");
+          if (confirmed.code === "unverified") return refusal(401, "passkey_refused", "REMOTE: the passkey proof did not verify for that decision. Nothing was done.");
+          if (confirmed.code === "unknown") return refusal(404, "decide_unknown", "REMOTE: no waiting device decision has that id. Nothing was done.");
+          return refusal(409, "decide_not_pending", "REMOTE: that device decision is no longer waiting. Nothing was done.");
+        }
+        if (signedCount !== null) {
+          try {
+            await updateDevice(this.deps.store, device.device_id, { sign_count: signedCount, last_seen: new Date(finishNow).toISOString() });
+          } catch {
+            // The proof is confirmed but its sign-count write failed: the request stays
+            // resumable (confirmed head) and a retry of this finish resumes it below.
+            await this.auditBestEffort(session, "decide", "resumable:sign_count_unrecorded", finishNow);
+            return refusal(503, "decide_unavailable", "REMOTE: the passkey proof verified but recording it failed. Retry the same finish to resume this decision; nothing was dispatched yet.");
+          }
+        }
+      } else if (head === "confirmed") {
+        // Resume: the proof verified in an earlier attempt and only its follow-up failed.
+        // The executor's consume compare-and-swap still guarantees a single dispatch.
+      } else if (head === "expired") {
+        return refusal(410, "decide_expired", "REMOTE: that device decision expired before it was proved. Nothing was done.");
+      } else {
         return refusal(409, "decide_not_pending", "REMOTE: that device decision is no longer waiting. Nothing was done.");
       }
-      if (signedCount !== null) await updateDevice(this.deps.store, device.device_id, { sign_count: signedCount, last_seen: new Date(now).toISOString() });
-      const executed = await this.deps.executeDeviceDecide({ pending_id: pendingId, deviceId: device.device_id });
+      let executed: Awaited<ReturnType<NonNullable<RemoteDeps["executeDeviceDecide"]>>>;
+      try {
+        executed = await this.deps.executeDeviceDecide({ pending_id: pendingId, deviceId: device.device_id });
+      } catch {
+        await this.auditBestEffort(session, "decide", "resumable:dispatch_failed", finishNow);
+        return refusal(503, "decide_unavailable", "REMOTE: the decision could not be completed. Retry the same finish to resume it; it will not be applied twice.");
+      }
       const outcomeBody = {
         ok: executed.ok,
         code: executed.code,
@@ -1143,11 +1247,40 @@ export class RemoteController {
         operation: executed.operation ?? descriptor.operation_id,
         pending_id: pendingId,
       };
-      const outcome: DeviceDecideOutcome = { pending_id: pendingId, tenant: this.deps.tenant, status: executed.status, body: outcomeBody, recorded_at: new Date(now).toISOString() };
-      await addDeviceDecideOutcome(this.deps.store, outcome);
-      await this.audit(session, "decide", executed.ok ? `executed:${outcomeBody.operation}` : `refused:${executed.code}`, now);
+      const outcome: DeviceDecideOutcome = {
+        pending_id: pendingId,
+        tenant: this.deps.tenant,
+        device_id: device.device_id,
+        status: executed.status,
+        body: outcomeBody,
+        recorded_at: new Date(finishNow).toISOString(),
+      };
+      const recording = await addDeviceDecideOutcome(this.deps.store, outcome);
+      if (!recording.recorded) {
+        if (recording.existing !== null && recording.existing.tenant === this.deps.tenant && (recording.existing.device_id === undefined || recording.existing.device_id === device.device_id)) {
+          return json(recording.existing.status, recording.existing.body);
+        }
+        // No durable receipt exists, so no durable result is reported: the retry reconciles
+        // through the executor's idempotent replay instead of dispatching twice.
+        await this.auditBestEffort(session, "decide", "resumable:outcome_unrecorded", finishNow);
+        return refusal(503, "decide_unavailable", "REMOTE: the decision outcome could not be recorded, so this result is not durable. Retry the same finish to reconcile it; the keeper will not apply it twice.");
+      }
+      await this.auditBestEffort(session, "decide", executed.ok ? `executed:${outcomeBody.operation}` : `refused:${executed.code}`, finishNow);
       return json(executed.status, outcomeBody);
     });
+  }
+
+  /**
+   * A remote audit that must never mask the authoritative answer: start and finish already
+   * hold a durable pending/outcome record when they audit, so an audit insert failure is
+   * reported separately (console, no payloads) instead of hiding a saved result behind 500.
+   */
+  private async auditBestEffort(session: ResolvedSession, action: string, outcome: string, now: number): Promise<void> {
+    try {
+      await this.audit(session, action, outcome, now);
+    } catch (error) {
+      console.error(`REMOTE: decide audit failed (${outcome}): ${error instanceof Error ? error.name : "unknown"}`);
+    }
   }
 
   /** The phone's home: the same canonical reads the cockpit makes, shaped for a narrow screen. */
@@ -1197,7 +1330,12 @@ export class RemoteController {
           beat += 1;
           const position = await this.deps.position();
           const digest = createHash("sha256").update(JSON.stringify(await this.deps.chrome())).digest("hex").slice(0, 16);
-          const marker = `${position}-${digest}`;
+          // The decide-cards marker is local-store facts only (lessons, holds, decisions), so
+          // a proposed lesson or released hold signals the phone without the tick rereading
+          // every case from the keeper.
+          const decideMarker =
+            this.deps.decideCardsMarker === undefined ? "" : await this.deps.decideCardsMarker().catch(() => "unavailable");
+          const marker = `${position}-${digest}-${decideMarker}`;
           if (marker !== sent) {
             sent = marker;
             write(`id: ${marker}\nevent: state\ndata: ${JSON.stringify({ position })}\n\n`);

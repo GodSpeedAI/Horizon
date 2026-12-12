@@ -123,7 +123,7 @@ import { buildDecide, waitingCount, type CaseApprovals, type HumanStepInput } fr
 import { conflictLogLines } from "./ui/desk/conflict-model.ts";
 import { addItem, advance as caseAdvance, assignmentBindingGet, assignmentDelegateAdmit, commit as caseCommit, detailsOf, entryOptions, approvalList, caseDigest, caseSteps, decide as caseKeeperDecide, humanTaskComplete, listCases, preflight as casePreflight, reasonOf, runGet, type CaseKeeper, type CaseLine, type RecordDigest, type TemplateLine } from "./adapters/sea-forge-case.ts";
 import { settlementsForCase } from "./adapters/sea-settlements.ts";
-import { activeHolds, checkReason, putHold, recordDecision } from "./capabilities/decisions.ts";
+import { activeHolds, checkReason, decisionsFor, putHold, recordDecision } from "./capabilities/decisions.ts";
 import { recordRefusal } from "./capabilities/refusals.ts";
 import { caseItems, costSource, orderWork, sessionItems, type AcceptedKnowledge, type WorkData } from "./ui/desk/work-build.ts";
 import { readLedgerDay } from "./adapters/ledger-day.ts";
@@ -131,7 +131,7 @@ import { recordReader, type RecordReader } from "./adapters/realitytrace-economi
 import { buildExport, chooseStandIns, writeExport } from "./exports/export.ts";
 import { resourcePath } from "./runtime/resource-root.ts";
 import { clearedSessionCookie, createDeskPairing, NOT_PAIRED_WORDS, PAIR_FIRST_WORDS, PairingNeedsTerminal, printPairingCode } from "./desk/pairing.ts";
-import { abandon as abandonPending, applyConfirmed, gate as confirmationGate, openAwaitingProof, type ConsumeResult } from "./capabilities/pending-confirmations.ts";
+import { abandon as abandonPending, applyConfirmed, gate as confirmationGate, openAwaitingProof, stateOf as pendingStateOf, type ConsumeResult } from "./capabilities/pending-confirmations.ts";
 import {
   addDeviceDecideRequest,
   DEVICE_DECIDE_TARGETS,
@@ -2308,6 +2308,8 @@ export async function createApplication(
     readonly previewCode: string;
     readonly source: "desk" | "device";
     readonly pendingId?: string;
+    /** The keeper request id captured at device-decide start, so a reconcile retry replays the same attempt. */
+    readonly keeperRequestId?: string;
     readonly now: Date;
   }): Promise<DecideEffectResult> {
     const store = runtime.runtime.store;
@@ -2330,7 +2332,25 @@ export async function createApplication(
         // The phone's UV proof already confirmed this pending record; consuming it here is the
         // one compare-and-swap that lets the effect run, and a second execution cannot pass it.
         const consumed = input.pendingId !== undefined && (await applyConfirmed(store, input.pendingId, now, "device decide consumed its user-verified pending record"));
-        if (!consumed) return failed(409, "decide_not_pending", "That device decision was already used or is no longer waiting. Nothing was done.");
+        if (!consumed) {
+          // Reconcile: a prior attempt applied the confirmation and the effect, but its outcome
+          // record failed. If the lesson already shows this exact decision, report it done
+          // again without deciding twice; if it is still proposed, fall through and decide it.
+          if (input.pendingId !== undefined && (await pendingStateOf(store, input.pendingId)) === "applied") {
+            const wanted = choice === "accept" ? "active" : "rejected";
+            const lesson = (await listLessons(store, caller.tenant)).find((candidate) => candidate.lesson_id === card.id);
+            if (lesson?.status === wanted) {
+              await audit(wanted === "active" ? "lesson_active" : "lesson_rejected");
+              return { kind: "done", message: wanted === "active" ? "Lesson accepted. It is now active, recorded with your name and the time." : "Lesson rejected. It will not become active." };
+            }
+            if (lesson !== undefined && lesson.status !== "proposed") {
+              await audit("refused");
+              return failed(409, "refused", `That lesson was already decided (${lesson.status}).`);
+            }
+          } else {
+            return failed(409, "decide_not_pending", "That device decision was already used or is no longer waiting. Nothing was done.");
+          }
+        }
       }
       const decided = await decideLesson(store, { lesson_id: card.id, choice: choice === "accept" ? "accept" : "reject", person: caller.actor.id, now });
       if (!decided.ok) {
@@ -2350,17 +2370,27 @@ export async function createApplication(
     // case's version again right now and refuses locally if it is not the one the card pinned: on the desk the card resolved
     // in this request pins it; on the phone the records proved at start pin it.
     const pinned = input.source === "desk" ? card.preview.records[0] : input.sentRecords[0];
-    const fresh = await caseDigest(caseKeeper, caseId);
-    if (fresh.kind !== "ok") return failed(fresh.kind === "stale" ? 409 : fresh.kind === "refused" ? 409 : 502, fresh.kind, fresh.kind === "stale" ? REFUSED_OLD : fresh.words, detailsOf(fresh));
-    if (pinned === undefined || fresh.value.digest === null || fresh.value.digest.expected_digest !== pinned.expected_digest) {
-      return failed(409, "preview_out_of_date", "Preview out of date. This case changed after you looked at it. Nothing was done. Look at the new preview and decide again.");
+    // Reconcile mode (device only): a prior attempt already applied this pending record, so
+    // its effect may already be with the keeper. The fresh-digest pin check is skipped and
+    // the same keeper request id replays instead of applying twice.
+    let reconcile = false;
+    if (input.source === "device" && input.pendingId !== undefined && (await pendingStateOf(store, input.pendingId)) === "applied") reconcile = true;
+    if (!reconcile) {
+      const fresh = await caseDigest(caseKeeper, caseId);
+      if (fresh.kind !== "ok") return failed(fresh.kind === "stale" ? 409 : fresh.kind === "refused" ? 409 : 502, fresh.kind, fresh.kind === "stale" ? REFUSED_OLD : fresh.words, detailsOf(fresh));
+      if (pinned === undefined || fresh.value.digest === null || fresh.value.digest.ref !== pinned.ref || fresh.value.digest.expected_digest !== pinned.expected_digest) {
+        return failed(409, "preview_out_of_date", "Preview out of date. This case changed after you looked at it. Nothing was done. Look at the new preview and decide again.");
+      }
     }
-    if (input.source === "device") {
+    if (input.source === "device" && !reconcile) {
       const consumed = input.pendingId !== undefined && (await applyConfirmed(store, input.pendingId, now, "device decide consumed its user-verified pending record"));
-      if (!consumed) return failed(409, "decide_not_pending", "That device decision was already used or is no longer waiting. Nothing was done.");
+      if (!consumed) {
+        if (input.pendingId !== undefined && (await pendingStateOf(store, input.pendingId)) === "applied") reconcile = true;
+        else return failed(409, "decide_not_pending", "That device decision was already used or is no longer waiting. Nothing was done.");
+      }
     }
     const humanBase = `horizon:human:${caseId}:${itemId}`;
-    const humanId = await requestIdFor(store, caller.tenant, humanBase);
+    const humanId = input.keeperRequestId ?? (await requestIdFor(store, caller.tenant, humanBase));
     const result = await humanTaskComplete(caseKeeper, { case_id: caseId, item_id: itemId, justification: reason, request_id: humanId });
     if (result.kind === "stale" || result.kind === "refused") await attemptRefused(store, caller.tenant, humanBase, humanId);
     if (result.kind === "ok") {
@@ -2417,12 +2447,26 @@ export async function createApplication(
     if (refusalCheck.refusal !== null) return refuse(403, "refused", refusalWords(refusalCheck.refusal));
     if (card.held !== null) return refuse(409, "held", "This one is on hold. Release the hold first.");
     if (input.preview_code !== card.preview.code) return refuse(409, "preview_out_of_date", "Preview out of date. What this decision shows changed while you were looking. Nothing was done. Look at the new preview and decide again.");
+    // The case pins are part of what was proved: a human step whose submitted records do not
+    // exactly match the server preview (by ref and digest) must not open a proof it can never
+    // redeem. A lesson's empty record list stays valid.
+    const submittedRecords = input.records.map((record) => ({ ref: record.ref, expected_digest: record.expected_digest }));
+    if (operation === "device.case.task.complete" && JSON.stringify(submittedRecords) !== JSON.stringify(card.preview.records)) {
+      return refuse(409, "preview_out_of_date", "Preview out of date. What this decision shows changed while you were looking. Nothing was done. Look at the new preview and decide again.");
+    }
     if (card.blocked !== null) return refuse(409, "blocked", card.blocked);
     const needsReason = operation === "device.case.task.complete" || (input.choice === "accept" && card.reason_for_accept);
     const reasonCheck = checkReason(input.reason);
     if (needsReason && !reasonCheck.ok) return refuse(400, "reason_needed", reasonCheck.message);
     const reason = reasonCheck.ok ? reasonCheck.reason : null;
-    const records = input.records.map((record) => ({ ref: record.ref, expected_digest: record.expected_digest }));
+    const records = submittedRecords;
+    // Capture the keeper attempt id now, so a reconcile retry after a failed outcome record
+    // replays this exact attempt instead of minting a new one.
+    const humanParts = operation === "device.case.task.complete" ? /^human:([^:]+):(.+)$/.exec(card.id) : null;
+    const keeperRequestId =
+      humanParts !== null && humanParts[1] !== undefined && humanParts[2] !== undefined
+        ? await requestIdFor(store, caller.tenant, `horizon:human:${humanParts[1]}:${humanParts[2]}`)
+        : undefined;
     const opened = await openAwaitingProof(store, {
       tenant: caller.tenant,
       operator: caller.actor.id,
@@ -2442,6 +2486,7 @@ export async function createApplication(
         preview_code: input.preview_code,
         records,
         reason,
+        ...(keeperRequestId !== undefined ? { keeper_request_id: keeperRequestId } : {}),
         created_at: now.toISOString(),
         expires_at: opened.expires_at,
       });
@@ -2477,34 +2522,77 @@ export async function createApplication(
     const refusalCheck = checkFrozenRefusal(operation, { route: "POST /m/api/decide/finish" });
     if (!refusalCheck.ok) return done(false, 503, "unavailable", refusalCheck.message, operation);
     if (refusalCheck.refusal !== null) return done(false, 403, "refused", refusalWords(refusalCheck.refusal), operation);
-    let state: DecideLookup;
-    try {
-      state = await decideState(await recentMoves());
-    } catch (error) {
-      return done(false, 503, "unavailable", `The decision could not be looked up, so nothing was done (${error instanceof Error ? error.message : String(error)}).`, operation);
-    }
-    const card = state.cards.find((candidate) => candidate.id === request.card_id);
-    if (card === undefined) return done(false, 404, "gone", "That decision is no longer waiting. It may have been answered somewhere else. Nothing was done.", operation);
-    if (resolveDispatchedOperation(identityCatalogOf(), "POST /m/api/decide/start", request.choice, deskCardKind(card)) !== operation) {
-      return done(false, 409, "preview_out_of_date", "Preview out of date. What this decision shows changed while you were looking. Nothing was done. Look at the new preview and decide again.", operation);
-    }
-    if (card.held !== null) return done(false, 409, "held", "This one is on hold. Release the hold first.", operation);
-    if (request.preview_code !== card.preview.code) return done(false, 409, "preview_out_of_date", "Preview out of date. What this decision shows changed while you were looking. Nothing was done. Look at the new preview and decide again.", operation);
-    if (card.blocked !== null) return done(false, 409, "blocked", card.blocked, operation);
-    const effect = await executeDecideEffect({
-      card,
-      operation: DEVICE_DECIDE_TARGETS[operation],
-      choice: request.choice,
-      reason: request.reason,
-      sentRecords: request.records,
-      previewCode: request.preview_code,
-      source: "device",
-      pendingId: request.pending_id,
-      now: clock(),
+    // Serialized with desk holds and panel writes: the final eligibility checks and the
+    // completion run inside the same panel queue the desk uses, so a hold committed while
+    // the keeper digest is read cannot be overtaken by the completion. The earlier lookup
+    // (at start, and this one only when the card has already gone in reconcile) is preview
+    // evidence, never the final authorization.
+    return panelCommand(async () => {
+      let state: DecideLookup;
+      try {
+        state = await decideState(await recentMoves());
+      } catch (error) {
+        return done(false, 503, "unavailable", `The decision could not be looked up, so nothing was done (${error instanceof Error ? error.message : String(error)}).`, operation);
+      }
+      const found = state.cards.find((candidate) => candidate.id === request.card_id);
+      const reconciling = (await pendingStateOf(runtime.runtime.store, request.pending_id)) === "applied";
+      if (found === undefined && !reconciling) return done(false, 404, "gone", "That decision is no longer waiting. It may have been answered somewhere else. Nothing was done.", operation);
+      // In reconcile the card may already be gone precisely because the prior attempt applied
+      // it; the executor then works from the durable request's own pins.
+      const card: DecisionCardData =
+        found ??
+        ({
+          id: request.card_id,
+          kind: operation === "device.lesson.decide" ? "lesson" : "human_step",
+          title: request.card_id,
+          held: null,
+          blocked: null,
+          preview: { code: request.preview_code, records: request.records },
+        } as unknown as DecisionCardData);
+      if (found !== undefined) {
+        if (resolveDispatchedOperation(identityCatalogOf(), "POST /m/api/decide/start", request.choice, deskCardKind(card)) !== operation) {
+          return done(false, 409, "preview_out_of_date", "Preview out of date. What this decision shows changed while you were looking. Nothing was done. Look at the new preview and decide again.", operation);
+        }
+        if (card.held !== null) return done(false, 409, "held", "This one is on hold. Release the hold first.", operation);
+        if (request.preview_code !== card.preview.code) return done(false, 409, "preview_out_of_date", "Preview out of date. What this decision shows changed while you were looking. Nothing was done. Look at the new preview and decide again.", operation);
+        if (card.blocked !== null) return done(false, 409, "blocked", card.blocked, operation);
+      }
+      const effect = await executeDecideEffect({
+        card,
+        operation: DEVICE_DECIDE_TARGETS[operation],
+        choice: request.choice,
+        reason: request.reason,
+        sentRecords: request.records,
+        previewCode: request.preview_code,
+        source: "device",
+        pendingId: request.pending_id,
+        ...(request.keeper_request_id !== undefined ? { keeperRequestId: request.keeper_request_id } : {}),
+        now: clock(),
+      });
+      if (effect.kind === "done") return done(true, 200, "decided", effect.message, operation);
+      if (effect.kind === "awaiting_confirmation") return done(false, 409, "decide_not_pending", "That device decision was not confirmed by a passkey proof. Nothing was done.", operation);
+      return done(false, effect.status, effect.outcome, effect.message, operation);
     });
-    if (effect.kind === "done") return done(true, 200, "decided", effect.message, operation);
-    if (effect.kind === "awaiting_confirmation") return done(false, 409, "decide_not_pending", "That device decision was not confirmed by a passkey proof. Nothing was done.", operation);
-    return done(false, effect.status, effect.outcome, effect.message, operation);
+  }
+
+  /**
+   * A cheap decide-cards change marker (#141 events): local store facts only — proposed
+   * lesson ids, active hold card ids, and the decision audit tail count — so a proposed
+   * lesson, a released hold or a recorded decision signals the phone on its next tick
+   * without rereading every case from the keeper.
+   */
+  async function deviceDecideCardsMarker(): Promise<string> {
+    const store = runtime.runtime.store;
+    const [lessons, holds, decisions] = await Promise.all([
+      listLessons(store, caller.tenant, "proposed"),
+      activeHolds(store, caller.tenant),
+      decisionsFor(store, caller.tenant),
+    ]);
+    const tail = decisions
+      .slice(-3)
+      .map((decision) => `${decision.card_id}:${decision.choice}:${decision.outcome}:${decision.at}`)
+      .join(",");
+    return `${lessons.map((lesson) => lesson.lesson_id).join(",")}|${[...holds.keys()].sort().join(",")}|${decisions.length}:${tail}`;
   }
 
   /** The P2 cards the phone snapshot offers (#141 S4): lessons and own case steps, preview pinned, nothing held or blocked. */
@@ -3976,6 +4064,7 @@ export async function createApplication(
     beginDeviceDecide: (input) => beginDeviceDecide(input),
     executeDeviceDecide: (input) => executeDeviceDecide(input),
     decideCards: () => deviceDecideCards(),
+    decideCardsMarker: () => deviceDecideCardsMarker(),
     // The /workbench proxy (#141 S5): the existing workshop config names the loopback
     // target and its key file; the key is read at request time by the proxy, never held.
     workbench: loaded.config.workshop === undefined ? null : { target: loaded.config.workshop.url, readToken: () => workshopKeyToken(loaded.config.workshop!.key_path) },

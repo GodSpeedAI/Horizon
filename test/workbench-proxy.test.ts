@@ -289,4 +289,41 @@ describe("workbench proxy through the remote listener (operator only)", () => {
     });
     expect(unauthenticated.status).toBe(401);
   });
+
+  test("an open stream closes when its operator session is revoked", async () => {
+    const client = new WebSocket(`${origin.replace("http://", "ws://")}/workbench/browser/stream`, {
+      headers: { cookie: operatorCookie },
+    } as unknown as string[]);
+    const received: string[] = [];
+    const closed = new Promise<void>((resolve) => {
+      client.onclose = () => resolve();
+    });
+    const opened = new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("ws open timed out")), 5_000);
+      client.onopen = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      client.onerror = () => {
+        clearTimeout(timer);
+        reject(new Error("ws error before open"));
+      };
+    });
+    client.onmessage = (event) => {
+      received.push(String(event.data));
+    };
+    await opened;
+    client.send("before-revoke");
+    await Bun.sleep(400);
+    expect(received).toContain("echo:before-revoke");
+    const token = /__Host-hz_remote=([^;]+)/.exec(operatorCookie)![1]!;
+    const resolved = await rig.identity.resolveSession(token);
+    expect(resolved).toBeDefined();
+    await rig.identity.revokeSession(resolved!.session.sid, "test sign-out");
+    client.send("after-revoke");
+    const exited = await Promise.race([closed.then(() => true), Bun.sleep(4_000).then(() => false)]);
+    expect(exited).toBe(true);
+    expect(received).not.toContain("echo:after-revoke");
+    client.close();
+  });
 });

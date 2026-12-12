@@ -47,6 +47,8 @@ export interface DeviceDecideRequest {
   readonly preview_code: string;
   readonly records: readonly { readonly ref: string; readonly expected_digest: string }[];
   readonly reason: string | null;
+  /** The keeper request id computed at start for a case completion, so a reconcile retry replays the same attempt. */
+  readonly keeper_request_id?: string;
   readonly created_at: string;
   readonly expires_at: string;
 }
@@ -55,6 +57,8 @@ export interface DeviceDecideRequest {
 export interface DeviceDecideOutcome {
   readonly pending_id: string;
   readonly tenant: string;
+  /** The device that started (and therefore owns) this decision; replay requires the same device. */
+  readonly device_id?: string;
   readonly status: number;
   readonly body: {
     readonly ok: boolean;
@@ -78,16 +82,24 @@ export async function deviceDecideRequestOf(store: DurableStore, pendingId: stri
   return row === undefined ? null : (row.value as unknown as DeviceDecideRequest);
 }
 
-export async function addDeviceDecideOutcome(store: DurableStore, outcome: DeviceDecideOutcome): Promise<boolean> {
+export type AddOutcomeResult = { readonly recorded: true } | { readonly recorded: false; readonly existing: DeviceDecideOutcome | null };
+
+/**
+ * Records the outcome once. A failed insert is distinguished from a verified existing
+ * receipt: on failure the stored row is re-read, so the caller can tell "already recorded,
+ * replay that" from "nothing durable was written" and must not report a durable result in
+ * the second case.
+ */
+export async function addDeviceDecideOutcome(store: DurableStore, outcome: DeviceDecideOutcome): Promise<AddOutcomeResult> {
   try {
     await store.commit({
       appends: [],
       records: [{ collection: DEVICE_DECIDE_OUTCOME_COLLECTION, id: outcome.pending_id, expectedVersion: 0, value: outcome as unknown as { readonly [key: string]: Json } }],
     });
-    return true;
+    return { recorded: true };
   } catch {
-    // A recorded outcome already exists for this pending record: the first recording stands.
-    return false;
+    const existing = await deviceDecideOutcomeOf(store, outcome.pending_id).catch(() => null);
+    return { recorded: false, existing };
   }
 }
 

@@ -29,6 +29,8 @@ export interface Rig {
     readonly executeDeviceDecide?: RemoteDeps["executeDeviceDecide"];
     /** The /workbench proxy seam (#141 S5). */
     readonly workbench?: RemoteDeps["workbench"];
+    /** The cheap decide-cards change marker seam (#141 S4 events). */
+    readonly decideCardsMarker?: RemoteDeps["decideCardsMarker"];
     readonly resolveCommand?: RemoteDeps["resolveCommand"];
   }): RemoteController;
 }
@@ -54,6 +56,7 @@ export async function remoteRig(store: DurableStore): Promise<Rig> {
       ...(options.beginDeviceDecide !== undefined ? { beginDeviceDecide: options.beginDeviceDecide } : {}),
       ...(options.executeDeviceDecide !== undefined ? { executeDeviceDecide: options.executeDeviceDecide } : {}),
       ...(options.workbench !== undefined ? { workbench: options.workbench } : {}),
+      ...(options.decideCardsMarker !== undefined ? { decideCardsMarker: options.decideCardsMarker } : {}),
     };
     return new RemoteController({ port: 0, publicUrl: null, bootstrapFile: options.bootstrapFile ?? null }, deps, options.clock);
   };

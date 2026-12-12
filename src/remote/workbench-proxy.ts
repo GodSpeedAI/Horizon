@@ -62,6 +62,12 @@ export interface WorkbenchSocketData {
   readonly token: string;
   readonly path: string;
   readonly search: string;
+  /** The operator session that authorized this upgrade, when bound (#141 session-end close). */
+  readonly sessionId?: string;
+  /** That session's expiry (epoch ms); the bridge closes at expiry even with no traffic. */
+  readonly sessionExpiresAt?: number;
+  /** Re-checks the bound session; a false answer closes both sides instead of forwarding. */
+  readonly sessionLive?: () => Promise<boolean>;
 }
 
 type Bytes = Uint8Array<ArrayBuffer>;
@@ -69,6 +75,9 @@ type Bytes = Uint8Array<ArrayBuffer>;
 interface Bridge {
   upstream: WebSocket | null;
   readonly queue: (string | Bytes)[];
+  closed: boolean;
+  timer: ReturnType<typeof setTimeout> | null;
+  poll: ReturnType<typeof setInterval> | null;
 }
 
 const bridges = new WeakMap<object, Bridge>();
@@ -94,10 +103,47 @@ function asBytes(message: string | Uint8Array | ArrayBuffer | Blob): Promise<str
   return message.arrayBuffer().then((buffer) => new Uint8Array(buffer));
 }
 
+function closeBridge(socket: SocketLike, bridge: Bridge): void {
+  if (bridge.closed) return;
+  bridge.closed = true;
+  if (bridge.timer !== null) clearTimeout(bridge.timer);
+  if (bridge.poll !== null) clearInterval(bridge.poll);
+  bridge.timer = null;
+  bridge.poll = null;
+  try {
+    socket.close(1008, "session ended");
+  } catch {
+    // Already closed.
+  }
+  try {
+    bridge.upstream?.close();
+  } catch {
+    // Already closed.
+  }
+}
+
 /** Opens the upstream client websocket for an upgraded browser socket and bridges both ways. */
 export function openWorkbenchSocket(socket: SocketLike): void {
-  const bridge: Bridge = { upstream: null, queue: [] };
+  const bridge: Bridge = { upstream: null, queue: [], closed: false, timer: null, poll: null };
   bridges.set(socket, bridge);
+  // Bind the stream to its authorizing session: close at expiry, and poll for revocation so
+  // an existing connection cannot outlive the session that authorized it.
+  if (socket.data.sessionExpiresAt !== undefined) {
+    const wait = Math.min(Math.max(socket.data.sessionExpiresAt - Date.now(), 0), 2_147_483_647);
+    bridge.timer = setTimeout(() => closeBridge(socket, bridge), wait);
+    bridge.timer.unref?.();
+  }
+  if (socket.data.sessionLive !== undefined) {
+    const isLive = socket.data.sessionLive;
+    bridge.poll = setInterval(() => {
+      void isLive()
+        .catch(() => false)
+        .then((live) => {
+          if (!live) closeBridge(socket, bridge);
+        });
+    }, 5_000);
+    bridge.poll.unref?.();
+  }
   let upstream: WebSocket;
   try {
     // The headers option is Bun's client-websocket extension; it is what lets the injected
@@ -106,11 +152,7 @@ export function openWorkbenchSocket(socket: SocketLike): void {
       headers: { authorization: `Bearer ${socket.data.token}` },
     } as unknown as string[]);
   } catch {
-    try {
-      socket.close(1011, "workbench upstream unavailable");
-    } catch {
-      // The browser side is already gone; nothing to close.
-    }
+    closeBridge(socket, bridge);
     return;
   }
   bridge.upstream = upstream;
@@ -126,13 +168,7 @@ export function openWorkbenchSocket(socket: SocketLike): void {
       }
     });
   };
-  const tearDown = (): void => {
-    try {
-      socket.close(1011, "workbench upstream closed");
-    } catch {
-      // Already closed.
-    }
-  };
+  const tearDown = (): void => closeBridge(socket, bridge);
   upstream.onerror = tearDown;
   upstream.onclose = tearDown;
 }
@@ -140,21 +176,33 @@ export function openWorkbenchSocket(socket: SocketLike): void {
 /** Forwards one browser message upstream, queueing it until the upstream socket opens. */
 export function workbenchSocketMessage(socket: SocketLike, message: string | Uint8Array): void {
   const bridge = bridges.get(socket);
-  if (bridge === undefined || bridge.upstream === null) return;
+  if (bridge === undefined || bridge.upstream === null || bridge.closed) return;
   const data: string | Bytes = typeof message === "string" ? message : asBytesValue(message);
-  if (bridge.upstream.readyState === WebSocket.OPEN) bridge.upstream.send(data);
-  else bridge.queue.push(data);
+  const forward = (): void => {
+    if (bridge.closed || bridge.upstream === null) return;
+    if (bridge.upstream.readyState === WebSocket.OPEN) bridge.upstream.send(data);
+    else bridge.queue.push(data);
+  };
+  // A stream bound to a session forwards only while that session is still live: revocation
+  // or expiry closes both sides instead of delivering this message.
+  if (socket.data.sessionLive !== undefined) {
+    const isLive = socket.data.sessionLive;
+    void isLive()
+      .catch(() => false)
+      .then((live) => {
+        if (!live) closeBridge(socket, bridge);
+        else forward();
+      });
+    return;
+  }
+  forward();
 }
 
 /** Closes the upstream side when the browser socket closes. */
 export function closeWorkbenchSocket(socket: SocketLike): void {
   const bridge = bridges.get(socket);
   bridges.delete(socket);
-  try {
-    bridge?.upstream?.close();
-  } catch {
-    // Already closed.
-  }
+  if (bridge !== undefined) closeBridge(socket, bridge);
 }
 
 /**
@@ -166,6 +214,7 @@ export async function proxyWorkbenchRequest(
   request: Request,
   config: WorkbenchProxyConfig,
   server?: WorkbenchUpgradeServer,
+  sessionBinding?: { readonly sessionId: string; readonly expiresAt: number; readonly isLive: () => Promise<boolean> },
 ): Promise<Response> {
   const url = new URL(request.url);
   const stripped = stripWorkbenchPrefix(url.pathname);
@@ -183,7 +232,15 @@ export async function proxyWorkbenchRequest(
       return jsonRefusal(426, "workbench_upgrade_unavailable", "REMOTE: websocket proxying needs the Bun server upgrade path, and this request did not arrive through it. Nothing was proxied.");
     }
     const wsTarget = `${target.protocol === "https:" ? "wss:" : "ws:"}//${target.host}`;
-    const data: WorkbenchSocketData = { target: wsTarget, token, path: stripped, search: url.search };
+    const data: WorkbenchSocketData = {
+      target: wsTarget,
+      token,
+      path: stripped,
+      search: url.search,
+      ...(sessionBinding === undefined
+        ? {}
+        : { sessionId: sessionBinding.sessionId, sessionExpiresAt: sessionBinding.expiresAt, sessionLive: sessionBinding.isLive }),
+    };
     if (!server.upgrade(request, { data })) {
       return jsonRefusal(426, "workbench_upgrade_refused", "REMOTE: the websocket upgrade was refused. Nothing was proxied.");
     }

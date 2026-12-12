@@ -19,7 +19,7 @@ export type FakeReply =
 export interface FakeKeeper {
   readonly socketPath: string;
   readonly received: Record<string, unknown>[];
-  script: (request: Record<string, unknown>) => FakeReply;
+  script: (request: Record<string, unknown>) => FakeReply | Promise<FakeReply>;
   /** Close every open connection (a dropped events stream). */
   dropAll: () => void;
   /** Write one line to every open connection (a live event). */
@@ -60,7 +60,7 @@ export function fakeCaseKeeper(script: FakeKeeper["script"], at?: string): FakeK
       close(socket) {
         open.delete(socket);
       },
-      data(socket, chunk) {
+      async data(socket, chunk) {
         const text = (buffers.get(socket) ?? "") + new TextDecoder().decode(chunk);
         const lines = text.split("\n");
         buffers.set(socket, lines.pop() ?? "");
@@ -68,7 +68,7 @@ export function fakeCaseKeeper(script: FakeKeeper["script"], at?: string): FakeK
           if (line.trim() === "") continue;
           const request = JSON.parse(line) as Record<string, unknown>;
           received.push(request);
-          const reply = keeper.script(request);
+          const reply = await keeper.script(request);
           if ("json" in reply) {
             socket.write(`${JSON.stringify(reply.json)}\n`);
             socket.end();
