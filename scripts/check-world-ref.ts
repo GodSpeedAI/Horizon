@@ -6,14 +6,31 @@
 // The canonical digest preimage is not exposed by the DF CLI, so the expected Cognate ref is a
 // constant here; the throwaway-server J02 test is the derived-vs-derived proof against a live
 // SEA server's own derivation.
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { BINDING } from "@godspeedai/cognate-domainforge";
 import { loadWorld } from "../src/adapters/semantic.ts";
 import { PINNED_WORLD_REF } from "../test/support/config.ts";
 
 // Optional first argument: the project root (default: the current directory), like the pin gates.
+// The adapter (loadWorld) and BINDING are imported from THIS checkout, so a foreign root would be
+// checked with this checkout's adapter and could report a false ok. Refuse any root that is not
+// this checkout (realpath compare) before running the checks; default-root behaviour is unchanged.
 const root = resolve(process.argv[2] ?? process.cwd());
+const checkoutRoot = resolve(import.meta.dir, "..");
+let rootRealpath: string | undefined;
+try {
+  rootRealpath = realpathSync(root);
+} catch {
+  rootRealpath = undefined;
+}
+if (rootRealpath === undefined || rootRealpath !== realpathSync(checkoutRoot)) {
+  console.error(
+    `world-ref: refusing root ${root}: this gate is bound to checkout ${checkoutRoot} ` +
+      `(loadWorld/BINDING are imported from here); run it from the checkout root or pass that root explicitly`,
+  );
+  process.exit(1);
+}
 
 const EXPECTED_COGNATE_WORLD_REF =
   "world:horizon@sha256:a4b936deacc8ae90f2566317620a20ec9a4551831ef7e486c103b246cb6e1cbc";
