@@ -46,12 +46,28 @@ function servedRoutes(file: string): ServedRoute[] {
     // words from the path, and that names no route.
     if (!/\bif\s*\(/.test(line)) continue;
     const pattern = /(?:url\.)?pathname === "([^"]+)"|(?<![a-zA-Z])path === "([^"]+)"/g;
+    // A prefix mount names its root exactly and its subtree by prefix on the same branch
+    // (`path === "/workbench" || path.startsWith("/workbench/")`): it answers the root route
+    // for every method the branch does not narrow, so the census enumerates the standard
+    // methods rather than trusting a method the catalog never bound (R4-09, extended for the
+    // #141 proxy mount). A lone startsWith branch is not a mount and is not captured here.
+    const prefixMount = /(?:url\.)?pathname\.startsWith\("([^"]+)\/"\)|(?<![a-zA-Z])path\.startsWith\("([^"]+)\/"\)/.exec(line);
     for (const match of line.matchAll(pattern)) {
       const path = match[1] ?? match[2];
       if (path === undefined) continue;
+      const isPrefixMount = prefixMount !== null && (prefixMount[1] ?? prefixMount[2]) === path;
+      const explicitMethods = [...new Set([...line.matchAll(/(?:request\.)?method === "([A-Z]+)"/g)].map((candidate) => candidate[1]!))];
       const method = /(?:request\.)?method === "([A-Z]+)"/.exec(line);
       const readSet = /READ_METHODS\.has\((?:request\.)?method\)/.test(line);
-      const methods = method === null ? (readSet ? READ_METHODS : null) : [method[1]!];
+      const methods = isPrefixMount
+        ? explicitMethods.length > 0
+          ? explicitMethods
+          : ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
+        : method === null
+          ? readSet
+            ? READ_METHODS
+            : null
+          : [method[1]!];
       found.push({ route: path, file: path2(file), line: index + 1, methods });
     }
   }

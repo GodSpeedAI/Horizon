@@ -21,13 +21,24 @@ export const approvingP3: P3Authority = {
 export interface Rig {
   readonly store: DurableStore;
   readonly identity: ReturnType<typeof createIdentityService>;
-  makeController(options?: { readonly bootstrapFile?: string | null; readonly clock?: () => number }): RemoteController;
+  makeController(options?: {
+    readonly bootstrapFile?: string | null;
+    readonly clock?: () => number;
+    /** Device-decide seams (#141 S4): a rig that wires neither keeps the production refusal. */
+    readonly beginDeviceDecide?: RemoteDeps["beginDeviceDecide"];
+    readonly executeDeviceDecide?: RemoteDeps["executeDeviceDecide"];
+    /** The /workbench proxy seam (#141 S5). */
+    readonly workbench?: RemoteDeps["workbench"];
+    /** The cheap decide-cards change marker seam (#141 S4 events). */
+    readonly decideCardsMarker?: RemoteDeps["decideCardsMarker"];
+    readonly resolveCommand?: RemoteDeps["resolveCommand"];
+  }): RemoteController;
 }
 
 export async function remoteRig(store: DurableStore): Promise<Rig> {
   const identity = createIdentityService(identityStoreOf(store));
   await identity.registerOperator({ tenant: RIG_IDENTITY_TENANT, operatorId: RIG_OPERATOR });
-  const makeController = (options: { readonly bootstrapFile?: string | null; readonly clock?: () => number } = {}): RemoteController => {
+  const makeController = (options: Parameters<Rig["makeController"]>[0] = {}): RemoteController => {
     const deps: RemoteDeps = {
       store,
       tenant: RIG_TENANT,
@@ -41,7 +52,11 @@ export async function remoteRig(store: DurableStore): Promise<Rig> {
       position: async () => 0,
       commitAction: async () => ({ ok: true }),
       openCase: async () => ({ ok: false, code: "no_device_delegation", message: "rig" }),
-      resolveCommand: () => null,
+      resolveCommand: options.resolveCommand ?? (() => null),
+      ...(options.beginDeviceDecide !== undefined ? { beginDeviceDecide: options.beginDeviceDecide } : {}),
+      ...(options.executeDeviceDecide !== undefined ? { executeDeviceDecide: options.executeDeviceDecide } : {}),
+      ...(options.workbench !== undefined ? { workbench: options.workbench } : {}),
+      ...(options.decideCardsMarker !== undefined ? { decideCardsMarker: options.decideCardsMarker } : {}),
     };
     return new RemoteController({ port: 0, publicUrl: null, bootstrapFile: options.bootstrapFile ?? null }, deps, options.clock);
   };

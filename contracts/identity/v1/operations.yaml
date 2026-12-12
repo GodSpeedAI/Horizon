@@ -355,6 +355,24 @@ operations:
         credential proves which enrolled device is at the route and never which person is
         holding it.
     - { id: device.case.open, binding: verified, routes: ["POST /m/api/command"], executor: device_credential, caller_authentication: device_passkey_assertion, params_schema: params.device_case_open, note: "The phone's own open-case row. The purpose the person typed on the phone is the caller's own; the row is P1 because the case is the caller's own work and nothing outside it is decided." }
+    - id: workbench.proxy
+      binding: verified
+      routes: ["GET /workbench", "HEAD /workbench", "POST /workbench", "PUT /workbench", "PATCH /workbench", "DELETE /workbench", "OPTIONS /workbench"]
+      executor: device_credential
+      caller_authentication: device_passkey_assertion
+      ownership: caller_own_session
+      params_schema: params.workbench_proxy
+      note: >-
+        The operator-only /workbench proxy (#141 S5, R4): a prefix mount on the Horizon
+        remote listener forwarding an operator-role passkey session to the loopback
+        Workbench, adjusting the Host to the loopback target, dropping the Origin and the
+        Horizon cookie, and overwriting Authorization server-side with the workshop key
+        read at request time, so no browser-presented token reaches the upstream. Horizon
+        performs no effect of its own here: the Workbench enforces its own classes under
+        the injected operator key, which is why the row is P1 caller-own-session — the
+        caller's own workshop work through his own session. A device-role session is
+        refused forbidden_workbench before proxying and an absent session is 401;
+        websocket upgrades bridge only for /terminal/stream and /browser/stream.
     - { id: horizon.lesson.propose, binding: verified, routes: ["POST /desk/lesson"], params_schema: params.horizon_lesson_propose }
     - { id: horizon.onboarding.skip, binding: verified, routes: ["POST /desk/onboarding/skip"], params_schema: params.horizon_onboarding_skip }
     - { id: horizon.onboarding.resume, binding: verified, routes: ["POST /desk/onboarding/resume"], params_schema: params.horizon_onboarding_resume }
@@ -604,6 +622,39 @@ operations:
         lesson becomes active and applies to other people's work. The choice is fixed by the
         operation the card kind resolves to; a body that names a choice this effect does not have
         is refused.
+    - id: device.lesson.decide
+      binding: verified
+      routes: ["POST /m/api/decide/start", "POST /m/api/decide/finish"]
+      executor: device_credential
+      caller_authentication: device_passkey_assertion
+      authority_writer: cognate_local_continuation
+      pending_expiry: 10m
+      params_schema: params.device_lesson_decide
+      note: >-
+        The phone's own lesson-decision row (#141 S4, R1: catalog P2 rows only). Start resolves
+        the card server-side to this row, checks the preview the person saw, and opens a
+        pending-proof record whose operation digest covers the card, choice, preview, records
+        and reason. Finish verifies the enrolled phone's user-verified assertion over that
+        digest (canonical verification requires UP and UV), confirms the record once, and
+        executes through the shared decide executor the desk uses, which consumes the
+        confirmation before the effect. A replayed finish answers with the recorded outcome
+        and dispatches nothing again. The device is attribution beside the operator; a
+        terminal code never substitutes for the proof on this row.
+    - id: device.case.task.complete
+      binding: verified
+      routes: ["POST /m/api/decide/start", "POST /m/api/decide/finish"]
+      executor: device_credential
+      caller_authentication: device_passkey_assertion
+      authority_writer: case_record.authority
+      pending_expiry: 10m
+      params_schema: params.device_case_task_complete
+      note: >-
+        The phone's own row for marking a step of one's own case done (#141 S4, R1): the same
+        two-phase pending-proof ceremony as device.lesson.decide, with the reason the keeper
+        records required. At execution the case version proved at start is re-read and must
+        still hold before the confirmation is consumed and the keeper is asked, once. The
+        case-task approval row (case.task.decide, P3) and the settlement rows have no device
+        row here and stay refused on the phone.
     - id: device.pair.request
       binding: verified
       routes: ["POST /m/api/pair/finish"]
@@ -615,9 +666,48 @@ operations:
         P2. A phone that holds a live invitation proves the invitation with a verified passkey
         registration and asks to join. It creates no device, credential, session or controller.
         It holds one pending enrolment whose operation digest covers the exact credential,
-        public key, label and controllers it would replace, and it is refused when no active
-        controller exists to authorize it. The authority change is the separate row
-        device.pair.authorize, and the credential is created only by device.pair.
+        public key, label and controllers it would replace, and it is refused when neither an
+        active controller nor a live operator-role passkey exists to authorize it. The authority
+        change is the separate row device.pair.authorize, and the credential is created only by
+        device.pair.
+    - id: operator.passkey.enroll
+      binding: verified
+      routes: ["POST /desk/passkey/enroll/options", "POST /desk/passkey/enroll/finish"]
+      executor: human_session
+      authority_writer: identity_service
+      pending_expiry: 2m
+      ownership: caller_own_session
+      params_schema: params.operator_passkey_enroll
+      note: >-
+        The desk operator enrols his own passkey (#141 S3a): the paired-cookie gate admits the
+        routes centrally, options issues a registration challenge at the localhost rpId, and
+        finish verifies the registration (user verification required by the ceremony) and
+        enrols the desktop operator through the identity service, which keeps his other
+        credentials, recording role operator in the Horizon ledger. It is the first-credential
+        path that needs no controller and no seeding; a localhost credential cannot assert at
+        a tailnet rpId, by design. Self-enrolment has no second approver, so no separation of
+        duty is claimed: the paired desk session is the authority exercised.
+    - id: bootstrap.redeem
+      binding: verified
+      routes: ["POST /m/api/bootstrap/redeem", "POST /m/api/bootstrap/finish"]
+      executor: unauthenticated_caller
+      human_evidence: null
+      authority_writer: identity_service
+      pending_expiry: 2m
+      ownership: caller_own_session
+      params_schema: params.bootstrap_redeem
+      note: >-
+        The headless bootstrap ceremony (#141 S3c): redeem presents the CLI-minted token
+        (hex), whose SHA-256 verifier constant-time-matches the godspeed pair file, with the
+        file's expiry and operator/tenant mapping checked against this desktop's configuration
+        and the file consumed single-use in the same step; finish verifies the registration
+        against the redeem ticket and enrols the operator role credential, issuing the remote
+        session. The pending window is the challenge store's two minutes from redeem; the
+        token file's five-minute expiry bounds redeem itself and can close the window earlier
+        (finish re-checks it and refuses challenge_expired typed). Possession of the token
+        proves no person, so the row states no assurance predicate (R5-07); the token is the
+        credential handoff, minted by an operator present on the host over SSH. A mismatch,
+        expiry or replay refuses typed and enrols nothing.
     - id: remote.start
       binding: verified
       routes: ["POST /desk/remote/start"]
@@ -709,7 +799,12 @@ operations:
         The approval record is written by a second store write after that confirmation; the commit refuses
         a confirmation that has no approval, so a failed approval write fails closed. The proof is
         human-authentication evidence (A3-UV). It does not commit anything. A browser cannot produce it,
-        and a terminal's typed text cannot either.
+        and a terminal's typed text cannot either. The operator authorizer (#141 S3b): when no phone
+        controller exists, a live operator-role passkey (the desk or bootstrap credential) may
+        authorize the first phone through this same row and proof path, recorded on the approval as
+        authorizer_role operator; the commit then keeps the operator credential. With a phone
+        controller active the operator passkey is not offered here — the controller's own proof is
+        the authorization, unchanged.
     - id: device.pair
       separation_of_duty: { requester: prospective_device, approver: operator_with_active_controller, executor: credential_issuer }
       binding: verified
@@ -992,6 +1087,25 @@ dispatch:
       device credential never inherits a human row's authority, so the phone cannot answer an
       approval or rule a settlement. A kind the catalog does not list is Px and never reaches a
       capability.
+  - route: "POST /m/api/decide/start"
+    action_field: choice
+    # The card kind is resolved by the server from the card the body names, exactly as on the
+    # desk decide route: the pair (resolved card kind, chosen action) selects a device P2 row.
+    # A card kind with no pair here (escalation, case_task, acceptance) selects nothing, and
+    # the handler refuses it wrong_op_class before any pending record is written: P3 and
+    # settlement decisions have no device path (R1).
+    resolved_field: card_kind
+    caller_path: device_credential
+    actions: {}
+    combinations:
+      - { resolved: lesson, action: accept, operation: device.lesson.decide }
+      - { resolved: lesson, action: reject, operation: device.lesson.decide }
+      - { resolved: human_step, action: accept, operation: device.case.task.complete }
+    unknown_action: PX
+    note: >-
+      Phase one of the device P2 decide ceremony (#141 S4). The finish route
+      (POST /m/api/decide/finish) is not a dispatch route: it selects its operation from the
+      pending record it proves, and refuses any operation outside the two P2 device rows.
   - route: "POST /desk/search"
     action_field: record
     actions:
@@ -1495,6 +1609,34 @@ live_enforcement:
       missing: [durable_principal_binding, evidence_A3_UV, authority_cognate_local_continuation, pending_record]
       required_stage: "Stage 0B"
       production_stage: "Stage 3"
+    - id: device.lesson.decide
+      caller_path: device_credential
+      enforced_today: false
+      refused_today: false
+      enforced_by: >-
+        Implemented, not claimed as enforced (#141 S4): start resolves the card server-side to
+        this P2 row only and opens the pending-proof record; finish verifies the phone's
+        user-verified assertion over its operation digest (verification requires UP and UV),
+        confirms once by compare-and-swap, and the shared decide executor consumes the
+        confirmation before deciding the lesson. A replayed finish answers with the recorded
+        outcome and dispatches nothing. UV-clear, other-challenge, stale and wrong-operation
+        proofs refuse before any effect.
+      missing: [durable_principal_binding]
+      required_stage: "Stage 0B"
+      production_stage: "Stage 3"
+    - id: device.case.task.complete
+      caller_path: device_credential
+      enforced_today: false
+      refused_today: false
+      enforced_by: >-
+        Implemented, not claimed as enforced (#141 S4): the same pending-proof ceremony as
+        device.lesson.decide. At execution the case version proved at start is re-read and must
+        still hold; only then is the confirmation consumed and the case keeper asked, once,
+        with the reason the person gave. A replayed finish answers with the recorded outcome
+        and sends no second keeper verb.
+      missing: [durable_principal_binding]
+      required_stage: "Stage 0B"
+      production_stage: "Stage 3"
     - id: decision.hold
       caller_path: human_session
       enforced_today: true
@@ -1655,6 +1797,19 @@ live_enforcement:
         case is the device, and the durable operator the enrolment belongs to is recorded beside it
         as attribution rather than substituted for it (R5-03).
       missing: []
+    - id: workbench.proxy
+      caller_path: device_credential
+      enforced_today: true
+      enforced_by: >-
+        The listener resolves the session and reads its ledger role before any forwarding:
+        only a live operator-role passkey reaches the proxy, a device-role session is
+        refused forbidden_workbench and audited, and an absent session is 401. The proxy
+        rewrites Host to the loopback workshop target, drops Origin and the Horizon
+        cookie, and overwrites Authorization with the workshop key read at request time
+        (a missing or unsafe key, or a non-loopback target, refuses closed with nothing
+        sent upstream). Websocket upgrades bridge only for the terminal and browser
+        streams; every other upgrade is refused closed.
+      missing: []
     - id: device.surface.intent.commit
       caller_path: device_credential
       enforced_today: false
@@ -1739,7 +1894,34 @@ live_enforcement:
       production_stage: "Stage 3"
       note: >-
         The route proves the invitation and the registration, never which person holds the phone. The
-        request is refused when no active controller exists to authorize it.
+        request is refused when neither an active controller nor a live operator-role passkey exists
+        to authorize it (#141 S3b).
+    - id: operator.passkey.enroll
+      caller_path: human_session
+      enforced_today: false
+      refused_today: false
+      enforced_by: >-
+        Implemented, not claimed as enforced: the paired desk session cookie admits both routes
+        under the desk's central rule; finish verifies the registration at the localhost rpId
+        (user verification required by the ceremony) and enrols the desktop operator through
+        the identity service, recording role operator in the ledger. No pending descriptor and
+        no SEA-Forge authority stand behind it — the challenge ticket is the only record.
+      missing: [pending_record]
+      required_stage: "Stage 0B"
+      production_stage: "Stage 3"
+    - id: bootstrap.redeem
+      caller_path: none_unauthenticated
+      enforced_today: false
+      refused_today: false
+      enforced_by: >-
+        Implemented, not claimed as enforced: redeem checks the presented token against the
+        CLI file's SHA-256 verifier in constant time, refuses expired and mismatched
+        operator/tenant mapping typed, and consumes the file single-use before issuing the
+        registration ticket; finish verifies the registration and enrols the operator role.
+        Possession of the token proves no person, and no pending descriptor stands behind it.
+      missing: [durable_principal_binding, pending_record]
+      required_stage: "Stage 0B"
+      production_stage: "Stage 3"
     - id: device.pair.authorize
       caller_path: device_credential
       enforced_today: false
@@ -1748,7 +1930,10 @@ live_enforcement:
         Implemented, not claimed as enforced: the controller's passkey assertion is verified
         with user verification against the identity service's stored key and sign count, over
         the enrolment's operation digest, and the confirmation is one compare-and-swap. Nothing
-        enrols until device.pair commits.
+        enrols until device.pair commits. The operator authorizer (#141 S3b) runs through this
+        same path: with no phone controller, a live operator-role passkey's assertion is
+        accepted instead and recorded with authorizer_role operator, which kills the
+        no-controller deadlock without seeding; with a controller active it is not offered.
       missing: [authority_sea_forge, enrollment_presence_receipt]
       required_stage: "Stage 0B"
       production_stage: "Stage 3"
@@ -1757,6 +1942,9 @@ live_enforcement:
         for the exact operation digest. It is not a SEA-Forge authority decision and not the state writer:
         the state writer is the identity service, and store compare-and-swap enforces the transition. The
         SEA-Forge authority is not yet published, so this row is not enforced as a governed decision.
+        The operator-role authorizer is the same evidence from a stronger principal (the operator's
+        own enrolled passkey), accepted only while no phone controller exists; it does not supply
+        the missing SEA-Forge authority, so the row stays unenforced at Stage 3.
     - id: device.pair
       caller_path: authorized_pending_record
       enforced_today: false
@@ -1917,11 +2105,7 @@ non_operation_routes:
   - { route: "GET /agent/panels/catalogue", reason: "Read of the closed surface vocabulary." }
   - { route: "GET /desk/panels/catalogue", reason: "Read of the closed surface vocabulary." }
   - { route: "POST /desk/handoff/preview", reason: "Renders a review without sending; handoff.send is the write." }
-  - { route: "POST /desk/passkey/enroll/options", reason: "Desk operator passkey enrolment options (#141 S3a). Paired-cookie gated by the desk's central rule; issues a registration challenge and writes no credential." }
-  - { route: "POST /desk/passkey/enroll/finish", reason: "Desk operator passkey enrolment finish (#141 S3a). Paired-cookie gated; verifies the registration at the localhost rpId and enrols the operator role credential. Operation rows are the follow-on catalog slice (S8)." }
   - { route: "GET /m/pair-bootstrap", reason: "The headless bootstrap page (#141 S3c). It reads no state and writes none; the token lives in its fragment and is exchanged once." }
-  - { route: "POST /m/api/bootstrap/redeem", reason: "Headless bootstrap token exchange (#141 S3c). Pre-session like pair redeem: verifies the CLI file's SHA-256 verifier, consumes the file single-use, and issues the operator registration challenge. Operation rows are the follow-on catalog slice (S8)." }
-  - { route: "POST /m/api/bootstrap/finish", reason: "Headless bootstrap registration finish (#141 S3c). Pre-session against the redeem ticket: verifies the registration and enrols the operator role credential." }
 
 # Refusal is a first-class outcome: every blocked action reports why and what would repair it.
 refusal_codes:
