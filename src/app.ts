@@ -112,7 +112,7 @@ import { acceptanceBlocked, AGREED_COLLECTION, agreedFingerprint, agreedFingerpr
 import { CATALOGUE, vocabulary } from "./ui/surface2/catalog.ts";
 import { ANSWER_NEEDS_REVISION, ANSWERED_CANNOT_CHANGE, NO_PANELS, UNNAMED_AGENT, checkAgentOp, moveQuestion, openPanelId, reduceAgent, reduceHuman, type AgentOp, type AskBlock, type HumanOp, type Panel, type Panels as PanelsBoard } from "./ui/desk/panels-model.ts";
 import { boardWrites, deskScopeOf, loadBoard, movedStoredQuestion, PANEL_LOAD_WORDS, PANEL_UNREADABLE_WORDS, readsBack, stateWrites, withStored, type CommitRecord } from "./capabilities/panel-records.ts";
-import { currentDraft, handoffItem, handoffRequestId, handoffStepId, nextDraft, saveDraft, stepNameOf, validDraftId, DRAFT_TEXT_MAX } from "./capabilities/handoff.ts";
+import { currentDraft, handoffItem, handoffRequestId, handoffStepId, nextDraft, rememberSentTrace, saveDraft, sentTraceparent, stepNameOf, validDraftId, DRAFT_TEXT_MAX } from "./capabilities/handoff.ts";
 import { readableTitle } from "./ui/desk/banned-words.ts";
 import { agentRowsOf, agentSearchOf, agentStateOf, WITHHELD_WORDS } from "./ui/desk/agent-view.ts";
 import { caseTitle, matches, partsOf, plainWords, sourcesOf, type CaseTemplateOption, type DeskCase, type DeskSettlement, type DecideState, type DecisionCardData, type PanelsData, type DeskState, type HomeState, type SearchResult } from "./ui/desk/model.ts";
@@ -3384,7 +3384,10 @@ export async function createApplication(
     // row, and reused when this same draft is retried. Normalized here so a malformed value sends
     // nothing; the row then records the trace-id part of exactly what crossed the wire.
     const draft = await currentDraft(store, caller.tenant, caller.actor.id);
-    const traceparent = forwardedTraceparent(draft.draftId === draftId ? draft.traceparent : undefined);
+    // A retry resending a draft that already rotated resolves ITS trace line from the sent
+    // record — never the replacement draft's (SEA-Forge#142 R2 retry stickiness).
+    const ownTraceparent = draft.draftId === draftId ? draft.traceparent : await sentTraceparent(store, caller.tenant, caller.actor.id, draftId);
+    const traceparent = forwardedTraceparent(ownTraceparent);
     const traceId = traceIdFromTraceparent(traceparent);
     // The case to add to: the one named, else the newest case that is still running.
     const listed = await listCases(caseKeeper);
@@ -3557,6 +3560,7 @@ export async function createApplication(
         : await assignToAgent(access, { caseId: target.case_id, stepId: sent.value.plan_item_id, expertId: loaded.config.workshop?.expert_id ?? "", workspaceId: loaded.config.workshop?.workspace_id ?? "", message: text, ...(reviewAsked ? { reviews: assignmentId(target.case_id, reviewStepId) } : {}), caseContext: handoff.caseContext, assertedBy: handoff.assertedBy, worldCorroboration: handoff.worldCorroboration, caseStepCorrelation: handoff.caseStepCorrelation, ...(traceparent === undefined ? {} : { traceparent }) });
       assigned = result.kind === "ok" ? { done: true, words: "Given to an agent." } : { done: false, words: result.words };
     }
+    if (traceparent !== undefined) await rememberSentTrace(store, caller.tenant, caller.actor.id, draftId, traceparent);
     const next = await nextDraft(store, caller.tenant, caller.actor.id, draftId);
     return out({ ok: true, message: `Handed off: "${item.name}" is now a step in "${caseTitleNow}". It has started.${assigned === null ? "" : assigned.done ? " It was given to an agent." : ` It was not given to an agent: ${assigned.words}`}`, step_id: sent.value.plan_item_id, case_id: target.case_id, ...(delegatedEvidence ? { sea_assignment_id: delegatedEvidence.sea_assignment_id, episode_ref: delegatedEvidence.episode_ref, link_id: delegatedEvidence.link_id, binding_digest: delegatedEvidence.binding_digest, case_step_correlation: delegatedEvidence.case_step_correlation } : {}), ...(delegatedEvidence?.run_id ? { run_id: delegatedEvidence.run_id } : {}), ...(traceId === undefined ? {} : { trace_id: traceId }), started, assigned, draft_id: next.draftId }, headers);
   }

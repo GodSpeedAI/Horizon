@@ -62,14 +62,22 @@ async function put(store: DurableStore, tenant: string, operator: string, draft:
 
 /** The operator's current draft. A draft is made (and kept) the first time it is asked for. */
 export async function currentDraft(store: DurableStore, tenant: string, operator: string): Promise<Draft> {
-  const found = read((await store.getRecord(UI_STATE_COLLECTION, draftKey(tenant, operator))) as never);
+  const raw = await store.getRecord(UI_STATE_COLLECTION, draftKey(tenant, operator));
+  const found = read(raw as never);
   if (found !== null) {
     // A draft kept before trace lines existed gets one now, once: same draft, same traceparent
     // from here on, so a retry of this draft reuses it (SEA-Forge#142 R2).
     if (found.traceparent !== undefined) return found;
     const traced: Draft = { ...found, traceparent: mintTraceparent() };
-    await put(store, tenant, operator, traced);
-    return (read((await store.getRecord(UI_STATE_COLLECTION, draftKey(tenant, operator))) as never)) ?? traced;
+    // Conditional on the version from THIS read: `put` re-reads the version, so a save that
+    // lands after our read would be silently overwritten by this older snapshot. On conflict
+    // the winning row (which already carries its traceparent) is returned instead.
+    try {
+      await store.commit({ appends: [], records: [{ collection: UI_STATE_COLLECTION, id: draftKey(tenant, operator), expectedVersion: raw?.version ?? 0, value: { ...traced } }] });
+      return traced;
+    } catch {
+      return (read((await store.getRecord(UI_STATE_COLLECTION, draftKey(tenant, operator))) as never)) ?? traced;
+    }
   }
   const fresh: Draft = { draftId: randomUUID(), text: "", mode: "write", traceparent: mintTraceparent() };
   await put(store, tenant, operator, fresh);
@@ -82,6 +90,25 @@ export async function saveDraft(store: DurableStore, tenant: string, operator: s
   if (current.draftId !== input.draftId) return false;
   await put(store, tenant, operator, { draftId: current.draftId, text: input.text.slice(0, DRAFT_TEXT_MAX), mode: input.mode, ...(current.traceparent === undefined ? {} : { traceparent: current.traceparent }) });
   return true;
+}
+
+const sentTraceKey = (tenant: string, operator: string, draftId: string): string => `sent-trace:${tenant}:${operator}:${draftId}`;
+
+/**
+ * Keeps a sent draft's traceparent addressable after rotation (SEA-Forge#142): a retry that
+ * resends the SAME draft_id after the draft rotated must report the trace line the first
+ * response carried, never the replacement draft's. One small record per sent draft.
+ */
+export async function rememberSentTrace(store: DurableStore, tenant: string, operator: string, draftId: string, traceparent: string): Promise<void> {
+  const key = sentTraceKey(tenant, operator, draftId);
+  const current = await store.getRecord(UI_STATE_COLLECTION, key);
+  await store.commit({ appends: [], records: [{ collection: UI_STATE_COLLECTION, id: key, expectedVersion: current?.version ?? 0, value: { traceparent } }] });
+}
+
+export async function sentTraceparent(store: DurableStore, tenant: string, operator: string, draftId: string): Promise<string | undefined> {
+  const row = await store.getRecord(UI_STATE_COLLECTION, sentTraceKey(tenant, operator, draftId)) as { readonly value?: Record<string, unknown> } | null;
+  const value = row?.value?.["traceparent"];
+  return typeof value === "string" && value !== "" ? value : undefined;
 }
 
 /** Starts a new draft (a new id, and so a new traceparent) only if the draft that was just sent is still the current one. */

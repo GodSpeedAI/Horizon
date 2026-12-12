@@ -172,8 +172,12 @@ describe("Hand off", () => {
     expect(advances).toHaveLength(1);
     expect(assignCalls).toBe(1);
     expect((await app.refusals()).filter((r) => r.operation === "handoff.send")).toHaveLength(before);
-    // Trying again replays the keeper's reply for the same request id: still one step added.
-    expect((await send(request)).status).toBe(200);
+    // Trying again replays the keeper's reply for the same request id: still one step added,
+    // and the retry response carries the SAME trace line as the first send (the sent draft's
+    // trace stays addressable after rotation — SEA-Forge#142 R2).
+    const retried = await send(request);
+    expect(retried.status).toBe(200);
+    expect(retried.body.trace_id).toBe(sent.body.trace_id);
     expect(adds).toHaveLength(1);
     expect(plan).toHaveLength(1);
     expect((await app.refusals()).filter((r) => r.operation === "handoff.send")).toHaveLength(before);
