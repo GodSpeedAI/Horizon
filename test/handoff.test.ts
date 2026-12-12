@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createMemoryStore } from "@godspeedai/cognate-store-memory";
 import type { Access } from "../src/adapters/workshop.ts";
-import { currentDraft, handoffItem, nextDraft, saveDraft } from "../src/capabilities/handoff.ts";
+import { currentDraft, handoffItem, mintTraceparent, nextDraft, saveDraft } from "../src/capabilities/handoff.ts";
 import { frozenRefusal } from "../src/contracts/identity/enforcement.ts";
 import { loadOperationManifest } from "../src/contracts/identity/manifest.ts";
 import { startDeskApp, type DeskApp } from "./support/desk-app.ts";
@@ -18,6 +18,7 @@ let plan: string[] = [];
 const replies = new Map<string, unknown>();
 const adds: Record<string, unknown>[] = [];
 const assignments = new Map<string, string>();
+const invokeOptions: ({ readonly traceparent?: string } | undefined)[] = [];
 let assignCalls = 0;
 let connected = true;
 let hangNextAdd = false;
@@ -35,8 +36,9 @@ const workshop = (): Access =>
     ? {
         kind: "ready",
         client: {
-          async invoke(_capability, input) {
+          async invoke(_capability, input, options) {
             assignCalls += 1;
+            invokeOptions.push(options);
             const i = input as { id: string; requestId: string };
             const known = assignments.get(i.id);
             if (known !== undefined && known !== i.requestId) throw new Error("Assignment identity already exists");
@@ -100,6 +102,7 @@ const reset = (): void => {
   adds.length = 0;
   assignments.clear();
   assignCalls = 0;
+  invokeOptions.length = 0;
   connected = true;
   hangNextAdd = false;
   advanceFails = false;
@@ -158,6 +161,12 @@ describe("Hand off", () => {
     expect(sent.body.ok).toBe(true);
     expect(sent.body.message).toContain("Handed off:");
     expect(sent.body.assigned).toEqual({ done: true, words: "Given to an agent." });
+    // The draft's trace line crossed to the workshop and the trace-id part is on the answer
+    // (SEA-Forge#142 S1): the exploratory call carries the same traceparent the draft holds.
+    expect(sent.body.trace_id).toMatch(/^[0-9a-f]{32}$/);
+    expect(invokeOptions[0]?.traceparent).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
+    expect(invokeOptions[0]!.traceparent!.split("-")[1]).toBe(sent.body.trace_id);
+    expect(sent.body.run_id).toBeUndefined();
     expect(plan).toHaveLength(1);
     expect(adds).toHaveLength(1);
     expect(advances).toHaveLength(1);
@@ -168,6 +177,9 @@ describe("Hand off", () => {
     expect(adds).toHaveLength(1);
     expect(plan).toHaveLength(1);
     expect((await app.refusals()).filter((r) => r.operation === "handoff.send")).toHaveLength(before);
+    // The desk row names the trace line the hand-off crossed with (SEA-Forge#142 R7).
+    const row = ((await app.get("/desk/conversation")).rows as any[]).find((r) => r.kind === "handoff" && r.words === "Fix the checkout total");
+    expect(row.refs).toMatchObject({ trace_id: sent.body.trace_id, case_id: CASE });
     // The sent draft is rotated, so the person starts fresh words.
     expect((await draft()).draftId).not.toBe(draftId);
   });
@@ -316,16 +328,35 @@ describe("Hand off", () => {
 });
 
 describe("the draft is kept", () => {
+  const TRACEPARENT = /^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/;
+  test("a trace line is minted from crypto randomness, non-zero and fresh each time", () => {
+    const minted = Array.from({ length: 20 }, () => mintTraceparent());
+    for (const value of minted) expect(value).toMatch(TRACEPARENT);
+    expect(new Set(minted).size).toBe(minted.length);
+    // Injected bytes make the all-zero refusal testable: the next draw must replace it.
+    const draws = [Buffer.alloc(16), Buffer.from("11".repeat(16), "hex"), Buffer.alloc(8), Buffer.from("22".repeat(8), "hex")];
+    expect(mintTraceparent((() => draws.shift()!) as (size: number) => Buffer)).toBe(`00-${"11".repeat(16)}-${"22".repeat(8)}-01`);
+  });
   test("a draft keeps its id and text, and only the sent draft starts a new one", async () => {
     const store = createMemoryStore();
     const a = await currentDraft(store, "t", "op");
     expect(await currentDraft(store, "t", "op")).toEqual(a);
+    // The trace line is minted with the draft and kept on the row (SEA-Forge#142 R2).
+    expect(a.traceparent).toMatch(TRACEPARENT);
     expect(await saveDraft(store, "t", "op", { draftId: a.draftId, text: "half written", mode: "handoff" })).toBe(true);
-    expect(await currentDraft(store, "t", "op")).toEqual({ draftId: a.draftId, text: "half written", mode: "handoff" });
+    const kept = await currentDraft(store, "t", "op");
+    expect(kept).toEqual({ draftId: a.draftId, text: "half written", mode: "handoff", traceparent: a.traceparent });
+    // Saving the same draft's text never re-mints its trace line: a retry reuses it.
+    expect(await saveDraft(store, "t", "op", { draftId: a.draftId, text: "half written again", mode: "handoff" })).toBe(true);
+    expect((await currentDraft(store, "t", "op")).traceparent).toBe(a.traceparent);
     expect(await saveDraft(store, "t", "op", { draftId: "some-other-draft", text: "x", mode: "write" })).toBe(false);
     const b = await nextDraft(store, "t", "op", a.draftId);
     expect(b.draftId).not.toBe(a.draftId);
+    // A new draft is a new trace line.
+    expect(b.traceparent).toMatch(TRACEPARENT);
+    expect(b.traceparent).not.toBe(a.traceparent);
     expect((await nextDraft(store, "t", "op", a.draftId)).draftId).toBe(b.draftId);
+    expect((await currentDraft(store, "t", "op")).traceparent).toBe(b.traceparent);
     expect(handoffItem(a.draftId, "do it")).toEqual(handoffItem(a.draftId, "do it"));
   });
 });

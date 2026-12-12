@@ -7,6 +7,7 @@ import { identityStoreOf } from "./remote/identity-store.ts";
 import { OperatorActors, resolveOperatorsConfig, validateOperatorActors } from "./remote/operators.ts";
 import { statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { traceIdFromTraceparent } from "@godspeedai/cognate-runtime-api";
 import type { Caller } from "@godspeedai/cognate-runtime-api";
 import { governanceFromEnv, SeaForgeAuthority, type GovernanceOptions } from "@godspeedai/cognate-runtime-bun";
 import { loadWorld, type LoadedWorld } from "./adapters/semantic.ts";
@@ -104,7 +105,7 @@ import { answerEcho, cleanAgentName, MAX_WAITING_PROPOSALS, TOO_MANY_PROPOSALS, 
 import { listLabels, putLabel, type RunLabel } from "./capabilities/labels.ts";
 import { CASE_COLLECTION, presentingOn, setPresenting, UI_STATE_COLLECTION } from "./capabilities/workspace-records.ts";
 import { NoteRefused, getNote, listCase, listDay, listDays, listTags, noteHistory, saveNote, search as searchNotes, type Who } from "./capabilities/notes.ts";
-import { assign as assignToAgent, assignmentApprovalOf, assignmentId, delegateWorkshopAccess, delegatedHandoffConfigured, deriveCaseHandoff, handOffDelegatedStep, keyState, workshopAccess, type Access } from "./adapters/workshop.ts";
+import { assign as assignToAgent, assignmentApprovalOf, assignmentId, delegateWorkshopAccess, delegatedHandoffConfigured, deriveCaseHandoff, forwardedTraceparent, handOffDelegatedStep, keyState, workshopAccess, type Access } from "./adapters/workshop.ts";
 import { refused as attemptRefused, requestIdFor } from "./adapters/request-id.ts";
 import { checkReassign } from "./capabilities/question-rules.ts";
 import { acceptanceBlocked, AGREED_COLLECTION, agreedFingerprint, agreedFingerprintOf, agreedId, answerFor, guardIdOf, PANEL_ANSWERS_COLLECTION, answerState, listAnswers, listConflicts, NOTHING_SENT, QuestionAlreadyAnswered, planReassign, planRoute, planStopWaiting, recordAnswer, checkValue, waitsForAgent, OUTCOMES, WAITING_WORDS, type AgreedQuestion, type PanelAnswer } from "./capabilities/panel-answers.ts";
@@ -3351,7 +3352,7 @@ export async function createApplication(
       const status = retryableStart ? "partial" : !ok ? "refused" : stages?.some((g) => g.status === "refused") ? "partial" : "done";
       const withStep = ok || retryableStart;
       try {
-        await settleDraftRow(runtime.runtime.store, deskWho, draftId, status, outcomeWords, { source: "you", kind: "handoff", words, outcome: outcomeWords, status, refs: { ...(withStep && typeof body?.step_id === "string" ? { step_id: body.step_id } : {}), ...(withStep && typeof body?.case_id === "string" ? { case_id: body.case_id } : {}), ...(ok && typeof body?.sea_assignment_id === "string" ? { sea_assignment_id: body.sea_assignment_id } : {}), ...(ok && typeof body?.episode_ref === "string" ? { episode_ref: body.episode_ref } : {}), ...(ok && typeof body?.link_id === "string" ? { link_id: body.link_id } : {}) } }, clock(), stages);
+        await settleDraftRow(runtime.runtime.store, deskWho, draftId, status, outcomeWords, { source: "you", kind: "handoff", words, outcome: outcomeWords, status, refs: { ...(withStep && typeof body?.step_id === "string" ? { step_id: body.step_id } : {}), ...(withStep && typeof body?.case_id === "string" ? { case_id: body.case_id } : {}), ...(ok && typeof body?.sea_assignment_id === "string" ? { sea_assignment_id: body.sea_assignment_id } : {}), ...(ok && typeof body?.episode_ref === "string" ? { episode_ref: body.episode_ref } : {}), ...(ok && typeof body?.link_id === "string" ? { link_id: body.link_id } : {}), ...(ok && typeof body?.run_id === "string" ? { run_id: body.run_id } : {}), ...(ok && typeof body?.trace_id === "string" ? { trace_id: body.trace_id } : {}) } }, clock(), stages);
       } catch {
         // The hand off already happened; the answer says the row is missing instead of failing.
         recorded = false;
@@ -3379,6 +3380,12 @@ export async function createApplication(
     if (stepNameOf(text) === "") return fail(400, "empty", "Type what you want done first.");
     if (text.length > DRAFT_TEXT_MAX) return fail(400, "too_long", `That is too long for one step (limit ${DRAFT_TEXT_MAX} characters). Split it into smaller steps.`);
     const store = runtime.runtime.store;
+    // The draft's own trace line (SEA-Forge#142 R2): minted when the draft was made, kept in its
+    // row, and reused when this same draft is retried. Normalized here so a malformed value sends
+    // nothing; the row then records the trace-id part of exactly what crossed the wire.
+    const draft = await currentDraft(store, caller.tenant, caller.actor.id);
+    const traceparent = forwardedTraceparent(draft.draftId === draftId ? draft.traceparent : undefined);
+    const traceId = traceIdFromTraceparent(traceparent);
     // The case to add to: the one named, else the newest case that is still running.
     const listed = await listCases(caseKeeper);
     if (listed.kind !== "ok") return fail(502, listed.kind, listed.kind === "stale" ? REFUSED_OLD : listed.words, detailsOf(listed));
@@ -3487,7 +3494,7 @@ export async function createApplication(
     // declares; there is no string form.
     const evaluatedDelegation =
       wantsAgent && !reviewAsked && delegatedHandoffConfigured(loaded.config.workshop);
-    let delegatedEvidence: { readonly sea_assignment_id: string; readonly episode_ref: string; readonly link_id: string; readonly binding_digest: string; readonly case_step_correlation: string } | null = null;
+    let delegatedEvidence: { readonly sea_assignment_id: string; readonly episode_ref: string; readonly link_id: string; readonly binding_digest: string; readonly case_step_correlation: string; readonly run_id: string | null } | null = null;
     if (evaluatedDelegation) {
       const workshopConfig = loaded.config.workshop!;
       const approval = assignmentApprovalOf(workshopConfig)!;
@@ -3510,6 +3517,7 @@ export async function createApplication(
           delegateSessionId: workshopConfig.delegate_session_id ?? "",
           ...(workshopConfig.delegate_task_id ? { delegateTaskId: workshopConfig.delegate_task_id } : {}),
           requestId: admitId,
+          ...(traceparent === undefined ? {} : { traceparent }),
         },
       );
       if (result.kind === "ok") {
@@ -3519,6 +3527,7 @@ export async function createApplication(
           link_id: result.value.linkId,
           binding_digest: result.value.bindingDigest,
           case_step_correlation: result.value.caseStepCorrelation,
+          run_id: result.value.runId,
         };
         assigned = { done: true, words: "Given to an agent under its verified case assignment." };
       } else {
@@ -3545,11 +3554,11 @@ export async function createApplication(
       });
       const result = handoff.kind === "refused"
         ? { kind: "refused" as const, words: handoff.words }
-        : await assignToAgent(access, { caseId: target.case_id, stepId: sent.value.plan_item_id, expertId: loaded.config.workshop?.expert_id ?? "", workspaceId: loaded.config.workshop?.workspace_id ?? "", message: text, ...(reviewAsked ? { reviews: assignmentId(target.case_id, reviewStepId) } : {}), caseContext: handoff.caseContext, assertedBy: handoff.assertedBy, worldCorroboration: handoff.worldCorroboration, caseStepCorrelation: handoff.caseStepCorrelation });
+        : await assignToAgent(access, { caseId: target.case_id, stepId: sent.value.plan_item_id, expertId: loaded.config.workshop?.expert_id ?? "", workspaceId: loaded.config.workshop?.workspace_id ?? "", message: text, ...(reviewAsked ? { reviews: assignmentId(target.case_id, reviewStepId) } : {}), caseContext: handoff.caseContext, assertedBy: handoff.assertedBy, worldCorroboration: handoff.worldCorroboration, caseStepCorrelation: handoff.caseStepCorrelation, ...(traceparent === undefined ? {} : { traceparent }) });
       assigned = result.kind === "ok" ? { done: true, words: "Given to an agent." } : { done: false, words: result.words };
     }
     const next = await nextDraft(store, caller.tenant, caller.actor.id, draftId);
-    return out({ ok: true, message: `Handed off: "${item.name}" is now a step in "${caseTitleNow}". It has started.${assigned === null ? "" : assigned.done ? " It was given to an agent." : ` It was not given to an agent: ${assigned.words}`}`, step_id: sent.value.plan_item_id, case_id: target.case_id, ...(delegatedEvidence ? { sea_assignment_id: delegatedEvidence.sea_assignment_id, episode_ref: delegatedEvidence.episode_ref, link_id: delegatedEvidence.link_id, binding_digest: delegatedEvidence.binding_digest, case_step_correlation: delegatedEvidence.case_step_correlation } : {}), started, assigned, draft_id: next.draftId }, headers);
+    return out({ ok: true, message: `Handed off: "${item.name}" is now a step in "${caseTitleNow}". It has started.${assigned === null ? "" : assigned.done ? " It was given to an agent." : ` It was not given to an agent: ${assigned.words}`}`, step_id: sent.value.plan_item_id, case_id: target.case_id, ...(delegatedEvidence ? { sea_assignment_id: delegatedEvidence.sea_assignment_id, episode_ref: delegatedEvidence.episode_ref, link_id: delegatedEvidence.link_id, binding_digest: delegatedEvidence.binding_digest, case_step_correlation: delegatedEvidence.case_step_correlation } : {}), ...(delegatedEvidence?.run_id ? { run_id: delegatedEvidence.run_id } : {}), ...(traceId === undefined ? {} : { trace_id: traceId }), started, assigned, draft_id: next.draftId }, headers);
   }
 
   /** Whether a step can be given to an agent right now, in words. Nothing is offered that would fail silently.

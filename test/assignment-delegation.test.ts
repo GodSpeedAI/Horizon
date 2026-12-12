@@ -230,13 +230,13 @@ function admissionView(binding: AssignmentBindingView): DelegateAdmissionView {
 
 /** A workshop fake that records every call, so refusals prove nothing was invoked. */
 function recordingWorkshop() {
-  const invokes: { capability: string; input: Record<string, unknown> }[] = [];
+  const invokes: { capability: string; input: Record<string, unknown>; traceparent?: string }[] = [];
   const starts: Record<string, unknown>[] = [];
   const access: Access = {
     kind: "ready",
     client: {
-      async invoke(capability, input) {
-        invokes.push({ capability, input: input as Record<string, unknown> });
+      async invoke(capability, input, options) {
+        invokes.push({ capability, input: input as Record<string, unknown>, ...(options?.traceparent === undefined ? {} : { traceparent: options.traceparent }) });
         return { sessionId: "session-1", assignmentId: ASSIGNMENT, alreadyAdmitted: false };
       },
       async startAssignedRun(request) {
@@ -381,6 +381,35 @@ describe("#226 desk evaluated path: admit -> verify -> workshop admit -> assigne
     };
     expect(verifyAssignmentBinding(bindingView(), expected).kind).toBe("ok");
     expect(verifyAssignmentBinding(bindingView({ expires_at: NOW.toISOString() }), expected)).toMatchObject({ kind: "refused", code: "binding_expired" });
+  });
+});
+
+describe("#142 S1 trace correlation: a bad or missing traceparent is never fabricated", () => {
+  test("assign() sends no traceparent option when the value is absent or malformed", async () => {
+    const options: ({ readonly traceparent?: string } | undefined)[] = [];
+    const access: Access = {
+      kind: "ready",
+      client: {
+        async invoke(_capability, _input, opts) {
+          options.push(opts);
+          return {};
+        },
+      },
+    };
+    const base = { caseId: CASE, stepId: STEP, expertId: "builder", workspaceId: "ws", message: "Do it." };
+    expect((await assign(access, base)).kind).toBe("ok");
+    expect((await assign(access, { ...base, traceparent: "not-a-traceparent" })).kind).toBe("ok");
+    expect((await assign(access, { ...base, traceparent: "" })).kind).toBe("ok");
+    expect(options).toEqual([undefined, undefined, undefined]);
+  });
+
+  test("the evaluated path adds no traceparent field when the value is absent or malformed", async () => {
+    for (const traceparent of [undefined, "malformed", ""]) {
+      const w = recordingWorkshop();
+      expect((await handOffDelegatedStep(depsFor(bindingView(), w), { ...delegatedInput, ...(traceparent === undefined ? {} : { traceparent }) })).kind).toBe("ok");
+      expect(w.invokes[0]!.traceparent, String(traceparent)).toBeUndefined();
+      expect("traceparent" in w.starts[0]!, String(traceparent)).toBe(false);
+    }
   });
 });
 
@@ -830,6 +859,17 @@ describe("#226 HTTP evaluated send: POST /desk/handoff assign:true admits, verif
       assignmentRef: { caseId: CASE, assignmentId, episodeRef: body.episode_ref, linkId: body.link_id },
       idempotencyKey: assignmentId,
     });
+    // SEA-Forge#142 R2/R7: the draft's trace line crosses the admit and the assigned start alike,
+    // the WB run id is no longer dropped, and both land on the desk row.
+    expect(body.trace_id).toMatch(/^[0-9a-f]{32}$/);
+    expect(body.run_id).toBe("wb-run-1");
+    const traceparent = `00-${body.trace_id}-`;
+    expect(w.invokes[0]!.traceparent).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
+    expect(w.invokes[0]!.traceparent!.startsWith(traceparent)).toBe(true);
+    expect(w.starts[0]!.traceparent).toBe(w.invokes[0]!.traceparent);
+    const rows = ((await app.get("/desk/conversation")).rows as any[]).filter((r) => r.kind === "handoff" && r.refs.step_id === stepId);
+    const row = rows.at(-1);
+    expect(row.refs).toMatchObject({ trace_id: body.trace_id, run_id: "wb-run-1", sea_assignment_id: assignmentId });
     expect(w.invokes.some((i) => i.capability === "expert.converse")).toBe(false);
   });
 
