@@ -1077,6 +1077,13 @@ dispatch:
       - { resolved: observe, action: settle, operation: device.settlement.observe }
       - { resolved: rule, action: settle, operation: device.settlement.rule }
     unknown_action: PX
+    note: >-
+      The phone's command route. The kind is a closed vocabulary, and the row it selects carries
+      the class, the authority writer and the evidence. Every row here is a device-credential
+      row, because the phone's credential is a device credential and not a human session: a
+      device credential never inherits a human row's authority, so the phone cannot answer an
+      approval or rule a settlement. A kind the catalog does not list is Px and never reaches a
+      capability.
   - route: "POST /m/api/decide/start"
     action_field: choice
     # The card kind is resolved by the server from the card the body names, exactly as on the
@@ -1096,13 +1103,6 @@ dispatch:
       Phase one of the device P2 decide ceremony (#141 S4). The finish route
       (POST /m/api/decide/finish) is not a dispatch route: it selects its operation from the
       pending record it proves, and refuses any operation outside the two P2 device rows.
-    note: >-
-      The phone's command route. The kind is a closed vocabulary, and the row it selects carries
-      the class, the authority writer and the evidence. Every row here is a device-credential
-      row, because the phone's credential is a device credential and not a human session: a
-      device credential never inherits a human row's authority, so the phone cannot answer an
-      approval or rule a settlement. A kind the catalog does not list is Px and never reaches a
-      capability.
   - route: "POST /desk/search"
     action_field: record
     actions:
