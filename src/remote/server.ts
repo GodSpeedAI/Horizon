@@ -174,6 +174,18 @@ export interface RemoteDeps {
     readonly message: string;
     readonly operation?: string;
   }>;
+  /** The P2 cards a phone may decide (#141 S4), for the phone snapshot: server-resolved, preview pinned. */
+  readonly decideCards?: () => Promise<
+    readonly {
+      readonly card_id: string;
+      readonly kind: string;
+      readonly title: string;
+      readonly preview_code: string;
+      readonly records: readonly { readonly ref: string; readonly expected_digest: string }[];
+      readonly reason_required: boolean;
+      readonly choices: readonly string[];
+    }[]
+  >;
   /**
    * The /workbench proxy target (#141 S5), when a workshop is configured: where the loopback
    * Workbench listens, and how to read its key at request time. The token reader is supplied
@@ -1155,6 +1167,7 @@ export class RemoteController {
         .filter((action) => action.posture === "offered" && action.affordance === "available")
         .map((action) => ({ action_id: action.action_id, label: action.label, operation: action.operation, consequential: action.consequential })),
       decisions: moves.filter((move) => move.approval_id !== null && move.decided.state === "awaiting"),
+      decide_cards: this.deps.decideCards === undefined ? [] : await this.deps.decideCards(),
       moves: moves.slice(0, 20),
     };
   }

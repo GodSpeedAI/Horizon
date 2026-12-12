@@ -287,6 +287,56 @@ function confirmAction(card, kind, move, question) {
   card.append(row);
 }
 
+// Device P2 decide (#141 S4): the phone starts a pending-proof record for one card, proves it
+// with its own user-verified passkey over the operation digest the server returns, and only
+// then does the desktop execute — once. Escalations and settlements are not offered here:
+// they stay on the desktop by design.
+async function deviceDecide(card, choice, reasonInput, button) {
+  if (!window.PublicKeyCredential) return notice("Passkeys are not available in this browser.", "error");
+  const reason = reasonInput ? reasonInput.value.trim() : "";
+  if (card.reason_required && reason === "") return notice("Type a reason first. It is kept with the decision.", "error");
+  button.disabled = true;
+  const started = await post("/m/api/decide/start", { card_id: card.card_id, choice, preview_code: card.preview_code, records: card.records, ...(reason ? { reason } : {}) });
+  if (started.status !== 200) {
+    notice(messageFor(started.data, "That decision could not be started. Nothing was done."), "error");
+    button.disabled = false;
+    return;
+  }
+  try {
+    const options = started.data.options;
+    const credential = await navigator.credentials.get({ publicKey: { challenge: dec(options.challenge), rpId: options.rpId, allowCredentials: options.allowCredentials.map((item) => ({ type: item.type, id: dec(item.id) })), userVerification: "required", timeout: options.timeout } });
+    const finished = await post("/m/api/decide/finish", { pending_id: started.data.pending_id, credential: credentialJSON(credential) });
+    if (finished.status === 401) return connectScreen();
+    notice(finished.status === 200 ? messageFor(finished.data, "Decided.") : messageFor(finished.data, "The decision was refused. Nothing was done."), finished.status === 200 ? "" : "error");
+    await refresh();
+  } catch {
+    notice("The passkey prompt was closed. Nothing was done.", "error");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function renderDecideCards(cards) {
+  const box = $("decide-cards");
+  box.replaceChildren(el("h2", { text: "Decide here" }));
+  if (!cards || cards.length === 0) return box.append(el("p", { class: "muted", text: "No lesson or case step is waiting for a phone decision." }));
+  for (const card of cards) {
+    const element = el("div", { class: "card" });
+    element.append(el("p", { text: card.title }), el("p", { class: "muted", text: card.kind === "lesson" ? "A proposed lesson" : "Your own case step" }));
+    const reasonInput = card.reason_required ? el("input", { type: "text", maxlength: "300", "aria-label": "Reason", placeholder: "Why? It is kept with the decision." }) : null;
+    if (reasonInput) element.append(el("div", { class: "row" }, reasonInput), el("p", {}));
+    const actions = el("div", { class: "row" });
+    for (const choice of card.choices) {
+      const label = choice === "reject" ? "Reject" : card.kind === "human_step" ? "Mark done" : "Accept";
+      const button = el("button", { class: choice === "reject" ? "danger" : "primary", text: label });
+      button.addEventListener("click", () => { void deviceDecide(card, choice, reasonInput, button); });
+      actions.append(button);
+    }
+    element.append(actions);
+    box.append(element);
+  }
+}
+
 function renderMoves(moves) {
   const box = $("moves");
   box.replaceChildren(el("h2", { text: "Your governed moves" }));
@@ -328,6 +378,7 @@ function render() {
   $("status").textContent = state.status ? "World " + state.status.world + " · SEA-Forge " + (state.status.governed ? "governing" : "off") + " · RealityTrace " + (state.status.realitytrace ? "observing" : "off") : "";
   renderCase(state.open_case);
   renderDecisions(state.decisions);
+  renderDecideCards(state.decide_cards || []);
   renderMoves(state.moves);
   renderActions(state.actions, state.frame);
   $("settings-device").textContent = device ? device.label : "Not known";
@@ -366,6 +417,7 @@ export function phonePage(nonce: string): string {
 <div id="enrolment" class="card"></div>
 <div id="case"></div>
 <div id="decisions"></div>
+<div id="decide-cards"></div>
 <div id="moves"></div>
 <div id="actions"></div>
 <p><button id="settings-toggle" type="button">This phone</button></p>

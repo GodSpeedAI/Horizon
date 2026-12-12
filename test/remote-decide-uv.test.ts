@@ -256,6 +256,13 @@ describe("device decide through the application (shared executor, fake keeper)",
     const proposed = (await (await app.post("/desk/lesson", { text: "Check the rollback note before release." })).json()) as { lesson_id: string };
     const card = ((await app.state()).decide.cards as { id: string; kind: string; preview: { code: string; records: { ref: string; expected_digest: string }[] } }[]).find((c) => c.id === proposed.lesson_id);
     expect(card?.kind).toBe("lesson");
+    // The phone snapshot offers this P2 card (and no P3 card) for a device decision.
+    const phoneState = (await (await fetch(`${remoteOrigin()}/m/api/state`, { headers: { cookie: phoneCookie } })).json()) as { decide_cards: { card_id: string; kind: string }[] };
+    expect(phoneState.decide_cards.some((c) => c.card_id === proposed.lesson_id && c.kind === "lesson")).toBe(true);
+    expect(phoneState.decide_cards.some((c) => c.kind === "case_task")).toBe(false);
+    const page = await (await fetch(`${remoteOrigin()}/m`)).text();
+    expect(page).toContain("/m/api/decide/start");
+    expect(page).toContain("userVerification");
     const { started, proof } = await decideByPhone(card!);
     expect(started.operation).toBe("device.lesson.decide");
     // A UV-clear assertion first: refused, the lesson stays proposed, nothing dispatched.

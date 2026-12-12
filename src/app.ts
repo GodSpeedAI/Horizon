@@ -2507,6 +2507,36 @@ export async function createApplication(
     return done(false, effect.status, effect.outcome, effect.message, operation);
   }
 
+  /** The P2 cards the phone snapshot offers (#141 S4): lessons and own case steps, preview pinned, nothing held or blocked. */
+  async function deviceDecideCards(): Promise<
+    readonly {
+      readonly card_id: string;
+      readonly kind: string;
+      readonly title: string;
+      readonly preview_code: string;
+      readonly records: readonly { readonly ref: string; readonly expected_digest: string }[];
+      readonly reason_required: boolean;
+      readonly choices: readonly string[];
+    }[]
+  > {
+    try {
+      const state = await decideState(await recentMoves());
+      return state.cards
+        .filter((card) => (card.kind === "lesson" || card.kind === "human_step") && card.held === null && card.blocked === null)
+        .map((card) => ({
+          card_id: card.id,
+          kind: card.kind,
+          title: card.title,
+          preview_code: card.preview.code,
+          records: card.preview.records,
+          reason_required: card.kind === "human_step" || card.reason_for_accept,
+          choices: card.kind === "lesson" ? (["accept", "reject"] as const) : (["accept"] as const),
+        }));
+    } catch {
+      return [];
+    }
+  }
+
   async function deskDecideCore(request: Request, looked: DecideLookup | null = null): Promise<Response> {
     const fail = (status: number, outcome: string, message: string, details: string | null = null): Response => Response.json({ ok: false, outcome, message, ...(details === null ? {} : { details }) }, { status, headers: { "cache-control": "no-store" } });
     let body: Record<string, unknown>;
@@ -3945,6 +3975,7 @@ export async function createApplication(
     // settlement cards never resolve to a device operation and stay refused at start.
     beginDeviceDecide: (input) => beginDeviceDecide(input),
     executeDeviceDecide: (input) => executeDeviceDecide(input),
+    decideCards: () => deviceDecideCards(),
     // The /workbench proxy (#141 S5): the existing workshop config names the loopback
     // target and its key file; the key is read at request time by the proxy, never held.
     workbench: loaded.config.workshop === undefined ? null : { target: loaded.config.workshop.url, readToken: () => workshopKeyToken(loaded.config.workshop!.key_path) },
