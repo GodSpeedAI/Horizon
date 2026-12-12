@@ -12,7 +12,7 @@ import { createRemoteRuntimeService } from "@godspeedai/cognate-protocol-connect
 import { connectTransport } from "@godspeedai/cognate-protocol-connect-bun";
 import type { Json } from "@godspeedai/cognate-events";
 import type { Caller, CaseContext, RuntimeService, SeaAssignmentRef } from "@godspeedai/cognate-runtime-api";
-import { caseContextIssues, parseTraceparent } from "@godspeedai/cognate-runtime-api";
+import { caseContextIssues, isInvalidCursorError, parseTraceparent } from "@godspeedai/cognate-runtime-api";
 import type { WorkshopConfig } from "../config/types.ts";
 import type { AssignmentApproval, AssignmentBindingView, DelegateAdmissionRequest, DelegateAdmissionView, Outcome } from "./sea-forge-case.ts";
 
@@ -64,16 +64,35 @@ export function keyState(config: WorkshopConfig, now: Date = new Date()): KeySta
   return keyStateForPath(config.key_path, now);
 }
 
+/** What the workshop adapter observed on the event stream (#153): the monotonic sequence cursor
+ *  (the store position of the last event seen, per Cognate 0.24.0 R1/R2), the request token used
+ *  on the most recent stream open, and the terminal-cursor words when the stream ended for good. */
+export interface WorkshopStreamSnapshot {
+  readonly sequenceCursor: number;
+  readonly requestId: string | null;
+  readonly terminalWords: string | null;
+}
+
+export interface WorkshopStreamTracking {
+  snapshot(): WorkshopStreamSnapshot;
+}
+
 export interface WorkshopConnection {
   readonly service: RuntimeService;
   readonly client: ReturnType<typeof createClient>;
+  /** Stream tracking installed by `connectWorkshop`; absent on a manually assembled connection. */
+  readonly streamTracking?: WorkshopStreamTracking;
 }
 
-/** A client bound to the workshop, or null when the key is missing, empty or readable by others. The token is supplied lazily to the transport. */
+/** A client bound to the workshop, or null when the key is missing, empty or readable by others. The token is supplied lazily to the transport.
+ *  The client's event loop runs over the tracking service (#153 R6): no new subscription surface is
+ *  added here — the loop already tracks its own resume position, and the wrapper only supplies the
+ *  per-open `requestId` token the 0.24.0 API surfaces and records the monotonic cursor it observes. */
 export function connectWorkshop(config: WorkshopConfig, caller: Caller, keyPath: string = config.key_path): WorkshopConnection | null {
   if (readKey(keyPath) === null) return null;
-  const service = createRemoteRuntimeService(connectTransport(config.url), () => readKey(keyPath) ?? "");
-  return { service, client: createClient({ service, caller }) };
+  const remote = createRemoteRuntimeService(connectTransport(config.url), () => readKey(keyPath) ?? "");
+  const { service, tracking } = trackWorkshopService(remote);
+  return { service, client: createClient({ service, caller }), streamTracking: tracking };
 }
 
 /** Plain words for a key that cannot be used. Never names the key's contents. */
@@ -96,13 +115,13 @@ export interface AssignedRunStart {
   readonly caller: Caller;
   readonly assignmentRef: SeaAssignmentRef;
   readonly idempotencyKey: string;
-  /** The draft's W3C `traceparent` (SEA-Forge#142 R1/R2), passed as the 0.23.0 `startRun` field. */
+  /** The draft's W3C `traceparent` (SEA-Forge#142 R1/R2), passed as the optional `startRun` field. */
   readonly traceparent?: string;
 }
 
 /** The smallest client the hand-off needs. A real connection and a test double both fit. */
 export interface WorkshopCaller {
-  /** `traceparent` is the 0.23.0 optional request field: in-process callers pass it there, the
+  /** `traceparent` is the optional request field: in-process callers pass it there, the
    *  Connect transport wrapper turns it into the W3C header. Absent means nothing is sent. */
   invoke(capability: string, input: Json, options?: { readonly traceparent?: string }): Promise<Json>;
   /** Start work under a verified Case Assignment. Absent on a connection that cannot: the
@@ -118,7 +137,7 @@ export type Access =
  *  assigned start rides the runtime service with only the assignment ref (Cognate 0.20.0 routes
  *  `service.startRun` with an `assignmentRef` to the assigned-start RPC; agent/input are the
  *  workshop's resolved facts on that path, never Horizon's). The draft's `traceparent` rides the
- *  0.23.0 request field on both, through the transport wrapper, which puts it on the W3C header. */
+ *  optional request field on both, through the transport wrapper, which puts it on the W3C header. */
 export function workshopCallerOf(connection: WorkshopConnection): WorkshopCaller {
   const client = connection.client as unknown as WorkshopCaller;
   return {
@@ -206,10 +225,24 @@ export type WorkshopOutcome<T> =
 
 export const DEFAULT_WORKSHOP_TIMEOUT_MS = 15_000;
 
+/** Whether an error is the terminal stream-cursor failure (#153 R3/R7): the 0.24.0 typed
+ *  `invalid_cursor` ServiceError, a plain error carrying that code, or the legacy wire form
+ *  (Connect `FailedPrecondition` with the `invalid_cursor:` message prefix). */
+function isInvalidCursorFailure(error: unknown): boolean {
+  if (isInvalidCursorError(error)) return true;
+  if ((error as { code?: unknown } | null)?.code === "invalid_cursor") return true;
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  return message.includes("invalid_cursor:");
+}
+
 /** Words for a failed call. The error text is read for its kind only and is never copied into the words (it could echo a key). */
 export function workshopFailure(error: unknown, options: { readonly write: boolean }): WorkshopOutcome<never> {
   const text = `${(error as { code?: unknown } | null)?.code ?? ""} ${error instanceof Error ? error.message : String(error)}`;
   const tail = options.write ? " Nothing was handed over." : "";
+  // #153: a terminal cursor can never be satisfied by retrying, so it is named as itself —
+  // never as a timeout or an unreachable workshop, and before the failed_precondition words
+  // the legacy wire form would otherwise fall into.
+  if (isInvalidCursorFailure(error)) return { kind: "refused", words: `The workshop refused the event-stream cursor (invalid_cursor): the saved position can never be satisfied, so Horizon will not retry it.${tail}` };
   if (/identity already exists/i.test(text)) return { kind: "already_assigned", words: "This step already has an agent assigned. It is not assigned a second time." };
   if (/\b401\b|unauthenticated|unauthori[sz]ed/i.test(text)) {
     return {
@@ -228,6 +261,47 @@ export function workshopFailure(error: unknown, options: { readonly write: boole
   if (/active expert not found/i.test(text)) return { kind: "refused", words: `The agent named in Horizon's settings is not in the workshop (or it was archived). Check the agent in Horizon's settings.${tail}` };
   if (/failed_precondition|invalid_argument/i.test(text)) return { kind: "refused", words: `The workshop answered but would not start this work.${tail}` };
   return { kind: "unreachable", why: "down", maybe_done: false, words: `The workshop is not answering, so agent work cannot be reached.${tail}` };
+}
+
+/**
+ * Wrap a runtime service so its event streams carry #153 tracking, at the one seam where the
+ * 0.24.0 API surfaces both tokens: `events` accepts a caller-supplied `requestId` correlation
+ *  token (echoed on the wire envelope, R4) and yields `StoredEvent`s whose store `position` is
+ *  the monotonic sequence cursor (R1/R2; the wire envelope itself is stripped by the remote
+ *  client). A stream open without a token gets a deterministic one tied to its resume cursor —
+ *  the same cursor retried is the same token — and the observed cursor is a high-water mark:
+ *  it advances to each event's position and never moves backwards. A terminal `invalid_cursor`
+ *  is recorded in the snapshot's words and rethrown unchanged (the client Engine stops its
+ *  reconnect loop on it). Unary calls ride through untouched: their deterministic request ids
+ *  and idempotency keys are unchanged.
+ */
+export function trackWorkshopService(service: RuntimeService): { readonly service: RuntimeService; readonly tracking: WorkshopStreamTracking } {
+  let sequenceCursor = 0;
+  let requestId: string | null = null;
+  let terminalWords: string | null = null;
+  const tracking: WorkshopStreamTracking = { snapshot: () => ({ sequenceCursor, requestId, terminalWords }) };
+  const tracked: RuntimeService = {
+    ...service,
+    events: (caller, request) => {
+      const token = request.requestId ?? `workshop-events:${caller.tenant}:${caller.actor.id}:${request.afterPosition ?? 0}`;
+      requestId = token;
+      return (async function* () {
+        try {
+          for await (const event of service.events(caller, { ...request, requestId: token })) {
+            if (event.position > sequenceCursor) sequenceCursor = event.position;
+            yield event;
+          }
+        } catch (error) {
+          if (isInvalidCursorFailure(error)) {
+            const failure = workshopFailure(error, { write: false });
+            terminalWords = failure.kind === "ok" ? null : failure.words;
+          }
+          throw error;
+        }
+      })();
+    },
+  };
+  return { service: tracked, tracking };
 }
 
 /** Runs one workshop call with a time limit. */
@@ -286,7 +360,7 @@ export type DerivedHandoff =
 const present = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
 
 /** The normalized W3C `traceparent` a draft carries, or undefined when absent or malformed. A
- *  missing or bad value is never made into a header, and 0.23.0 would ignore it anyway. */
+ *  missing or bad value is never made into a header, and the transport would ignore it anyway. */
 export function forwardedTraceparent(value: unknown): string | undefined {
   return parseTraceparent(value)?.traceparent;
 }

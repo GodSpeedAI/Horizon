@@ -6,7 +6,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { assign, workshopAccess, type Access } from "../src/adapters/workshop.ts";
+import { invalidCursorError } from "@godspeedai/cognate-runtime-api";
+import type { Caller, RuntimeService } from "@godspeedai/cognate-runtime-api";
+import { assign, trackWorkshopService, workshopAccess, workshopFailure, type Access } from "../src/adapters/workshop.ts";
 import { sampleLedger } from "./support/economics-fixture.ts";
 import { compareSession, workshopLink } from "../src/ui/workspace/compare-model.ts";
 
@@ -139,6 +141,98 @@ describe("adversarial: the workshop", () => {
       expect(JSON.stringify(r)).not.toContain("not answering");
     }
   });
+  test("#153 terminal invalid_cursor (typed): the words name the cursor, never slow/down ambiguity", async () => {
+    const access: Access = { kind: "ready", client: { invoke: async () => { throw invalidCursorError(`afterPosition 999999999 is beyond the workshop event head (${TOKEN})`); } } };
+    const result = await assign(access, request);
+    expect(result.kind).toBe("refused");
+    if (result.kind === "refused") {
+      expect(result.words).toContain("invalid_cursor");
+      expect(result.words).toContain("cursor");
+      expect(result.words).toContain("Nothing was handed over.");
+      expect(result.words).not.toContain("not answering");
+      expect(result.words).not.toContain("did not answer in time");
+      expect(result.words).not.toContain("may be down or slow");
+    }
+    noSecret(result);
+  });
+
+  test("#153 terminal invalid_cursor (legacy wire prefix): named before the generic failed_precondition words", async () => {
+    const legacy = Object.assign(new Error(`invalid_cursor: afterPosition -1 is not a satisfiable cursor (${TOKEN})`), { code: "failed_precondition" });
+    const direct = workshopFailure(legacy, { write: false });
+    expect(direct.kind).toBe("refused");
+    if (direct.kind === "refused") {
+      expect(direct.words).toContain("invalid_cursor");
+      expect(direct.words).not.toContain("not answering");
+    }
+    const access: Access = { kind: "ready", client: { invoke: async () => { throw legacy; } } };
+    const result = await assign(access, request);
+    expect(result.kind).toBe("refused");
+    if (result.kind === "refused") expect(result.words).toContain("invalid_cursor");
+    noSecret(result);
+    noSecret(direct);
+  });
+
+  test("#153 duplicate assign retry: the deterministic requestId replays, one assignment only", async () => {
+    const calls: { id: unknown; requestId: unknown }[] = [];
+    const created = new Map<string, string>();
+    const access: Access = {
+      kind: "ready",
+      client: {
+        async invoke(_capability, input) {
+          const body = input as Record<string, unknown>;
+          calls.push({ id: body.id, requestId: body.requestId });
+          const id = String(body.id);
+          if (!created.has(id)) created.set(id, String(body.requestId));
+          return { assignmentId: id };
+        },
+      },
+    };
+    const first = await assign(access, request);
+    const retry = await assign(access, request);
+    expect(first).toEqual({ kind: "ok", value: { assignmentId: "assign:case_1:step_1" } });
+    expect(retry).toEqual(first);
+    expect(created.size).toBe(1);
+    expect(calls).toEqual([
+      { id: "assign:case_1:step_1", requestId: "assign:case_1:step_1" },
+      { id: "assign:case_1:step_1", requestId: "assign:case_1:step_1" },
+    ]);
+  });
+
+  test("#153 stream tracking: requestId token on the open, monotonic sequenceCursor, terminal words recorded", async () => {
+    const streamCaller: Caller = { actor: { id: "operator", kind: "user" }, tenant: "t153" };
+    const opens: { afterPosition?: number; requestId?: string }[] = [];
+    const fakeEvents = (positions: readonly number[], fail?: Error): RuntimeService["events"] =>
+      async function* (_caller: Caller, req: { afterPosition?: number; requestId?: string }) {
+        opens.push({ afterPosition: req.afterPosition, requestId: req.requestId });
+        for (const position of positions) yield { position } as never;
+        if (fail !== undefined) throw fail;
+      } as RuntimeService["events"];
+    const service = { events: fakeEvents([2, 5, 4]) } as unknown as RuntimeService;
+    const tracked = trackWorkshopService(service);
+    const seen: number[] = [];
+    for await (const event of tracked.service.events(streamCaller, { afterPosition: 0, follow: true })) seen.push(event.position);
+    expect(seen).toEqual([2, 5, 4]);
+    expect(opens[0]!.requestId).toBe("workshop-events:t153:operator:0");
+    expect(tracked.tracking.snapshot()).toEqual({ sequenceCursor: 5, requestId: "workshop-events:t153:operator:0", terminalWords: null });
+
+    const supplied = { events: fakeEvents([7]) } as unknown as RuntimeService;
+    const tracked2 = trackWorkshopService(supplied);
+    for await (const event of tracked2.service.events(streamCaller, { afterPosition: 5, requestId: "caller-token" })) void event;
+    expect(opens[1]!.requestId).toBe("caller-token");
+    expect(tracked2.tracking.snapshot().sequenceCursor).toBe(7);
+
+    const dying = { events: fakeEvents([9], invalidCursorError("afterPosition 999999999 is beyond the workshop event head")) } as unknown as RuntimeService;
+    const tracked3 = trackWorkshopService(dying);
+    const drain = async (): Promise<void> => {
+      for await (const _event of tracked3.service.events(streamCaller, { afterPosition: 0 })) void _event;
+    };
+    await expect(drain()).rejects.toMatchObject({ code: "invalid_cursor" });
+    const snap = tracked3.tracking.snapshot();
+    expect(snap.sequenceCursor).toBe(9);
+    expect(snap.terminalWords).toContain("invalid_cursor");
+    expect(snap.terminalWords).not.toContain("not answering");
+  });
+
   test("a duplicate assignment id: said in words, never a second assignment", async () => {
     const access: Access = { kind: "ready", client: { invoke: async () => { throw new Error("Assignment identity already exists"); } } };
     const result = await assign(access, request);
