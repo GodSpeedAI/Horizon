@@ -693,7 +693,7 @@ operations:
       executor: unauthenticated_caller
       human_evidence: null
       authority_writer: identity_service
-      pending_expiry: 5m
+      pending_expiry: 2m
       ownership: caller_own_session
       params_schema: params.bootstrap_redeem
       note: >-
@@ -702,9 +702,12 @@ operations:
         file's expiry and operator/tenant mapping checked against this desktop's configuration
         and the file consumed single-use in the same step; finish verifies the registration
         against the redeem ticket and enrols the operator role credential, issuing the remote
-        session. Possession of the token proves no person, so the row states no assurance
-        predicate (R5-07); the token is the credential handoff, minted by an operator present
-        on the host over SSH. A mismatch, expiry or replay refuses typed and enrols nothing.
+        session. The pending window is the challenge store's two minutes from redeem; the
+        token file's five-minute expiry bounds redeem itself and can close the window earlier
+        (finish re-checks it and refuses challenge_expired typed). Possession of the token
+        proves no person, so the row states no assurance predicate (R5-07); the token is the
+        credential handoff, minted by an operator present on the host over SSH. A mismatch,
+        expiry or replay refuses typed and enrols nothing.
     - id: remote.start
       binding: verified
       routes: ["POST /desk/remote/start"]

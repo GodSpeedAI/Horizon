@@ -335,8 +335,13 @@ describe("the round-4 review's corrections", () => {
     // is the same refusal discipline on a route with no containment refusal of its own.
     const executeAt = remoteSource.indexOf("private async execute(");
     expect(executeAt).toBeGreaterThan(-1);
-    const containment = remoteSource.indexOf("no_protected_confirmation_path", executeAt);
-    const strict = remoteSource.indexOf("unknownField(body", executeAt);
+    const executeEnd = remoteSource.indexOf("private async audit(", executeAt);
+    expect(executeEnd).toBeGreaterThan(executeAt);
+    const executeBody = remoteSource.slice(executeAt, executeEnd);
+    const containment = executeBody.indexOf("no_protected_confirmation_path");
+    const strict = executeBody.indexOf("unknownField(body");
+    expect(containment).toBeGreaterThan(-1);
+    expect(strict).toBeGreaterThan(-1);
     expect(containment).toBeLessThan(strict);
   });
 
