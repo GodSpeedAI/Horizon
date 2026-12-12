@@ -5,7 +5,7 @@
  * It is not a real passkey and proves nothing about a real device; it exercises our verifier.
  */
 import { createHash } from "node:crypto";
-import { b64url, fromB64url } from "../../src/remote/webauthn.ts";
+import { b64url, fromB64url } from "@godspeedai/cognate-identity";
 
 export const FLAGS = { UP: 0x01, UV: 0x04, AT: 0x40 } as const;
 

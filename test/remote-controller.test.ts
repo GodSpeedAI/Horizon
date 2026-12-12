@@ -16,7 +16,7 @@ import { seedOperationalFixture } from "./support/operational-fixture.ts";
 import { writeConfig, horizonDocument } from "./support/config.ts";
 import { SoftwareAuthenticator } from "./support/remote-authenticator.ts";
 import { seedController } from "./support/controller.ts";
-import { b64url } from "../src/remote/webauthn.ts";
+import { b64url } from "@godspeedai/cognate-identity";
 import { p3AuthorityDouble } from "./support/p3-authority-double.ts";
 import { PURPOSE_TEMPLATE, startManagedKeeper, type ManagedKeeper } from "./support/managed-case-keeper.ts";
 

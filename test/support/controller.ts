@@ -6,7 +6,7 @@
  */
 import type { HorizonApplication } from "../../src/app.ts";
 import { addDevice, listDevices, updateDevice, type RemoteDevice } from "../../src/capabilities/remote-records.ts";
-import { b64url, newChallenge, verifyRegistration } from "../../src/remote/webauthn.ts";
+import { b64url, newChallenge, verifyRegistration } from "@godspeedai/cognate-identity";
 import type { SoftwareAuthenticator } from "./remote-authenticator.ts";
 
 interface Internals {

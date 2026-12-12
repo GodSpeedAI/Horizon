@@ -1917,6 +1917,11 @@ non_operation_routes:
   - { route: "GET /agent/panels/catalogue", reason: "Read of the closed surface vocabulary." }
   - { route: "GET /desk/panels/catalogue", reason: "Read of the closed surface vocabulary." }
   - { route: "POST /desk/handoff/preview", reason: "Renders a review without sending; handoff.send is the write." }
+  - { route: "POST /desk/passkey/enroll/options", reason: "Desk operator passkey enrolment options (#141 S3a). Paired-cookie gated by the desk's central rule; issues a registration challenge and writes no credential." }
+  - { route: "POST /desk/passkey/enroll/finish", reason: "Desk operator passkey enrolment finish (#141 S3a). Paired-cookie gated; verifies the registration at the localhost rpId and enrols the operator role credential. Operation rows are the follow-on catalog slice (S8)." }
+  - { route: "GET /m/pair-bootstrap", reason: "The headless bootstrap page (#141 S3c). It reads no state and writes none; the token lives in its fragment and is exchanged once." }
+  - { route: "POST /m/api/bootstrap/redeem", reason: "Headless bootstrap token exchange (#141 S3c). Pre-session like pair redeem: verifies the CLI file's SHA-256 verifier, consumes the file single-use, and issues the operator registration challenge. Operation rows are the follow-on catalog slice (S8)." }
+  - { route: "POST /m/api/bootstrap/finish", reason: "Headless bootstrap registration finish (#141 S3c). Pre-session against the redeem ticket: verifies the registration and enrols the operator role credential." }
 
 # Refusal is a first-class outcome: every blocked action reports why and what would repair it.
 refusal_codes:

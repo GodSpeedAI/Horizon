@@ -591,10 +591,12 @@ describe("the designated writer: no bypass, no partial device, four roles in the
     walk(join(root, "src"));
     walk(join(root, "scripts"));
     const sites = (token: string) => hits.filter((hit) => hit.token === token).map((hit) => hit.file).sort();
-    // Identity writes and the ledger's device creation: the enrolment commit only.
+    // Identity writes and the ledger's device creation (#141 S3): the enrolment commit, the desk
+    // passkey enrolment (app.ts, paired-cookie gated) and bootstrap redeem (server.ts) — the three
+    // designated writers of an operator-role or device-role credential. Nothing else may enrol.
     expect(sites("replaceDevices(")).toEqual(["src/remote/server.ts"]);
-    expect(sites("enrolDevice(")).toEqual([]);
-    expect(sites("addDevice(")).toEqual(["src/capabilities/remote-records.ts", "src/remote/server.ts"]);
+    expect(sites("enrolDevice(")).toEqual(["src/app.ts", "src/remote/server.ts"]);
+    expect(sites("addDevice(")).toEqual(["src/app.ts", "src/capabilities/remote-records.ts", "src/remote/server.ts"]);
     // The device collection is written by the records module alone; the approval collection by the authority alone.
     expect(sites("DEVICE_COLLECTION")).toEqual(["src/capabilities/remote-records.ts"]);
     expect(sites("horizon-remote-devices")).toEqual(["src/capabilities/remote-records.ts"]);

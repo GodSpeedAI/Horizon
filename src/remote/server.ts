@@ -5,32 +5,36 @@
  * application functions the cockpit uses; this file only authenticates and shapes the exchange.
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { readFileSync, unlinkSync } from "node:fs";
 import type { Server } from "bun";
 import type { DurableStore } from "@godspeedai/cognate-events";
 import type { Caller } from "@godspeedai/cognate-runtime-api";
 import {
+  ChallengeStore,
   IdentityError,
   SESSIONS,
   WebAuthnError,
   assertionOptions,
+  equalBytes,
   newChallenge,
   registrationOptions,
+  verifyAssertion,
   verifyRegistration,
   type IdentityService,
   type ResolvedSession,
   type SessionRecord,
+  type VerifiedRegistration,
 } from "@godspeedai/cognate-identity";
-import { auditRemote, addDevice, listDevices, updateDevice, type RemoteDevice } from "../capabilities/remote-records.ts";
+import { auditRemote, addDevice, listDevices, roleOf, updateDevice, type RemoteDevice } from "../capabilities/remote-records.ts";
 import { checkPurpose } from "../capabilities/workspace-records.ts";
 import type { WorkspaceChrome, WorkspaceMove, WorkspaceReceipt } from "../ui/workspace/model.ts";
 import { identityStoreOf } from "./identity-store.ts";
-import { verifyAssertion } from "./webauthn.ts";
 import { reservedActorField, unknownField } from "../contracts/identity/reserved-fields.ts";
 import { refusalWords, type FrozenRefusal } from "../contracts/identity/enforcement.ts";
 import { Pairing } from "./pairing.ts";
 import type { EnrollmentAuthority } from "./enrollment.ts";
 import { clearedCookie, cookieOf, sessionCookie } from "./sessions.ts";
-import { phonePage, pairPage } from "./phone.ts";
+import { phonePage, pairPage, pairBootstrapPage } from "./phone.ts";
 import { allowRootlessRemoteFromEnv, assertRemoteBindingAllowed, authorityProfileFromEnv, type RemoteSettings } from "./settings.ts";
 
 export const REMOTE_SCHEMA = "horizon.remote/1";
@@ -70,6 +74,12 @@ export interface RemoteDeps {
    * passkey for exactly this operator; it never creates one and never grants a role.
    */
   readonly operator: string;
+  /**
+   * The headless bootstrap file Horizon redeems a CLI-minted token against (#141 S3c), when the host
+   * wires one: the `godspeed pair --bootstrap` file. Falls back to `RemoteSettings.bootstrapFile`
+   * (`HORIZON_BOOTSTRAP_FILE`) when unset; unset in both means bootstrap redeem is unavailable.
+   */
+  readonly bootstrapFile?: string | null;
   /**
    * The operator's authorization of a new controller. A verified passkey is held here until the active
    * controller signs the enrolment with its own user-verified passkey; nothing is enrolled before that.
@@ -198,8 +208,20 @@ function hashed(text: string): Uint8Array {
   return new Uint8Array(createHash("sha256").update(text).digest());
 }
 
+/** The bootstrap file `godspeed pair --bootstrap` writes (#141 S3c/S7): a verifier, never the token. */
+interface BootstrapFile {
+  readonly verifier_sha256: string;
+  readonly expires_at: string;
+  readonly operator: string;
+  readonly tenant: string;
+}
+
 export class RemoteController {
   readonly pairing = new Pairing();
+  /** Registration challenges for bootstrap redeem (#141 S3c), kept apart from phone pairing challenges. */
+  private readonly bootstrapChallenges = new ChallengeStore();
+  /** Redeemed bootstrap tickets awaiting their passkey, by ticket: the validated operator and the file's expiry. */
+  private readonly bootstrapPending = new Map<string, { readonly operator: string; readonly expiresAt: number }>();
   /** Command outcomes by session and command id: a retry is answered, never repeated, even while the first is still running. */
   private readonly commands = new Map<string, Map<string, Promise<{ readonly status: number; readonly body: unknown }>>>();
   private commitChain: Promise<unknown> = Promise.resolve();
@@ -236,7 +258,12 @@ export class RemoteController {
   private async liveDevice(): Promise<RemoteDevice | null> {
     if (!this.pairing.isEnabled) return null;
     const devices = await listDevices(this.deps.store, this.deps.tenant);
-    return devices.find((device) => device.revoked_at === null && device.generation === this.pairing.generation) ?? null;
+    return devices.find((device) => device.revoked_at === null && roleOf(device) === "device" && device.generation === this.pairing.generation) ?? null;
+  }
+
+  /** The ledger's operator-role credentials (desk or bootstrap passkeys, #141 S3) that are still live. */
+  private async operatorDevices(): Promise<RemoteDevice[]> {
+    return (await listDevices(this.deps.store, this.deps.tenant)).filter((device) => device.revoked_at === null && roleOf(device) === "operator");
   }
 
   /**
@@ -250,6 +277,7 @@ export class RemoteController {
       tenant: this.deps.tenant,
       generation: this.pairing.generation,
       currentControllers: await this.activeDeviceIds(),
+      currentOperators: (await this.operatorDevices()).map((device) => device.device_id),
       now: new Date(now),
     });
     if (!committed.ok) {
@@ -269,10 +297,24 @@ export class RemoteController {
       // service revokes the previous device and its sessions in the same commit that enrols this one; it refuses
       // when the operator does not exist or is not active, so the link cannot create an operator or grant a role.
       const at = new Date(now).toISOString();
-      const enrolled = await this.deps.identity.replaceDevices({ tenant: this.deps.identityTenant, operatorId: this.deps.operator, label, registration });
-      enrolledId = enrolled.device.id;
+      // With an operator-role credential enrolled (#141 S3), the commit must keep it: enrol the phone
+      // alongside it and revoke only the phone devices it replaces. Without one, the long-standing
+      // replace-everything commit is unchanged.
+      const operators = await this.operatorDevices();
+      let enrolled: Awaited<ReturnType<IdentityService["enrolDevice"]>>;
+      if (operators.length > 0) {
+        enrolled = await this.deps.identity.enrolDevice({ tenant: this.deps.identityTenant, operatorId: this.deps.operator, label, registration });
+        enrolledId = enrolled.device.id;
+        const keep = new Set([...operators.map((device) => device.device_id), enrolled.device.id]);
+        for (const stale of await this.deps.identity.listDevices(this.deps.identityTenant, this.deps.operator)) {
+          if (stale.revokedAt === null && !keep.has(stale.id)) await this.deps.identity.revokeDevice(stale.id, "device replaced");
+        }
+      } else {
+        enrolled = await this.deps.identity.replaceDevices({ tenant: this.deps.identityTenant, operatorId: this.deps.operator, label, registration });
+        enrolledId = enrolled.device.id;
+      }
       for (const stale of await listDevices(this.deps.store, this.deps.tenant)) {
-        if (stale.revoked_at === null) await updateDevice(this.deps.store, stale.device_id, { revoked_at: at });
+        if (stale.revoked_at === null && roleOf(stale) === "device") await updateDevice(this.deps.store, stale.device_id, { revoked_at: at });
       }
       this.commands.clear();
       const device: RemoteDevice = {
@@ -287,6 +329,7 @@ export class RemoteController {
         created_at: at,
         last_seen: at,
         revoked_at: null,
+        role: "device",
       };
       await addDevice(this.deps.store, device);
       ledgerAdded = true;
@@ -301,7 +344,11 @@ export class RemoteController {
         at,
         actors: {
           requester: { credential_id: registration.credentialId, label, role: "prospective_device" },
-          authorizer: { device_id: approval.authorizer_device_id, credential_id: approval.authorizer_credential_id, role: "operator_with_active_controller" },
+          authorizer: {
+            device_id: approval.authorizer_device_id,
+            credential_id: approval.authorizer_credential_id,
+            role: approval.authorizer_role === "operator" ? "operator_passkey" : "operator_with_active_controller",
+          },
           decision: { pending_id: approval.pending_id, digest: approval.digest, approved_at: approval.approved_at, role: "controller_approval" },
           issuer: { component: "identity_service", identity_device_id: enrolled.device.id, role: "credential_issuer" },
         },
@@ -328,18 +375,32 @@ export class RemoteController {
     }
   }
 
-  /** The ledger's active controllers, sorted: what an enrolment request names as the controllers it would replace. */
+  /**
+   * The ledger's active phone controllers, sorted: what an enrolment request names as the
+   * controllers it would replace. Operator-role credentials (#141 S3) are not phone controllers
+   * and are never named as replaced; they are tracked separately (`operatorDevices`).
+   */
   private async activeDeviceIds(): Promise<string[]> {
-    return (await listDevices(this.deps.store, this.deps.tenant)).filter((device) => device.revoked_at === null).map((device) => device.device_id).sort();
+    return (await listDevices(this.deps.store, this.deps.tenant))
+      .filter((device) => device.revoked_at === null && roleOf(device) === "device")
+      .map((device) => device.device_id)
+      .sort();
   }
 
-  /** Revoke every device in the Horizon ledger and in the identity service (which revokes their sessions). */
+  /**
+   * Revoke every phone device in the Horizon ledger and the identity service (which revokes their
+   * sessions). Operator-role credentials (#141 S3/R7) survive a refresh or stop: the desk and
+   * bootstrap passkeys are the operator's own keys, not the phone link being refreshed. An identity
+   * device with no ledger row is a phone for this purpose and is revoked as before.
+   */
   private async revokeDevices(at: string, cause: string): Promise<void> {
-    for (const device of await listDevices(this.deps.store, this.deps.tenant)) {
-      if (device.revoked_at === null) await updateDevice(this.deps.store, device.device_id, { revoked_at: at });
+    const ledger = await listDevices(this.deps.store, this.deps.tenant);
+    const operatorIds = new Set(ledger.filter((device) => roleOf(device) === "operator").map((device) => device.device_id));
+    for (const device of ledger) {
+      if (device.revoked_at === null && roleOf(device) === "device") await updateDevice(this.deps.store, device.device_id, { revoked_at: at });
     }
     for (const device of await this.deps.identity.listDevices(this.deps.identityTenant, this.deps.operator)) {
-      if (device.revokedAt === null) await this.deps.identity.revokeDevice(device.id, cause);
+      if (device.revokedAt === null && !operatorIds.has(device.id)) await this.deps.identity.revokeDevice(device.id, cause);
     }
     this.commands.clear();
   }
@@ -390,9 +451,16 @@ export class RemoteController {
     const operator = await this.deps.identity.getOperator(this.deps.identityTenant, this.deps.operator);
     if (operator === undefined || operator.status !== "active") throw new Error(`REMOTE: operator ${this.deps.operator} is not an active durable operator; a pairing link never creates one`);
     const now = this.clock();
-    const floor = Math.max(0, ...(await listDevices(this.deps.store, this.deps.tenant)).map((device) => device.generation));
+    const devices = await listDevices(this.deps.store, this.deps.tenant);
+    // #141 S2/R6: restore the generation exactly from a still-active phone device row, so paired
+    // phones (and their durable sessions) survive a daemon restart; a fresh pairing link is still
+    // issued. With no active phone, start above every stored generation, as before — revoked rows
+    // stay revoked. Operator-role rows never restore the generation: they are not phone sessions.
+    const activePhones = devices.filter((device) => device.revoked_at === null && roleOf(device) === "device");
+    const generation =
+      activePhones.length > 0 ? Math.max(...activePhones.map((device) => device.generation)) : Math.max(0, ...devices.map((device) => device.generation)) + 1;
     this.server = Bun.serve({ hostname: "127.0.0.1", port: this.settings.port, fetch: (request) => this.handle(request) });
-    this.pairing.start(now, floor);
+    this.pairing.start(now, generation, { tenant: this.deps.identityTenant, operatorId: this.deps.operator });
   }
 
   /** New link, new generation: every prior link, credential and session is revoked at once. */
@@ -434,7 +502,7 @@ export class RemoteController {
 
   async status(): Promise<RemoteStatus> {
     const devices = await listDevices(this.deps.store, this.deps.tenant);
-    const device = devices.find((candidate) => candidate.revoked_at === null && candidate.generation === this.pairing.generation) ?? null;
+    const device = devices.find((candidate) => candidate.revoked_at === null && roleOf(candidate) === "device" && candidate.generation === this.pairing.generation) ?? null;
     const now = this.clock();
     const expiresAt = this.pairingExpiry();
     let state: RemoteStatus["state"];
@@ -486,6 +554,123 @@ export class RemoteController {
     return resolved;
   }
 
+  private bootstrapFilePath(): string | null {
+    return this.deps.bootstrapFile ?? this.settings.bootstrapFile ?? null;
+  }
+
+  /**
+   * Headless bootstrap redeem (#141 S3c), pre-session like pair redeem. The CLI-minted token arrives
+   * hex-encoded; only its SHA-256 verifier is on disk, so the presented bytes are hashed and compared
+   * in constant time. The file names the operator and tenant Horizon must already be configured for —
+   * a mismatch is refused, never adopted. On success the file is deleted in the same step, so the
+   * token is single-use, and a registration challenge is issued for the operator passkey.
+   */
+  private async bootstrapRedeem(request: Request, now: number): Promise<Response> {
+    if (!this.limiter.allow("bootstrap", 10, 60_000, now)) return refusal(429, "rate_limited", "REMOTE: too many attempts, wait a minute");
+    const body = await bodyOf(request);
+    const path = this.bootstrapFilePath();
+    if (path === null) return refusal(409, "bootstrap_absent", "No bootstrap token has been minted for this desktop.");
+    let file: BootstrapFile;
+    try {
+      file = JSON.parse(readFileSync(path, "utf8")) as BootstrapFile;
+    } catch {
+      return refusal(409, "bootstrap_absent", "No bootstrap token has been minted for this desktop.");
+    }
+    if (typeof file?.verifier_sha256 !== "string" || !/^[0-9a-fA-F]{64}$/.test(file.verifier_sha256) || typeof file?.expires_at !== "string" || typeof file?.operator !== "string" || typeof file?.tenant !== "string") {
+      return refusal(401, "bootstrap_invalid", "The bootstrap file on this desktop is not usable.");
+    }
+    const token = body?.token;
+    if (typeof token !== "string" || token.length === 0 || token.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(token)) {
+      return refusal(401, "bootstrap_invalid", "This bootstrap token is not valid.");
+    }
+    const presented = new Uint8Array(createHash("sha256").update(Buffer.from(token, "hex")).digest());
+    if (!equalBytes(presented, new Uint8Array(Buffer.from(file.verifier_sha256, "hex")))) {
+      return refusal(401, "bootstrap_invalid", "This bootstrap token is not valid.");
+    }
+    const expiresAt = Date.parse(file.expires_at);
+    if (Number.isNaN(expiresAt)) return refusal(401, "bootstrap_invalid", "The bootstrap file on this desktop is not usable.");
+    if (now >= expiresAt) return refusal(410, "bootstrap_expired", "This bootstrap token has expired. Mint a new one on the host.");
+    if (file.operator !== this.deps.operator || (file.tenant !== this.deps.identityTenant && file.tenant !== this.deps.tenant)) {
+      return refusal(403, "bootstrap_mismatch", "This bootstrap token was minted for a different operator or tenant than this desktop is configured for.");
+    }
+    try {
+      unlinkSync(path);
+    } catch {
+      return refusal(500, "bootstrap_unavailable", "The bootstrap token could not be consumed. Nothing was enrolled.");
+    }
+    const challenge = newChallenge();
+    const ticket = this.bootstrapChallenges.issue(challenge, "register", now);
+    this.bootstrapPending.set(ticket, { operator: file.operator, expiresAt });
+    const options = registrationOptions({
+      challenge,
+      rpId: this.rpId,
+      rpName: "Horizon",
+      userId: hashed(`${this.deps.tenant}/${this.deps.operator}`).slice(0, 16),
+      userName: this.deps.operator,
+    });
+    return json(200, { ticket, options, expires_at: expiresAt });
+  }
+
+  /**
+   * The bootstrap passkey registration, against the challenge redeem issued. On success the operator
+   * credential is enrolled with role `operator` in the ledger and the remote session cookie is set —
+   * the first credential arriving with no phone controller and no seeding (#141 S3c).
+   */
+  private async bootstrapFinish(request: Request, now: number): Promise<Response> {
+    if (!this.limiter.allow("bootstrap-finish", 10, 60_000, now)) return refusal(429, "rate_limited", "REMOTE: too many attempts, wait a minute");
+    const body = await bodyOf(request);
+    const ticket = typeof body?.ticket === "string" ? body.ticket : "";
+    const pending = this.bootstrapPending.get(ticket);
+    this.bootstrapPending.delete(ticket);
+    const challenge = this.bootstrapChallenges.take(ticket, "register", now);
+    if (challenge === null || pending === undefined) return refusal(410, "challenge_expired", "The bootstrap request expired. Mint a new token on the host and open the link again.");
+    if (now >= pending.expiresAt) return refusal(410, "bootstrap_expired", "This bootstrap token has expired. Mint a new one on the host.");
+    let registration: VerifiedRegistration;
+    try {
+      registration = verifyRegistration(body?.credential as Parameters<typeof verifyRegistration>[0], { challenge, origin: this.origin, rpId: this.rpId });
+    } catch (error) {
+      const message = error instanceof WebAuthnError ? error.message : "The passkey could not be registered.";
+      return refusal(400, "passkey_refused", message);
+    }
+    return this.serial(async () => {
+      const at = new Date(now).toISOString();
+      try {
+        const enrolled = await this.deps.identity.enrolDevice({
+          tenant: this.deps.identityTenant,
+          operatorId: pending.operator,
+          label: "Operator passkey (bootstrap)",
+          registration,
+        });
+        await addDevice(this.deps.store, {
+          device_id: enrolled.device.id,
+          credential_id: registration.credentialId,
+          public_key: registration.publicKey,
+          sign_count: registration.signCount,
+          label: "Operator passkey (bootstrap)",
+          generation: this.pairing.generation,
+          tenant: this.deps.tenant,
+          operator: pending.operator,
+          created_at: at,
+          last_seen: at,
+          revoked_at: null,
+          role: "operator",
+        });
+        await auditRemote(this.deps.store, {
+          tenant: this.deps.tenant,
+          operator: pending.operator,
+          device_id: enrolled.device.id,
+          action: "operator_enroll",
+          outcome: "enrolled:bootstrap",
+          at,
+        });
+        return json(200, { ok: true }, { "set-cookie": sessionCookie(enrolled.session.token) });
+      } catch (error) {
+        const message = error instanceof IdentityError ? `Bootstrap refused: ${error.message}` : "The passkey could not be registered.";
+        return refusal(400, "passkey_refused", message);
+      }
+    });
+  }
+
   async handle(request: Request): Promise<Response> {
     try {
       return await this.route(request);
@@ -506,7 +691,11 @@ export class RemoteController {
     const path = url.pathname;
     if (request.method === "GET" && (path === "/m" || path === "/m/")) return html(phonePage(nonce), nonce);
     if (request.method === "GET" && path === "/m/pair") return html(pairPage(nonce), nonce);
+    if (request.method === "GET" && path === "/m/pair-bootstrap") return html(pairBootstrapPage(nonce), nonce);
     if (request.method === "GET" && path === "/m/health") return json(200, { status: "ok", remote: REMOTE_SCHEMA });
+
+    if (request.method === "POST" && path === "/m/api/bootstrap/redeem") return this.bootstrapRedeem(request, now);
+    if (request.method === "POST" && path === "/m/api/bootstrap/finish") return this.bootstrapFinish(request, now);
 
     if (request.method === "POST" && path === "/m/api/pair/redeem") {
       if (!this.limiter.allow("redeem", 10, 60_000, now)) return refusal(429, "rate_limited", "REMOTE: too many attempts, wait a minute");
@@ -541,7 +730,10 @@ export class RemoteController {
         const requested = await this.serial(async () => {
           if (!this.pairing.isEnabled) return "remote_off" as const;
           const controllers = await this.activeDeviceIds();
-          if (controllers.length === 0) return "no_controller" as const;
+          // #141 S3b: with no phone controller, an operator-role passkey (desk or bootstrap) can
+          // authorize the first phone, so the request is held for it instead of deadlocked. With
+          // neither, there is still no authorizer and the request is refused.
+          if (controllers.length === 0 && (await this.operatorDevices()).length === 0) return "no_controller" as const;
           return this.deps.enrollment.request({
             tenant: this.deps.tenant,
             operator: this.deps.operator,
@@ -556,7 +748,7 @@ export class RemoteController {
         if (requested === "remote_off") return refusal(409, "remote_off", "Remote control is off on the desktop.");
         if (typeof requested === "object" && !requested.ok) return refusal(503, "authority_unavailable", requested.message);
         if (requested === "no_controller") {
-          return refusal(409, "no_controller", "No phone is an active controller, so no phone can authorize this one. A first controller needs the desk's own passkey, which this build does not yet provide.");
+          return refusal(409, "no_controller", "No phone is an active controller and no operator passkey is enrolled, so nothing can authorize this phone. Enroll the desk passkey first, or redeem a headless bootstrap token.");
         }
         return json(202, { status: "awaiting_phone_authorization", pending_id: requested.pendingId, expires_at: requested.expiresAt });
       } catch (error) {
@@ -620,21 +812,50 @@ export class RemoteController {
     return refusal(404, "not_found", "REMOTE: no such route");
   }
 
+  /**
+   * The operator-role authorizer (#141 S3b): a live operator passkey's ledger row, when the session
+   * it presents resolves to that device. Offered only for the enrolment pending/authorize routes and
+   * only while no phone controller exists; it reaches no phone state, event or command route.
+   */
+  private async operatorAuthorizer(request: Request): Promise<RemoteDevice | null> {
+    const resolved = await this.deps.identity.resolveSession(cookieOf(request));
+    if (resolved === undefined || resolved.session.deviceId === null) return null;
+    if (resolved.operator.tenant !== this.deps.identityTenant) return null;
+    return (await this.operatorDevices()).find((device) => device.device_id === resolved.session.deviceId) ?? null;
+  }
+
   private async authenticated(request: Request, path: string, now: number): Promise<Response> {
     if (!this.pairing.isEnabled) return refusal(409, "remote_off", "Remote control is off on the desktop.");
     const session = await this.sessionOf(request);
-    if (session === null) return refusal(401, "not_signed_in", "Use your passkey to continue.");
+    if (session === null) {
+      // #141 S3b: with no phone controller, an operator-role passkey session may read the waiting
+      // enrolment and authorize it — the two enrolment routes and nothing else.
+      const operatorAuthorizer = async (): Promise<RemoteDevice | null> =>
+        (await this.liveDevice()) === null ? await this.operatorAuthorizer(request) : null;
+      if (request.method === "GET" && path === "/m/api/pair/pending") {
+        const operator = await operatorAuthorizer();
+        if (operator !== null) return this.pendingEnrolment(now, operator);
+      }
+      if (request.method === "POST" && path === "/m/api/pair/authorize") {
+        const operator = await operatorAuthorizer();
+        if (operator !== null) return this.authorizeEnrolment(request, now, operator);
+      }
+      return refusal(401, "not_signed_in", "Use your passkey to continue.");
+    }
     if (request.method === "GET" && path === "/m/api/state") return json(200, await this.snapshot(session));
     if (request.method === "GET" && path === "/m/api/events") return this.events(request, session);
-    if (request.method === "GET" && path === "/m/api/pair/pending") return this.pendingEnrolment(now);
-    if (request.method === "POST" && path === "/m/api/pair/authorize") return this.authorizeEnrolment(request, now);
+    if (request.method === "GET" && path === "/m/api/pair/pending") return this.pendingEnrolment(now, null);
+    if (request.method === "POST" && path === "/m/api/pair/authorize") return this.authorizeEnrolment(request, now, null);
     if (request.method === "POST" && path === "/m/api/command") return this.command(request, session, now);
     return refusal(404, "not_found", "REMOTE: no such route");
   }
 
-  /** The enrolment waiting for this controller's authorization, and the challenge its passkey must sign. */
-  private async pendingEnrolment(now: number): Promise<Response> {
-    const controller = await this.liveDevice();
+  /**
+   * The enrolment waiting for authorization, and the challenge the authorizer's passkey must sign:
+   * the active phone controller's, or — with none (#141 S3b) — the operator passkey's.
+   */
+  private async pendingEnrolment(now: number, operator: RemoteDevice | null): Promise<Response> {
+    const controller = operator ?? (await this.liveDevice());
     if (controller === null) return refusal(409, "no_controller", "No phone is an active controller.");
     const waiting = await this.deps.enrollment.waiting(this.deps.tenant, now);
     if (waiting === null) return json(200, { pending: null });
@@ -646,19 +867,26 @@ export class RemoteController {
   }
 
   /**
-   * The authorization. The active controller's own user-verified passkey signs the enrolment's operation digest,
-   * which covers the new credential, its key, its label and the controllers it replaces. Verification uses the
-   * identity service's stored key and sign count and issues no session. Only a verified proof confirms the
+   * The authorization. The authorizer's own user-verified passkey signs the enrolment's operation digest,
+   * which covers the new credential, its key, its label and the controllers it replaces. The authorizer
+   * is the active phone controller, or — when no phone controller exists (#141 S3b) — a live
+   * operator-role passkey, through the same digest-and-proof path. Verification uses the identity
+   * service's stored key and sign count and issues no session. Only a verified proof confirms the
    * enrolment, and it confirms it once.
    */
-  private async authorizeEnrolment(request: Request, now: number): Promise<Response> {
+  private async authorizeEnrolment(request: Request, now: number, operator: RemoteDevice | null): Promise<Response> {
     if (!this.limiter.allow("authorize", 10, 60_000, now)) return refusal(429, "rate_limited", "REMOTE: too many attempts, wait a minute");
     const body = await bodyOf(request);
     const pendingId = typeof body?.pending_id === "string" ? body.pending_id : "";
     const credential = body?.credential as Parameters<typeof verifyAssertion>[0] | undefined;
-    const controller = await this.liveDevice();
+    const controller = operator ?? (await this.liveDevice());
+    const role = operator === null ? "device" : "operator";
     if (controller === null || credential === undefined || (credential as { id?: unknown }).id !== controller.credential_id) {
-      return refusal(401, "passkey_refused", "The passkey was not recognised as this desktop's controller.");
+      return refusal(
+        401,
+        "passkey_refused",
+        role === "operator" ? "The passkey was not recognised as this desktop's operator passkey." : "The passkey was not recognised as this desktop's controller.",
+      );
     }
     const identityDevice = (await this.deps.identity.listDevices(this.deps.identityTenant, this.deps.operator)).find(
       (device) => device.credentialId === controller.credential_id && device.revokedAt === null,
@@ -671,7 +899,9 @@ export class RemoteController {
         now: new Date(now),
         generation: this.pairing.generation,
         currentControllers: await this.activeDeviceIds(),
+        currentOperators: (await this.operatorDevices()).map((device) => device.device_id),
         authorizer: { deviceId: controller.device_id, credentialId: controller.credential_id },
+        authorizerRole: role,
         verify: async (challenge) => {
           const verified = await verifyAssertion(credential, {
             challenge,
@@ -689,7 +919,14 @@ export class RemoteController {
         return refusal(410, `authorization_${outcome.code}`, outcome.message);
       }
       await updateDevice(this.deps.store, controller.device_id, { sign_count: outcome.signCount, last_seen: new Date(now).toISOString() });
-      await auditRemote(this.deps.store, { tenant: this.deps.tenant, operator: this.deps.operator, device_id: controller.device_id, action: "pair", outcome: `authorized_by_controller ${pendingId}`, at: new Date(now).toISOString() });
+      await auditRemote(this.deps.store, {
+        tenant: this.deps.tenant,
+        operator: this.deps.operator,
+        device_id: controller.device_id,
+        action: "pair",
+        outcome: `${role === "operator" ? "authorized_by_operator" : "authorized_by_controller"} ${pendingId}`,
+        at: new Date(now).toISOString(),
+      });
       return json(200, { status: "authorized" });
     });
   }

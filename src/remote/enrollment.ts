@@ -28,7 +28,7 @@ import {
   type PendingDescriptor,
   type PendingState,
 } from "../capabilities/pending-confirmations.ts";
-import { fromB64url, type VerifiedRegistration } from "./webauthn.ts";
+import { fromB64url, type VerifiedRegistration } from "@godspeedai/cognate-identity";
 
 export const ENROLMENT_OPERATION = "device.pair";
 export const ENROLMENTS_COLLECTION = "horizon-remote-enrollments";
@@ -81,6 +81,8 @@ export interface Approval {
   readonly authorizer_credential_id: string;
   readonly sign_count: number;
   readonly approved_at: string;
+  /** Additive (#141 S3b): `"operator"` when an operator-role passkey authorized instead of a phone controller. */
+  readonly authorizer_role?: "device" | "operator";
 }
 
 export interface Waiting {
@@ -187,7 +189,13 @@ export class EnrollmentAuthority {
     readonly now: Date;
     readonly generation: number;
     readonly currentControllers: readonly string[];
+    /**
+     * The operator-role credentials live at authorization time (#141 S3b). An operator authorizer is
+     * accepted only among them, and only the caller offers it when no phone controller exists.
+     */
+    readonly currentOperators?: readonly string[];
     readonly authorizer: { readonly deviceId: string; readonly credentialId: string };
+    readonly authorizerRole?: "device" | "operator";
     readonly verify: (challenge: Uint8Array) => Promise<number>;
   }): Promise<AuthorizeOutcome> {
     const request = await this.requestOf(input.pendingId);
@@ -195,6 +203,11 @@ export class EnrollmentAuthority {
     if (request.generation !== input.generation || !sameIds(request.replaces, input.currentControllers)) {
       await abandon(this.store, input.pendingId, input.now, "the controller changed or the pairing was refreshed while waiting");
       return { ok: false, code: "stale", message: "The desktop's controller changed while this phone waited. Refresh the QR on your desktop." };
+    }
+    // An operator-role authorizer (#141 S3b) is accepted only while it is a live operator credential.
+    // The phone-controller set above is unchanged: an operator-authorized first phone replaces none.
+    if (input.authorizerRole === "operator" && !(input.currentOperators ?? []).includes(input.authorizer.deviceId)) {
+      return { ok: false, code: "unknown", message: "That passkey is not a live operator credential on this desktop." };
     }
     const signed: { signCount: number | null } = { signCount: null };
     const result = await confirmWithProof(
@@ -213,6 +226,7 @@ export class EnrollmentAuthority {
       authorizer_credential_id: input.authorizer.credentialId,
       sign_count: signCount,
       approved_at: input.now.toISOString(),
+      ...(input.authorizerRole === "operator" ? { authorizer_role: "operator" as const } : {}),
     };
     try {
       await this.store.commit({
@@ -230,7 +244,15 @@ export class EnrollmentAuthority {
    * The commit. It creates the credential only for a confirmed enrolment, inside its window, for the same
    * generation and controllers, and applies the confirmation once.
    */
-  async commit(input: { readonly pendingId: string; readonly tenant: string; readonly generation: number; readonly currentControllers: readonly string[]; readonly now: Date }): Promise<CommitOutcome> {
+  async commit(input: {
+    readonly pendingId: string;
+    readonly tenant: string;
+    readonly generation: number;
+    readonly currentControllers: readonly string[];
+    /** Live operator-role credentials (#141 S3b): an operator approval commits only while its authorizer is among them. */
+    readonly currentOperators?: readonly string[];
+    readonly now: Date;
+  }): Promise<CommitOutcome> {
     const descriptor = await describe(this.store, input.pendingId);
     if (descriptor === null || descriptor.tenant !== input.tenant) return { ok: false, code: "unknown", state: null };
     const state = await stateOf(this.store, input.pendingId);
@@ -259,7 +281,9 @@ export class EnrollmentAuthority {
     const decided = decision === undefined || decision === null ? null : (decision.value as unknown as { digest: string });
     if (decided === null || decided.digest !== descriptor.operation_digest) return { ok: false, code: "undecided", state };
     // A confirmation with no approval by a current controller can never be committed: it is reported as unapproved.
-    if (approval === null || !input.currentControllers.includes(approval.authorizer_device_id)) {
+    // An operator-role approval (#141 S3b) commits instead while its authorizer is still a live operator credential.
+    const operatorApproved = approval !== null && approval.authorizer_role === "operator" && (input.currentOperators ?? []).includes(approval.authorizer_device_id);
+    if (approval === null || (!input.currentControllers.includes(approval.authorizer_device_id) && !operatorApproved)) {
       return { ok: false, code: "unapproved", state };
     }
     // The approval must be for the digest the descriptor carries, not merely for the same pending id.

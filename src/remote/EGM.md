@@ -8,14 +8,17 @@ It is an authentication and transport boundary, not an authority: every decision
 the same application callbacks the cockpit uses, passed in as `RemoteDeps`, and this directory decides
 nothing about what is permitted `[server.ts:RemoteDeps]`.
 
-Trust is carried by three short-lived in-memory records rather than by a stored password: a single-use
-pairing secret (five minutes), a per-request WebAuthn challenge (two minutes), and a 12-hour session
-cookie bound to a device id and a pairing generation. Bumping the generation revokes every link,
-credential and session at once `[pairing.ts:Pairing]` `[sessions.ts:Sessions]`.
+Trust is carried by three short-lived records rather than by a stored password: a single-use pairing
+secret (five minutes, in memory), a per-request WebAuthn challenge (two minutes, in memory), and a
+12-hour durable session (in the shared identity service, bound to a device id). Bumping the pairing
+generation revokes every phone link, credential and session at once `[pairing.ts:Pairing]`
+`[sessions.ts:sessionCookie]`.
 
-`cbor.ts` and `webauthn.ts` verify the attestation and assertion by hand against WebCrypto;
-`settings.ts` reads the two environment variables that configure the listener; `panel.ts` renders the
-desktop-side panel; `phone.ts` renders the phone pages; `server.ts` routes. `vendor/` holds the
+WebAuthn verification and CBOR are the canonical implementations in `@godspeedai/cognate-identity`
+(#141 S1 — the local copies were deleted); `pairing.ts` here is Horizon's thin generation wrapper
+over the canonical pairing. `settings.ts` reads the environment variables that configure the listener;
+`enrollment.ts` holds a registration for controller (or operator) authorization; `panel.ts` renders
+the desktop-side panel; `phone.ts` renders the phone pages; `server.ts` routes. `vendor/` holds the
 vendored QR encoder.
 
 ## Interface
@@ -31,25 +34,22 @@ vendored QR encoder.
   `[server.ts:labelOf]`; `RemoteController` with `start`, `refresh`, `stop`, `status`, `pairingLink`,
   `pairingExpiry`, `checkReachable`, `handle`, and getters `listening`, `origin`, `rpId`
   `[server.ts:RemoteController]`.
-- `pairing.ts`: `PAIRING_TTL_MS = 5 * 60_000`, `CHALLENGE_TTL_MS = 2 * 60_000`
-  `[pairing.ts:PAIRING_TTL_MS]` `[pairing.ts:CHALLENGE_TTL_MS]`; `ChallengeKind = "register" | "auth"`
-  `[pairing.ts:ChallengeKind]`; `RedeemResult` `[pairing.ts:RedeemResult]`; `Pairing` with
-  `generation`, `isEnabled`, `start`, `refresh`, `stop`, `current`, `redeem`, `issueChallenge`,
-  `takeChallenge` `[pairing.ts:Pairing]`.
-- `sessions.ts`: `SESSION_TTL_MS = 12 * 3600_000` `[sessions.ts:SESSION_TTL_MS]`,
-  `COOKIE_NAME = "__Host-hz_remote"` `[sessions.ts:COOKIE_NAME]`; `Session`
-  `[sessions.ts:Session]`; `Sessions` with `open`, `get`, `connected`, `dropWhere`, `drop`, `clear`
-  `[sessions.ts:Sessions]`; `sessionCookie`, `clearedCookie`, `cookieOf`
-  `[sessions.ts:sessionCookie]` `[sessions.ts:cookieOf]`.
-- `webauthn.ts`: `RP_NAME = "Horizon"`, `CHALLENGE_BYTES = 32` `[webauthn.ts:RP_NAME]`;
-  `WebAuthnError` `[webauthn.ts:WebAuthnError]`; `VerifiedRegistration`
-  `[webauthn.ts:VerifiedRegistration]`; `newChallenge`, `b64url`, `fromB64url`, `equalBytes`
-  `[webauthn.ts:newChallenge]`; `registrationOptions`, `assertionOptions`
-  `[webauthn.ts:registrationOptions]` `[webauthn.ts:assertionOptions]`; `verifyRegistration`
-  `[webauthn.ts:verifyRegistration]`; `verifyAssertion`
-  `[webauthn.ts:verifyAssertion]`.
-- `cbor.ts`: `CborValue`, `CborError`, `decodeCborAt`, `decodeCbor`
-  `[cbor.ts:CborValue]` `[cbor.ts:decodeCborAt]` `[cbor.ts:decodeCbor]`.
+- `pairing.ts`: Horizon's generation/panel-secret wrapper over the canonical pairing.
+  `PAIRING_TTL_MS = 5 * 60_000`, `CHALLENGE_TTL_MS = 2 * 60_000` (re-exported from the canonical
+  package) `[pairing.ts:PAIRING_TTL_MS]`; `ChallengeKind = "register" | "auth"`;
+  `RedeemResult` `[pairing.ts:RedeemResult]`; `Pairing` with `generation`, `isEnabled`,
+  `start(now, generation, subject)`, `invite`, `refresh`, `stop`, `current`, `redeem`,
+  `issueChallenge`, `takeChallenge` `[pairing.ts:Pairing]`.
+- `sessions.ts`: `SESSION_TTL_MS` (the identity service default, 12h) `[sessions.ts:SESSION_TTL_MS]`,
+  `COOKIE_NAME = "__Host-hz_remote"` `[sessions.ts:COOKIE_NAME]`; `sessionCookie`, `clearedCookie`,
+  `cookieOf` `[sessions.ts:sessionCookie]` `[sessions.ts:cookieOf]`. Sessions themselves are durable
+  records in the identity service; there is no local `Sessions` store.
+- WebAuthn and CBOR come from `@godspeedai/cognate-identity`: `WebAuthnError`, `VerifiedRegistration`,
+  `newChallenge`, `b64url`, `fromB64url`, `equalBytes`, `registrationOptions`, `assertionOptions`,
+  `verifyRegistration`, `verifyAssertion`, `decodeCbor`, `decodeCborAt`, `CborError` — re-exported by
+  the package, with `rpName` supplied by the caller (`"Horizon"`).
+- `enrollment.ts`: `EnrollmentAuthority` with `request`, `waiting`, `authorize`, `commit`, `endWaiting`;
+  an operator-role authorizer is recorded as `authorizer_role: "operator"` on the approval (#141 S3b).
 - `settings.ts`: `RemoteSettings` `[settings.ts:RemoteSettings]`; `REMOTE_DEFAULT_PORT = 4320`
   `[settings.ts:REMOTE_DEFAULT_PORT]`; `remoteSettings(env)` `[settings.ts:remoteSettings]`;
   `publicOriginOf(raw)` `[settings.ts:publicOriginOf]`.
@@ -68,14 +68,15 @@ vendored QR encoder.
   reused.
 - Authentication is layered and fails closed: `pairing.isEnabled` false yields `409 remote_off`, no
   session yields `401 not_signed_in`, and only `/m/api/pair/redeem`, `/m/api/pair/finish`,
-  `/m/api/auth/options`, `/m/api/auth/finish` and `/m/api/signout` are reachable before a session
-  exists `[server.ts:route]` `[server.ts:authenticated]`.
-- A session is honoured only in the generation that issued it and only before it expires; an expired
-  or stale entry is deleted on lookup `[sessions.ts:Sessions]`. `stop`, `refresh` and a new pairing all
-  bump the generation, and `stop`/`refresh` also revoke stored devices and clear sessions
-  `[server.ts:stop]` `[server.ts:refresh]`.
-- Only one controller exists at a time: completing a pairing revokes every live device and drops every
-  session *before* the new device is written `[server.ts:route]`.
+  `/m/api/auth/options`, `/m/api/auth/finish`, `/m/api/signout`, `/m/api/bootstrap/redeem` and
+  `/m/api/bootstrap/finish` are reachable before a session exists `[server.ts:route]`
+  `[server.ts:authenticated]`.
+- A session is honoured only while its durable identity record is active and unexpired and its device
+  is the live device of the current generation. `stop` and `refresh` bump the generation and revoke
+  stored phone devices (operator-role credentials survive, above) `[server.ts:stop]`
+  `[server.ts:refresh]`.
+- Only one phone controller exists at a time: completing a pairing revokes every live phone device
+  and drops their sessions; operator-role credentials are kept `[server.ts:route]`.
 - The pairing secret is single use and single-step: `redeem` compares the SHA-256 verifier and consumes
   it in the same synchronous call, so two concurrent redemptions cannot both succeed
   `[pairing.ts:redeem]`. Only the verifier is retained for comparison; the plain secret exists so the
@@ -87,23 +88,26 @@ vendored QR encoder.
 - A challenge ticket is removed by `takeChallenge` whether or not verification succeeds, and is only
   returned if its kind and generation match and it has not expired `[pairing.ts:takeChallenge]`;
   expired tickets are purged on every issue `[pairing.ts:issueChallenge]`.
-- The generation is monotone across restarts: `start` floors it above the highest generation found in
-  durable device records `[server.ts:start]` `[pairing.ts:start]`, so a device paired before a restart
-  does not become valid again.
+- A restart restores the generation exactly from a still-active phone device row (#141 S2/R6):
+  `start` takes that generation, so a phone paired before a restart stays paired and its durable
+  session survives; a fresh pairing link is still issued. With no active phone it starts above every
+  stored generation, and revoked rows stay revoked either way `[server.ts:start]`.
 - Registration accepts attestation `"none"` only, with an empty `attStmt`, and requires both user
-  presence and user verification `[webauthn.ts:verifyRegistration]`. Only ES256, EdDSA and RS256 keys
-  whose CBOR map carries the matching curve and coordinate lengths are accepted
-  `[webauthn.ts:algorithmOf]`.
-- Client data must name the expected type, the exact base64url challenge and the controller's origin
-  `[webauthn.ts:clientDataHash]`; authenticator data must hash the controller's RP ID
-  `[webauthn.ts:parseAuthData]`.
+  presence and user verification (canonical `verifyRegistration` in `@godspeedai/cognate-identity`).
+  Only ES256, EdDSA and RS256 keys whose CBOR map carries the matching curve and coordinate lengths
+  are accepted. Client data must name the expected type, the exact base64url challenge and the
+  expected origin, and must not be a cross-origin ceremony; authenticator data must hash the RP ID.
 - Assertion replay and cloning are refused: the sign count must rise whenever either side is non-zero
-  `[webauthn.ts:verifyAssertion]`, and the asserted credential id must equal the stored device's
+  (canonical `verifyAssertion`), and the asserted credential id must equal the stored device's
   `[server.ts:route]`.
-- The CBOR decoder accepts a fixed subset — integers, byte and text strings, arrays, maps, `false`,
-  `true`, `null` — and refuses tags, floats, indefinite lengths, duplicate map keys, integers beyond
-  `Number.MAX_SAFE_INTEGER` and nesting deeper than 16 levels `[cbor.ts:decodeCborAt]`. `decodeCbor`
-  additionally refuses trailing bytes `[cbor.ts:decodeCbor]`.
+- The canonical CBOR decoder accepts a fixed subset — integers, byte and text strings, arrays, maps,
+  `false`, `true`, `null` — and refuses tags, floats, indefinite lengths, duplicate map keys, integers
+  beyond `Number.MAX_SAFE_INTEGER` and nesting deeper than 16 levels.
+- Operator-role credentials (#141 S3) live in the same ledger with `role: "operator"` (old rows
+  default to `"device"`). Refresh and stop revoke phone devices only; operator passkeys survive them.
+  With no phone controller, an operator passkey authorizes the first phone enrolment through the same
+  digest-and-proof path (`pair/pending` + `pair/authorize` only); production phone enrolment is still
+  refused without a wired P3 authority (R9).
 - Requests carry a cap: JSON bodies must be `application/json` and at most 16 KiB
   `[server.ts:bodyOf]`; commands must carry a UUID `command_id` and are deduplicated per session, so a
   retry returns the recorded payload instead of repeating a write `[server.ts:command]`.
@@ -164,7 +168,9 @@ vendored QR encoder.
   `[server.ts:route]` `[server.ts:events]`.
 - Clock: the controller takes a `clock` parameter defaulting to `() => Date.now()`; there is no
   direct `Date.now()` read inside the routing logic beyond that default `[server.ts:RemoteController]`.
-- Environment: `remoteSettings` reads `HORIZON_REMOTE_PORT` and `HORIZON_REMOTE_PUBLIC_URL`
+- Environment: `remoteSettings` reads `HORIZON_REMOTE_PORT`, `HORIZON_REMOTE_PUBLIC_URL` and
+  `HORIZON_BOOTSTRAP_FILE` (the `godspeed pair --bootstrap` file to redeem; a `RemoteDeps` wiring may
+  override it). Bootstrap redeem reads that file and deletes it on first successful verification.
   `[settings.ts:remoteSettings]`.
 - Response headers: `set-cookie` on pairing, auth and signout; CSP, `nosniff`, `no-referrer`,
   `no-store` and `x-frame-options` on every response `[server.ts:SECURITY_HEADERS]`.

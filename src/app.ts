@@ -1,7 +1,9 @@
 import { reconcilePending } from "./capabilities/pending-reconcile.ts";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { createIdentityService, type IdentityService } from "@godspeedai/cognate-identity";
+import { ChallengeStore, createIdentityService, IdentityError, newChallenge, registrationOptions, verifyRegistration, WebAuthnError, type IdentityService } from "@godspeedai/cognate-identity";
+import { addDevice, auditRemote } from "./capabilities/remote-records.ts";
+import { sessionCookie as remoteSessionCookie } from "./remote/sessions.ts";
 import { delegatingAuthority } from "./adapters/delegating-authority.ts";
 import { identityStoreOf } from "./remote/identity-store.ts";
 import { OperatorActors, resolveOperatorsConfig, validateOperatorActors } from "./remote/operators.ts";
@@ -3605,6 +3607,74 @@ export async function createApplication(
     return Response.json({ ...body, recorded: false, recorded_words: NOT_RECORDED_WORDS }, { status: response.status, headers: { "cache-control": "no-store" } });
   }
 
+  /** Registration challenges for the desk passkey enrolment below, single-use like every challenge store. */
+  const deskPasskeyChallenges = new ChallengeStore();
+
+  /**
+   * Desk passkey enrolment options (#141 S3a). The central paired-cookie gate already refused every
+   * unpaired POST before this route, so reaching here means this browser paired at the desk. The
+   * ceremony runs at the localhost origin (rpId `localhost`): a credential made for 127.0.0.1 or a
+   * tailnet host is a different credential, so the desk enrolment is deliberately localhost-bound.
+   */
+  async function deskPasskeyOptions(): Promise<Response> {
+    const challenge = newChallenge();
+    const ticket = deskPasskeyChallenges.issue(challenge, "register", clock().getTime());
+    const userId = new Uint8Array(createHash("sha256").update(`${caller.tenant}/${mappedActors.desktopOperator}`).digest()).subarray(0, 16);
+    const options = registrationOptions({ challenge, rpId: "localhost", rpName: "Horizon", userId, userName: mappedActors.desktopOperator });
+    return Response.json({ ticket, options }, { headers: { "cache-control": "no-store" } });
+  }
+
+  /** The desk passkey enrolment finish: verify the registration, enrol it for the desktop operator, and record its operator role in the ledger. */
+  async function deskPasskeyFinish(request: Request, deskOrigin: string): Promise<Response> {
+    const body = (await request.json().catch(() => null)) as { ticket?: unknown; credential?: unknown } | null;
+    const challenge = deskPasskeyChallenges.take(body?.ticket, "register", clock().getTime());
+    if (challenge === null) {
+      return Response.json({ ok: false, message: "The passkey request has expired. Try enrolling again." }, { status: 410, headers: { "cache-control": "no-store" } });
+    }
+    let registration: ReturnType<typeof verifyRegistration>;
+    try {
+      registration = verifyRegistration(body?.credential as Parameters<typeof verifyRegistration>[0], { challenge, origin: deskOrigin, rpId: "localhost" });
+    } catch (error) {
+      const message = error instanceof WebAuthnError ? error.message : "The passkey could not be registered.";
+      return Response.json({ ok: false, message }, { status: 400, headers: { "cache-control": "no-store" } });
+    }
+    try {
+      const enrolled = await identity.enrolDevice({
+        tenant: identityTenant,
+        operatorId: mappedActors.desktopOperator,
+        label: "Operator passkey (desk)",
+        registration,
+      });
+      const at = clock().toISOString();
+      await addDevice(runtime.runtime.store, {
+        device_id: enrolled.device.id,
+        credential_id: registration.credentialId,
+        public_key: registration.publicKey,
+        sign_count: registration.signCount,
+        label: "Operator passkey (desk)",
+        generation: remote.pairing.generation,
+        tenant: caller.tenant,
+        operator: mappedActors.desktopOperator,
+        created_at: at,
+        last_seen: at,
+        revoked_at: null,
+        role: "operator",
+      });
+      await auditRemote(runtime.runtime.store, {
+        tenant: caller.tenant,
+        operator: mappedActors.desktopOperator,
+        device_id: enrolled.device.id,
+        action: "operator_enroll",
+        outcome: "enrolled:desk",
+        at,
+      });
+      return Response.json({ ok: true }, { headers: { "cache-control": "no-store", "set-cookie": remoteSessionCookie(enrolled.session.token) } });
+    } catch (error) {
+      const message = error instanceof IdentityError ? `Enrolment refused: ${error.message}` : "The passkey could not be registered.";
+      return Response.json({ ok: false, message }, { status: 400, headers: { "cache-control": "no-store" } });
+    }
+  }
+
   /** Pairing: a typed code that matches gives this browser a session cookie. Only the code is checked here; see desk/pairing.ts. */
   async function pairDesk(request: Request): Promise<Response> {
     const body = (await request.json().catch(() => null)) as { code?: unknown } | null;
@@ -3738,6 +3808,8 @@ export async function createApplication(
           if (!READ_METHODS.has(request.method) && url.pathname !== "/desk/pair" && !paired) return notPairedRefusal();
           if (url.pathname === "/desk/session" && request.method === "GET") return Response.json({ paired }, { headers: { "cache-control": "no-store" } });
           if (url.pathname === "/desk/pair" && request.method === "POST") return pairDesk(request);
+          if (url.pathname === "/desk/passkey/enroll/options" && request.method === "POST") return deskPasskeyOptions();
+          if (url.pathname === "/desk/passkey/enroll/finish" && request.method === "POST") return deskPasskeyFinish(request, `http://localhost:${server.port ?? port}`);
           if (url.pathname === "/desk/pair/logout" && request.method === "POST") {
             pairing.end(request.headers.get("cookie"));
             return Response.json({ ok: true, paired: false }, { headers: { "cache-control": "no-store", "set-cookie": clearedSessionCookie() } });
