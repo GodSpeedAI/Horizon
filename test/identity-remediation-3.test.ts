@@ -330,9 +330,18 @@ describe("the round-4 review's corrections", () => {
     expect(appSource).toContain("reservedActorField(body)");
     expect(remoteSource).toContain("reservedActorField(body)");
     // The phone's strict check runs after the containment refusal, so a governed command is
-    // refused for the governance reason rather than for a stray field.
-    const containment = remoteSource.indexOf("no_protected_confirmation_path");
-    const strict = remoteSource.indexOf("unknownField(body");
+    // refused for the governance reason rather than for a stray field. Scoped to the command
+    // path: the device-decide handlers (#141 S4) check their closed vocabulary up front, which
+    // is the same refusal discipline on a route with no containment refusal of its own.
+    const executeAt = remoteSource.indexOf("private async execute(");
+    expect(executeAt).toBeGreaterThan(-1);
+    const executeEnd = remoteSource.indexOf("private async audit(", executeAt);
+    expect(executeEnd).toBeGreaterThan(executeAt);
+    const executeBody = remoteSource.slice(executeAt, executeEnd);
+    const containment = executeBody.indexOf("no_protected_confirmation_path");
+    const strict = executeBody.indexOf("unknownField(body");
+    expect(containment).toBeGreaterThan(-1);
+    expect(strict).toBeGreaterThan(-1);
     expect(containment).toBeLessThan(strict);
   });
 

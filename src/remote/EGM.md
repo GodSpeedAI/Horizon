@@ -50,6 +50,11 @@ vendored QR encoder.
   the package, with `rpName` supplied by the caller (`"Horizon"`).
 - `enrollment.ts`: `EnrollmentAuthority` with `request`, `waiting`, `authorize`, `commit`, `endWaiting`;
   an operator-role authorizer is recorded as `authorizer_role: "operator"` on the approval (#141 S3b).
+- `workbench-proxy.ts`: `stripWorkbenchPrefix(pathname)`, `proxyWorkbenchRequest(request, config, server?)`
+  and the websocket bridge (`openWorkbenchSocket`, `workbenchSocketMessage`, `closeWorkbenchSocket`)
+  for the operator-only `/workbench` mount (#141 S5); `RemoteDeps.workbench` names the loopback
+  target and the at-request-time token reader, `RemoteDeps.beginDeviceDecide` /
+  `executeDeviceDecide` / `decideCards` are the device P2 decide seams (#141 S4).
 - `settings.ts`: `RemoteSettings` `[settings.ts:RemoteSettings]`; `REMOTE_DEFAULT_PORT = 4320`
   `[settings.ts:REMOTE_DEFAULT_PORT]`; `remoteSettings(env)` `[settings.ts:remoteSettings]`;
   `publicOriginOf(raw)` `[settings.ts:publicOriginOf]`.
@@ -108,6 +113,33 @@ vendored QR encoder.
   With no phone controller, an operator passkey authorizes the first phone enrolment through the same
   digest-and-proof path (`pair/pending` + `pair/authorize` only); production phone enrolment is still
   refused without a wired P3 authority (R9).
+- Device P2 decide (#141 S4, R1/R2): `decide/start` resolves the named card server-side to
+  `device.lesson.decide` or `device.case.task.complete` only — every P3/settlement card refuses
+  `wrong_op_class` before a pending record exists — and opens a pending-proof record over the digest
+  of card, choice, preview, records and reason. The passkey challenge is derived from that digest
+  plus the pending id, so two starts with equal digests never share a challenge. `decide/finish`
+  re-resolves the session and ownership inside its serial queue (a replacement phone receives
+  neither the recorded result nor a proof path), re-checks expiry at queue time, verifies canonical
+  `verifyAssertion` (UP+UV required, sign count must rise) over the bound challenge, confirms once
+  by compare-and-swap, and executes once through the application's shared decide executor running
+  on the desk's panel queue, which consumes the confirmation before the effect; the recorded
+  outcome replays to a retry with no second dispatch. A confirmed-but-undispatched request (sign-
+  count write failure) and an applied-but-unrecorded outcome both resume/reconcile on retry of the
+  same finish instead of stranding the pending id, and an outcome that cannot be recorded is
+  answered 503, never as a durable result. Deciding audits are best-effort: a saved pending or
+  outcome is never hidden behind 500 `[server.ts:decideStart]` `[server.ts:decideFinish]`.
+- The `/workbench` proxy (#141 S5, R4) is mounted on this listener only, behind the ledger-role
+  gate: an operator-role session is forwarded to the loopback workshop with the prefix stripped,
+  Host rewritten, Origin and the Horizon cookie dropped, and Authorization overwritten with the
+  workshop key read at request time; a device-role session is refused `forbidden_workbench` on
+  every path before proxying and an absent session is 401. Websocket upgrades bridge only for
+  `/terminal/stream` and `/browser/stream` (Bun server upgrade + client bridge) and are bound to
+  the authorizing operator session — expiry timer, revocation poll and a per-message liveness
+  check close both sides when it ends; other upgrades refuse closed
+  `[server.ts:workbenchRequest]` `[workbench-proxy.ts:proxyWorkbenchRequest]`. The SSE tick's
+  change marker includes a cheap local decide-cards signal (proposed lessons, active holds,
+  decision-audit tail) so card changes reach an open phone without rereading every case
+  `[server.ts:events]`.
 - Requests carry a cap: JSON bodies must be `application/json` and at most 16 KiB
   `[server.ts:bodyOf]`; commands must carry a UUID `command_id` and are deduplicated per session, so a
   retry returns the recorded payload instead of repeating a write `[server.ts:command]`.

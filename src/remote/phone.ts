@@ -287,6 +287,185 @@ function confirmAction(card, kind, move, question) {
   card.append(row);
 }
 
+// Device P2 decide (#141 S4): the phone starts a pending-proof record for one card, proves it
+// with its own user-verified passkey over the operation digest the server returns, and only
+// then does the desktop execute — once. Escalations and settlements are not offered here:
+// they stay on the desktop by design. Drafts survive live refreshes: the typed reason and
+// the in-flight busy state are kept per card while its preview is unchanged, and a finish
+// whose response never arrived is retained as "Outcome unknown" for a safe retry.
+const decideDrafts = new Map();
+const decideUnknown = new Map();
+
+function setDecideBusy(cardId, previewCode, choice) {
+  const draft = decideDrafts.get(cardId) || { preview_code: previewCode, reason: "", busy: null };
+  draft.preview_code = previewCode;
+  draft.busy = choice;
+  decideDrafts.set(cardId, draft);
+}
+
+function clearDecideBusy(cardId) {
+  const draft = decideDrafts.get(cardId);
+  if (draft) draft.busy = null;
+}
+
+async function promptForDecide(options) {
+  return navigator.credentials.get({ publicKey: { challenge: dec(options.challenge), rpId: options.rpId, allowCredentials: options.allowCredentials.map((item) => ({ type: item.type, id: dec(item.id) })), userVerification: "required", timeout: options.timeout } });
+}
+
+async function reportFinishResult(card, finished) {
+  if (finished.status === 401 && finished.data.code === "not_signed_in") {
+    connectScreen();
+    return false;
+  }
+  // A passkey refusal (401 passkey_refused) is not a sign-out: the session and stream stay
+  // live and the person can try the proof again.
+  const ok = finished.status === 200;
+  notice(ok ? messageFor(finished.data, "Decided.") : messageFor(finished.data, "The decision was refused. Nothing was done."), ok ? "" : "error");
+  if (ok) decideDrafts.delete(card.card_id);
+  else clearDecideBusy(card.card_id);
+  try {
+    await refresh();
+  } catch {
+    // The finish result above is already reported; a failed refresh must not replace it.
+  }
+  return true;
+}
+
+async function deviceDecide(card, choice, reasonInput, button) {
+  if (!window.PublicKeyCredential) return notice("Passkeys are not available in this browser.", "error");
+  const reason = reasonInput ? reasonInput.value.trim() : "";
+  if (card.reason_required && reason === "") return notice("Type a reason first. It is kept with the decision.", "error");
+  setDecideBusy(card.card_id, card.preview_code, choice);
+  const draft = decideDrafts.get(card.card_id);
+  if (draft) draft.reason = reason;
+  button.disabled = true;
+  let started;
+  try {
+    started = await post("/m/api/decide/start", { card_id: card.card_id, choice, preview_code: card.preview_code, records: card.records, ...(reason ? { reason } : {}) });
+  } catch {
+    clearDecideBusy(card.card_id);
+    button.disabled = false;
+    return notice("Cannot reach the desktop. Nothing was started; try again.", "error");
+  }
+  if (started.status === 401 && started.data.code === "not_signed_in") {
+    connectScreen();
+    return;
+  }
+  if (started.status !== 200) {
+    notice(messageFor(started.data, "That decision could not be started. Nothing was done."), "error");
+    clearDecideBusy(card.card_id);
+    button.disabled = false;
+    return;
+  }
+  const pendingId = started.data.pending_id;
+  let credential;
+  try {
+    credential = await promptForDecide(started.data.options);
+  } catch {
+    clearDecideBusy(card.card_id);
+    button.disabled = false;
+    return notice("The passkey prompt was closed. Nothing was done.", "error");
+  }
+  let finished;
+  try {
+    finished = await post("/m/api/decide/finish", { pending_id: pendingId, credential: credentialJSON(credential) });
+  } catch {
+    decideUnknown.set(pendingId, { card_id: card.card_id, choice, reason, options: started.data.options });
+    clearDecideBusy(card.card_id);
+    button.disabled = false;
+    return notice("Outcome unknown: the decision may already have been recorded. Use Check outcome on this card to retry safely.", "error");
+  }
+  await reportFinishResult(card, finished);
+  button.disabled = false;
+}
+
+async function resumeDecide(card, pendingId, button) {
+  if (!window.PublicKeyCredential) return notice("Passkeys are not available in this browser.", "error");
+  const unknown = decideUnknown.get(pendingId);
+  if (!unknown) return;
+  setDecideBusy(card.card_id, card.preview_code, unknown.choice);
+  button.disabled = true;
+  let credential;
+  try {
+    credential = await promptForDecide(unknown.options);
+  } catch {
+    clearDecideBusy(card.card_id);
+    button.disabled = false;
+    return notice("The passkey prompt was closed. Nothing was done.", "error");
+  }
+  let finished;
+  try {
+    finished = await post("/m/api/decide/finish", { pending_id: pendingId, credential: credentialJSON(credential) });
+  } catch {
+    clearDecideBusy(card.card_id);
+    button.disabled = false;
+    return notice("Outcome unknown: the decision may already have been recorded. Use Check outcome on this card to retry safely.", "error");
+  }
+  const settled = await reportFinishResult(card, finished);
+  if (settled && finished.status !== 401) decideUnknown.delete(pendingId);
+  button.disabled = false;
+}
+
+function renderDecideCards(cards) {
+  const box = $("decide-cards");
+  const active = document.activeElement;
+  const activeCardId = active && box.contains(active) ? active.getAttribute("data-card-id") : null;
+  const activeStart = active && typeof active.selectionStart === "number" ? active.selectionStart : null;
+  box.replaceChildren(el("h2", { text: "Decide here" }));
+  if (!cards || cards.length === 0) return box.append(el("p", { class: "muted", text: "No lesson or case step is waiting for a phone decision." }));
+  for (const card of cards) {
+    let draft = decideDrafts.get(card.card_id) || null;
+    let previewChanged = false;
+    if (draft && draft.preview_code !== card.preview_code) {
+      previewChanged = Boolean(draft.reason || draft.busy);
+      decideDrafts.delete(card.card_id);
+      draft = null;
+    }
+    const element = el("div", { class: "card" });
+    element.append(el("p", { text: card.title }), el("p", { class: "muted", text: card.kind === "lesson" ? "A proposed lesson" : "Your own case step" }));
+    if (previewChanged) element.append(el("p", { class: "muted", text: "This card changed while you were deciding; your typed reason was cleared. Check the new preview." }));
+    const reasonInput = card.reason_required ? el("input", { type: "text", maxlength: "300", "aria-label": "Reason", placeholder: "Why? It is kept with the decision.", "data-card-id": card.card_id }) : null;
+    if (reasonInput) {
+      reasonInput.value = draft ? draft.reason || "" : "";
+      reasonInput.addEventListener("input", () => {
+        const current = decideDrafts.get(card.card_id) || { preview_code: card.preview_code, reason: "", busy: null };
+        current.preview_code = card.preview_code;
+        current.reason = reasonInput.value;
+        decideDrafts.set(card.card_id, current);
+      });
+      element.append(el("div", { class: "row" }, reasonInput), el("p", {}));
+    }
+    const unknownEntry = [...decideUnknown.entries()].find(([, entry]) => entry.card_id === card.card_id);
+    if (unknownEntry) {
+      element.append(el("p", { class: "muted", text: "Outcome unknown for an earlier attempt on this card." }));
+      const check = el("button", { class: "primary", text: "Check outcome" });
+      check.addEventListener("click", () => { void resumeDecide(card, unknownEntry[0], check); });
+      element.append(el("div", { class: "row" }, check));
+    }
+    const actions = el("div", { class: "row" });
+    for (const choice of card.choices) {
+      const label = choice === "reject" ? "Reject" : card.kind === "human_step" ? "Mark done" : "Accept";
+      const button = el("button", { class: choice === "reject" ? "danger" : "primary", text: label });
+      if (draft && draft.busy) button.disabled = true;
+      button.addEventListener("click", () => { void deviceDecide(card, choice, reasonInput, button); });
+      actions.append(button);
+    }
+    element.append(actions);
+    box.append(element);
+  }
+  if (activeCardId) {
+    const restored = box.querySelector('input[data-card-id="' + CSS.escape(activeCardId) + '"]');
+    if (restored) {
+      restored.focus();
+      try {
+        if (activeStart !== null) restored.setSelectionRange(activeStart, activeStart);
+      } catch {
+        // Selection restore is best-effort; the typed reason itself is preserved either way.
+      }
+    }
+  }
+}
+
 function renderMoves(moves) {
   const box = $("moves");
   box.replaceChildren(el("h2", { text: "Your governed moves" }));
@@ -328,6 +507,7 @@ function render() {
   $("status").textContent = state.status ? "World " + state.status.world + " · SEA-Forge " + (state.status.governed ? "governing" : "off") + " · RealityTrace " + (state.status.realitytrace ? "observing" : "off") : "";
   renderCase(state.open_case);
   renderDecisions(state.decisions);
+  renderDecideCards(state.decide_cards || []);
   renderMoves(state.moves);
   renderActions(state.actions, state.frame);
   $("settings-device").textContent = device ? device.label : "Not known";
@@ -366,6 +546,7 @@ export function phonePage(nonce: string): string {
 <div id="enrolment" class="card"></div>
 <div id="case"></div>
 <div id="decisions"></div>
+<div id="decide-cards"></div>
 <div id="moves"></div>
 <div id="actions"></div>
 <p><button id="settings-toggle" type="button">This phone</button></p>

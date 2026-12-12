@@ -381,8 +381,8 @@ The catalog is closed. An operation not listed here, or a route/handler not mapp
 | Class | Operation IDs | Human evidence | Authority writer |
 |---|---|---|---|
 | P0 | `horizon.health`, `horizon.diagnostics.read`, `remote.health`, `remote.state.read`, `remote.events.read`, `horizon.research.health`, `horizon.workspace.read`, `horizon.case.read`, `horizon.evidence.read`, `horizon.economics.read`, `horizon.inspect.focus`, `horizon.inspect.neighborhood`, `horizon.navigation.inspect`, `horizon.context.query_reference`, `horizon.remote.status`, `workbench.view.read`, `gauntlet.run.read`, `realitytrace.observation.read`, `horizon.search.read`, `agent.response.read`, `horizon.compare.read`, `horizon.work.read`, `horizon.remote.events.read`, `horizon.decide.read`, `horizon.conversation.read`, `horizon.draft.read`, `horizon.lesson.read`, `session.read`, `horizon.surface.read` | A0 session/connection | Local read policy only |
-| P1 | `horizon.navigation.defer`, `horizon.navigation.reframe`, `horizon.navigation.disagree`, `horizon.navigation.intent.commit`, `horizon.surface.intent.commit`, `device.surface.intent.commit`, `horizon.note.save`, `horizon.note.remove`, `horizon.draft.save`, `horizon.conversation.discard`, `horizon.case.open`, `device.case.open`, `horizon.lesson.propose`, `horizon.onboarding.skip`, `horizon.onboarding.resume`, `horizon.workspace.presenting`, `workbench.draft.save`, `workbench.conversation.discard`, `workbench.expert.launch`, `horizon.search.record`, `session.pair`, `session.logout`, `agent.surface.publish`, `agent.surface.arrange`, `agent.surface.annotate`, `agent.question.ask`, `remote.pair.redeem`, `remote.session.challenge`, `remote.session.authenticate`, `remote.session.logout`, `decision.hold`, `decision.release`, `human.panel.open`, `human.panel.close` | A0/A1, with existing local scope | Cognate local policy; no grant creation |
-| P2 human-reserved | `human.answer`, `ask.route`, `ask.reassign`, `ask.withdraw`, `owner.pin`, `workspace.label`, `case.task.complete`, `lesson.decide`, `device.pair.request`, `remote.start`, `remote.refresh`, `remote.stop`, `device.remove`, `device.recover`, `expert.answer`, `trust.rotate` | A3-UV; A3-T only for Stage 0B local containment | Cognate continuation for a local decision; SEA-Forge for a governed decision |
+| P1 | `horizon.navigation.defer`, `horizon.navigation.reframe`, `horizon.navigation.disagree`, `horizon.navigation.intent.commit`, `horizon.surface.intent.commit`, `device.surface.intent.commit`, `horizon.note.save`, `horizon.note.remove`, `horizon.draft.save`, `horizon.conversation.discard`, `horizon.case.open`, `device.case.open`, `workbench.proxy`, `horizon.lesson.propose`, `horizon.onboarding.skip`, `horizon.onboarding.resume`, `horizon.workspace.presenting`, `workbench.draft.save`, `workbench.conversation.discard`, `workbench.expert.launch`, `horizon.search.record`, `session.pair`, `session.logout`, `agent.surface.publish`, `agent.surface.arrange`, `agent.surface.annotate`, `agent.question.ask`, `remote.pair.redeem`, `remote.session.challenge`, `remote.session.authenticate`, `remote.session.logout`, `decision.hold`, `decision.release`, `human.panel.open`, `human.panel.close` | A0/A1, with existing local scope | Cognate local policy; no grant creation |
+| P2 human-reserved | `human.answer`, `ask.route`, `ask.reassign`, `ask.withdraw`, `owner.pin`, `workspace.label`, `case.task.complete`, `lesson.decide`, `device.lesson.decide`, `device.case.task.complete`, `device.pair.request`, `operator.passkey.enroll`, `bootstrap.redeem`, `remote.start`, `remote.refresh`, `remote.stop`, `device.remove`, `device.recover`, `expert.answer`, `trust.rotate` | A3-UV; A3-T only for Stage 0B local containment | Cognate continuation for a local decision; SEA-Forge for a governed decision |
 | P3 | `grant.create`, `grant.revoke`, `gauntlet.run.cancel`, `expert.install`, `expert.configure`, `expert.remove`, `device.pair.authorize`, `device.pair`, `handoff.send`, `grant.redelegate`, `horizon.settlement.observe`, `device.settlement.observe`, `approval.approve`, `approval.reject`, `device.approval.approve`, `device.approval.reject`, `case.task.decide`, `horizon.settlement.rule`, `device.settlement.rule`, `external.commit`, `workspace.export`, `isolation.request` | Policy: none, A2 on a trusted path, A3 for human-reserved; never implied by P3 | SEA-Forge decision and epoch, plus a bounded grant for an agent caller or a current entitlement for a human caller. `device.pair` is the exception: its authority is the operator's typed code at the desk's terminal (writer `cognate_local_continuation`), see the device enrolment paragraph |
 | Dispatch | `capability.invoke`, `run.start` | Inherit the classification, authority, and assurance predicate of every resolved target operation; a dispatch carrying no target class is Px | The target rows' requirement applies; the dispatch adds no authority and removes none |
 
@@ -471,6 +471,7 @@ These exceptions do not create authority to perform any other operation, and the
 | `decision.hold` | `human_session` | The paired desk session cookie, and the dispatch rule: the hold is a P1 effect on the caller's own card, and a hold without a reason is refused. |
 | `decision.release` | `human_session` | The paired desk session cookie, and the dispatch rule: only a held card can be released. |
 | `device.case.open` | `device_credential` | The device's passkey assertion and the session it opens. The purpose the person typed on the phone is checked for emptiness and length, and the case it opens is the caller's own work; nothing outside it is decided and no authority is claimed. The caller recorded on the case is the device, and the durable operator the enrolment belongs to is recorded beside it as attribution rather than substituted for it (R5-03). |
+| `workbench.proxy` | `device_credential` | The listener resolves the session and reads its ledger role before any forwarding: only a live operator-role passkey reaches the proxy, a device-role session is refused forbidden_workbench and audited, and an absent session is 401. The proxy rewrites Host to the loopback workshop target, drops Origin and the Horizon cookie, and overwrites Authorization with the workshop key read at request time (a missing or unsafe key, or a non-loopback target, refuses closed with nothing sent upstream). Websocket upgrades bridge only for the terminal and browser streams; every other upgrade is refused closed. |
 
 | Operation | Caller path | Missing | Closed by |
 |---|---|---|---|
@@ -483,6 +484,8 @@ These exceptions do not create authority to perform any other operation, and the
 | `workspace.label` | `human_session` | durable_principal_binding, evidence_A3_UV, authority_cognate_local_continuation, pending_record | Stage 0B — Stage 3 for the production path |
 | `handoff.send` | `human_session` | evidence_A3_UV, pending_record | Stage 3 |
 | `lesson.decide` | `human_session` | durable_principal_binding, evidence_A3_UV, authority_cognate_local_continuation, pending_record | Stage 0B — Stage 3 for the production path |
+| `device.lesson.decide` | `device_credential` | durable_principal_binding | Stage 0B — Stage 3 for the production path |
+| `device.case.task.complete` | `device_credential` | durable_principal_binding | Stage 0B — Stage 3 for the production path |
 | `case.task.decide` | `human_session` | durable_principal_binding, evidence_A3_UV, pending_record, separation_of_duty_check | Stage 0B — Stage 3 for the production path |
 | `case.task.complete` | `human_session` | durable_principal_binding, evidence_A3_UV, pending_record | Stage 0B — Stage 3 for the production path |
 | `horizon.settlement.observe` | `human_session` | durable_principal_binding, evidence_A3_UV, pending_record | Stage 0B — Stage 3 for the production path |
@@ -495,6 +498,8 @@ These exceptions do not create authority to perform any other operation, and the
 | `approval.approve` | `human_session` | durable_principal_binding, evidence_A3_UV, pending_record, separation_of_duty_check | Stage 0B — Stage 3 for the production path |
 | `approval.reject` | `human_session` | durable_principal_binding, evidence_A3_UV, pending_record, separation_of_duty_check | Stage 0B — Stage 3 for the production path |
 | `device.pair.request` | `code_holder` | durable_principal_binding | Stage 0B — Stage 3 for the production path |
+| `operator.passkey.enroll` | `human_session` | pending_record | Stage 0B — Stage 3 for the production path |
+| `bootstrap.redeem` | `none_unauthenticated` | durable_principal_binding, pending_record | Stage 0B — Stage 3 for the production path |
 | `device.pair.authorize` | `device_credential` | authority_sea_forge, enrollment_presence_receipt | Stage 0B — Stage 3 for the production path |
 | `device.pair` | `authorized_pending_record` | authority_sea_forge, identity_service_evidence_check | Stage 0B — Stage 3 for the production path |
 | `remote.start` | `human_session` | durable_principal_binding, evidence_A3_UV, authority_cognate_local_continuation, pending_record | Stage 0B — Stage 3 for the production path |
@@ -785,6 +790,8 @@ The frozen parameter schemas are:
 | `params.handoff_send` | `draft_id:string`, `text:string`, `case_id:string`, `review:{step_id:string}`, `also_starts:string_array?`, `plan_precondition:{ref:string, expected_digest:string}`, `assign:boolean?` |
 | `params.lesson_decide` | `card_id:string`, `choice:"accept"\|"reject"`, `preview_code:string`, `records:[{ref:string, expected_digest:string}]`, `reason:string?` |
 | `params.case_task_complete` | `card_id:string`, `choice:"accept"`, `preview_code:string`, `records:[{ref:string, expected_digest:string}]`, `reason:string` |
+| `params.device_lesson_decide` | `card_id:string`, `choice:"accept"\|"reject"`, `preview_code:string`, `records:[{ref:string, expected_digest:string}]`, `reason:string?`, `pending_id:string`, `credential:json` |
+| `params.device_case_task_complete` | `card_id:string`, `choice:"accept"`, `preview_code:string`, `records:[{ref:string, expected_digest:string}]`, `reason:string`, `pending_id:string`, `credential:json` |
 | `params.case_task_decide` | `card_id:string`, `choice:"accept"\|"reject"`, `preview_code:string`, `records:[{ref:string, expected_digest:string}]`, `reason:string?` |
 | `params.decision_hold` | `card_id:string`, `choice:"hold"`, `preview_code:string`, `records:[{ref:string, expected_digest:string}]`, `reason:string` |
 | `params.decision_release` | `card_id:string`, `choice:"release"`, `preview_code:string`, `records:[{ref:string, expected_digest:string}]`, `reason:string?` |
@@ -793,6 +800,8 @@ The frozen parameter schemas are:
 | `params.device_pair` | `ticket:string`, `credential:json` |
 | `params.device_pair_authorize` | `pending_id:string`, `credential:json` |
 | `params.device_pair_await` | `pending_id:string` |
+| `params.operator_passkey_enroll` | `ticket:string`, `credential:json` |
+| `params.bootstrap_redeem` | `token:string`, `ticket:string`, `credential:json` |
 | `params.device_remove` | `device_ref:string`, `expected_revision:uint64` |
 | `params.device_recover` | discriminated by `via`: **`code_console`** → `recovery_code:string`, `new_credential_id:string`, `public_key:jwk`; **`paired_device`** → `approving_device_ref:string`, `new_credential_id:string`, `public_key:jwk` |
 | `params.expert_install` | `expert_id:string`, `manifest_ref:string`, `public_key:jwk`, `expected_revision:uint64` |
@@ -813,6 +822,7 @@ The frozen parameter schemas are:
 | `params.horizon_search_record` | `q:string`, `day:string|null`, `tag:string|null`, `record:true` |
 | `params.agent_response_read` | no fields |
 | `params.session_pair` | `code:string` |
+| `params.workbench_proxy` | no fields |
 | `params.session_logout` | no fields |
 | `params.agent_surface_publish` | `surface:{id:string, title:string?, step:string|null?, blocks:[json]}` |
 | `params.agent_surface_arrange` | `action:{op:"surface.remove"\|"view.focus"\|"view.place", id:string}` |

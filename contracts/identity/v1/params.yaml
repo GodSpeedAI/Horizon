@@ -100,6 +100,8 @@ operation_specific:
   device.settlement.rule: params.device_settlement_request
   device.approval.approve: params.device_approval
   device.approval.reject: params.device_approval
+  # The proxy is a transparent forward: it reads no Horizon parameters of its own.
+  workbench.proxy: params.workbench_proxy
 
 # type notation: string | uint64 | integer | json | decimal | timestamp | boolean | jwk |
 #                string_array | object | object_array | string_or_string_array
@@ -234,6 +236,49 @@ schemas:
       refused when that version no longer holds.
     alias_rule: "The choice is fixed by the operation the card kind resolves to; a disagreeing value is refused."
 
+  # The device P2 decide rows (#141 S4): one two-phase ceremony per row. Start carries the
+  # decision the person saw (card, choice, preview and records, plus the reason where the
+  # effect needs one); finish carries the pending id start issued and the passkey assertion
+  # over the operation digest those start parameters produced. The digest binds the start
+  # parameters; the finish parameters are how the proof reaches the verifier.
+  params.device_lesson_decide:
+    fields:
+      - { name: card_id, wire: card_id, type: string }
+      - { name: choice, wire: choice, type: string, enum: ["accept", "reject"] }
+      - { name: preview_code, wire: preview_code, type: string }
+      - name: records
+        type: array
+        items:
+          type: object
+          object_fields:
+            - { name: ref, type: string }
+            - { name: expected_digest, type: string }
+      - { name: reason, wire: reason, type: string, optional: true, note: "Why the person decided, when they gave one." }
+      - { name: pending_id, wire: pending_id, type: string, note: "The pending-proof record start opened; finish reads it and nothing else selects the operation." }
+      - { name: credential, wire: credential, type: json, note: "The phone passkey assertion over the pending operation digest, user verification required." }
+    rule: >-
+      The phone decides a proposed lesson. A start whose card resolves to any other operation
+      is refused wrong_op_class before a pending record exists, so this schema is read only
+      for the P2 lesson card the server resolved.
+
+  params.device_case_task_complete:
+    fields:
+      - { name: card_id, wire: card_id, type: string }
+      - { name: choice, wire: choice, type: string, enum: ["accept"] }
+      - { name: preview_code, wire: preview_code, type: string }
+      - name: records
+        type: array
+        items:
+          type: object
+          object_fields:
+            - { name: ref, type: string }
+            - { name: expected_digest, type: string }
+      - { name: reason, wire: reason, type: string, note: "Required: the case keeper records it with the completion." }
+      - { name: pending_id, wire: pending_id, type: string, note: "The pending-proof record start opened; finish reads it and nothing else selects the operation." }
+      - { name: credential, wire: credential, type: json, note: "The phone passkey assertion over the pending operation digest, user verification required." }
+    rule: >-
+      The phone marks a step of one's own case done, under the case version proved at start.
+
   params.case_task_decide:
     fields:
       - { name: card_id, wire: card_id, type: string }
@@ -344,6 +389,27 @@ schemas:
     rule: >-
       The phone's commit of one authorized enrolment: the pending id it was given. The route creates a
       credential only for a confirmed record and nothing else.
+
+  params.operator_passkey_enroll:
+    fields:
+      - { name: ticket, type: string }
+      - { name: credential, type: json }
+    rule: >-
+      The desk operator's own passkey enrolment (#141 S3a): the ticket the options route issued
+      and the WebAuthn registration for it. The options route reads no parameter; finish
+      verifies the registration against the ticket's challenge at the localhost rpId before
+      anything is enrolled.
+
+  params.bootstrap_redeem:
+    fields:
+      - { name: token, type: string }
+      - { name: ticket, type: string }
+      - { name: credential, type: json }
+    rule: >-
+      The headless bootstrap ceremony (#141 S3c), one row for its two phases: redeem reads the
+      hex token (only its SHA-256 verifier is on disk, compared in constant time, and the file
+      is consumed single-use); finish reads the ticket redeem issued and the registration
+      against it. No phase proves which person holds the token.
 
   params.device_remove:
     fields:
@@ -532,6 +598,15 @@ schemas:
   params.session_pair:
     fields:
       - { name: code, wire: code, type: string, note: "The one-time code shown at the local console and typed into the browser. Possession evidence for this local session only: it is not an assurance predicate." }
+
+  params.workbench_proxy:
+    fields: []
+    allows_empty: true
+    rule: >-
+      Takes no parameters. The proxy forwards the request line, headers (rewritten as the
+      row states) and payload to the loopback Workbench unchanged; there is no Horizon
+      parameter for a confirmation digest to bind, and inventing one would describe an
+      effect Horizon does not perform.
 
   params.session_logout:
     fields: []
