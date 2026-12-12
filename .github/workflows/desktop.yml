@@ -9,8 +9,8 @@ name: Desktop
 # A platform is QUALIFIED only when every required step PASSed (scripts/qualification-platforms.json). Upgrade is NOT_RUN:
 # there is no previous release. See docs/how-to/qualify-desktop-install.md.
 #
-# `runnable`: the server loads DomainForge through the npm package @godspeedai/domainforge (0.22.2, forced in package.json
-# `overrides`), whose native bindings ship as per-platform packages for every leg below. A leg whose smoke may not pass
+# `runnable`: the server loads DomainForge through the npm package @godspeedai/domainforge (0.23.0, transitive via
+# `@godspeedai/cognate-domainforge`; no `overrides` entry), whose native bindings ship as per-platform packages for every leg below. A leg whose smoke may not pass
 # would be marked `runnable: "false"`: its smoke is then run and recorded as BLOCKED instead of being required. macOS bundles
 # are ad-hoc signed only because Apple Silicon refuses to run unsigned code.
 
