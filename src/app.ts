@@ -107,7 +107,7 @@ import { answerEcho, cleanAgentName, MAX_WAITING_PROPOSALS, TOO_MANY_PROPOSALS, 
 import { listLabels, putLabel, type RunLabel } from "./capabilities/labels.ts";
 import { CASE_COLLECTION, presentingOn, setPresenting, UI_STATE_COLLECTION } from "./capabilities/workspace-records.ts";
 import { NoteRefused, getNote, listCase, listDay, listDays, listTags, noteHistory, saveNote, search as searchNotes, type Who } from "./capabilities/notes.ts";
-import { assign as assignToAgent, assignmentApprovalOf, assignmentId, delegateWorkshopAccess, delegatedHandoffConfigured, deriveCaseHandoff, forwardedTraceparent, handOffDelegatedStep, keyState, workshopAccess, type Access } from "./adapters/workshop.ts";
+import { assign as assignToAgent, assignmentApprovalOf, assignmentId, delegateWorkshopAccess, delegatedHandoffConfigured, deriveCaseHandoff, forwardedTraceparent, handOffDelegatedStep, keyState, workshopAccess, workshopKeyToken, type Access } from "./adapters/workshop.ts";
 import { refused as attemptRefused, requestIdFor } from "./adapters/request-id.ts";
 import { checkReassign } from "./capabilities/question-rules.ts";
 import { acceptanceBlocked, AGREED_COLLECTION, agreedFingerprint, agreedFingerprintOf, agreedId, answerFor, guardIdOf, PANEL_ANSWERS_COLLECTION, answerState, listAnswers, listConflicts, NOTHING_SENT, QuestionAlreadyAnswered, planReassign, planRoute, planStopWaiting, recordAnswer, checkValue, waitsForAgent, OUTCOMES, WAITING_WORDS, type AgreedQuestion, type PanelAnswer } from "./capabilities/panel-answers.ts";
@@ -3945,6 +3945,9 @@ export async function createApplication(
     // settlement cards never resolve to a device operation and stay refused at start.
     beginDeviceDecide: (input) => beginDeviceDecide(input),
     executeDeviceDecide: (input) => executeDeviceDecide(input),
+    // The /workbench proxy (#141 S5): the existing workshop config names the loopback
+    // target and its key file; the key is read at request time by the proxy, never held.
+    workbench: loaded.config.workshop === undefined ? null : { target: loaded.config.workshop.url, readToken: () => workshopKeyToken(loaded.config.workshop!.key_path) },
     // A device credential is never turned into the operator, and the keeper has no path that records the
     // device as the caller of a case with its enrolled operator as attribution (the contract requires both
     // recorded on the case, R5-03). So a phone open-case is refused here — the same backstop as

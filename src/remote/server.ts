@@ -43,6 +43,14 @@ import { Pairing } from "./pairing.ts";
 import type { EnrollmentAuthority } from "./enrollment.ts";
 import { clearedCookie, cookieOf, sessionCookie } from "./sessions.ts";
 import { phonePage, pairPage, pairBootstrapPage } from "./phone.ts";
+import {
+  closeWorkbenchSocket,
+  openWorkbenchSocket,
+  proxyWorkbenchRequest,
+  workbenchSocketMessage,
+  type WorkbenchSocketLike,
+  type WorkbenchUpgradeServer,
+} from "./workbench-proxy.ts";
 import { allowRootlessRemoteFromEnv, assertRemoteBindingAllowed, authorityProfileFromEnv, type RemoteSettings } from "./settings.ts";
 
 export const REMOTE_SCHEMA = "horizon.remote/1";
@@ -505,7 +513,16 @@ export class RemoteController {
     const activePhones = devices.filter((device) => device.revoked_at === null && roleOf(device) === "device");
     const generation =
       activePhones.length > 0 ? Math.max(...activePhones.map((device) => device.generation)) : Math.max(0, ...devices.map((device) => device.generation)) + 1;
-    this.server = Bun.serve({ hostname: "127.0.0.1", port: this.settings.port, fetch: (request) => this.handle(request) });
+    this.server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: this.settings.port,
+      fetch: (request, server) => this.handle(request, server),
+      websocket: {
+        open: (ws) => openWorkbenchSocket(ws as unknown as WorkbenchSocketLike),
+        message: (ws, message) => workbenchSocketMessage(ws as unknown as WorkbenchSocketLike, message as string | Uint8Array),
+        close: (ws) => closeWorkbenchSocket(ws as unknown as WorkbenchSocketLike),
+      },
+    });
     this.pairing.start(now, generation, { tenant: this.deps.identityTenant, operatorId: this.deps.operator });
   }
 
@@ -717,16 +734,16 @@ export class RemoteController {
     });
   }
 
-  async handle(request: Request): Promise<Response> {
+  async handle(request: Request, server?: WorkbenchUpgradeServer): Promise<Response> {
     try {
-      return await this.route(request);
+      return await this.route(request, server);
     } catch (error) {
       // Errors never echo a secret, a token or a stack trace to the phone.
       return refusal(500, "internal", "REMOTE: the request could not be completed");
     }
   }
 
-  private async route(request: Request): Promise<Response> {
+  private async route(request: Request, server?: WorkbenchUpgradeServer): Promise<Response> {
     const now = this.clock();
     const url = new URL(request.url);
     if (!this.allowedHosts().includes(request.headers.get("host") ?? "")) return refusal(403, "forbidden_host", "REMOTE: the Host header does not name this remote");
@@ -854,8 +871,36 @@ export class RemoteController {
       return json(200, { ok: true }, { "set-cookie": clearedCookie() });
     }
 
+    if (path === "/workbench" || path.startsWith("/workbench/")) return this.workbenchRequest(request, now, server);
     if (path.startsWith("/m/api/")) return this.authenticated(request, path, now);
     return refusal(404, "not_found", "REMOTE: no such route");
+  }
+
+  /**
+   * The /workbench proxy gate (#141 S5, R4): only a live operator-role passkey session in
+   * the Horizon ledger reaches the proxy, and only before any forwarding happens. A
+   * device-role (phone) session is refused `forbidden_workbench` on every path under the
+   * prefix, an unknown or absent session is 401, and an operator session with no workshop
+   * configured is 503. Successful proxying is not audited per request — the Workbench page
+   * loads many assets per visit — but every refusal is recorded beside the device that
+   * attempted it.
+   */
+  private async workbenchRequest(request: Request, now: number, server?: WorkbenchUpgradeServer): Promise<Response> {
+    const resolved = await this.deps.identity.resolveSession(cookieOf(request));
+    if (resolved === undefined || resolved.session.deviceId === null || resolved.operator.tenant !== this.deps.identityTenant) {
+      return refusal(401, "not_signed_in", "Use your passkey to continue.");
+    }
+    const device = (await listDevices(this.deps.store, this.deps.tenant)).find(
+      (candidate) => candidate.revoked_at === null && candidate.device_id === resolved.session.deviceId,
+    );
+    if (device === undefined || roleOf(device) !== "operator") {
+      await this.audit(resolved, "workbench", "refused:forbidden_workbench", now);
+      return refusal(403, "forbidden_workbench", "REMOTE: the Workbench is for the operator's own passkey session. A phone session cannot use it.");
+    }
+    if (this.deps.workbench === undefined || this.deps.workbench === null) {
+      return refusal(503, "workbench_not_configured", "REMOTE: no workshop is configured on this desktop, so /workbench is not available.");
+    }
+    return proxyWorkbenchRequest(request, this.deps.workbench, server);
   }
 
   /**

@@ -200,6 +200,9 @@ const BINDINGS: readonly Binding[] = [
     { file: REMOTE, kind: "function", marker: "private async decideStart", variables: ["body"] },
     { file: REMOTE, kind: "function", marker: "private async decideFinish", variables: ["body"] },
   ] },
+  // The /workbench proxy (#141 S5): a transparent forward. The gate reads the session and
+  // its ledger role and forwards the raw request; it reads no parameter of its own.
+  { operation: "workbench.proxy", reads: [{ file: REMOTE, kind: "function", marker: "private async workbenchRequest", variables: ["body"] }] },
   // The probe's detail is its own read, and it is the only route that reports the deployment.
   { operation: "horizon.diagnostics.read", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/diagnostics"' }] },
   // The phone's own routes: the transport's probe, the two signed-in reads, the pairing and

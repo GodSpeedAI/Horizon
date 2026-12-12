@@ -100,6 +100,8 @@ operation_specific:
   device.settlement.rule: params.device_settlement_request
   device.approval.approve: params.device_approval
   device.approval.reject: params.device_approval
+  # The proxy is a transparent forward: it reads no Horizon parameters of its own.
+  workbench.proxy: params.workbench_proxy
 
 # type notation: string | uint64 | integer | json | decimal | timestamp | boolean | jwk |
 #                string_array | object | object_array | string_or_string_array
@@ -575,6 +577,15 @@ schemas:
   params.session_pair:
     fields:
       - { name: code, wire: code, type: string, note: "The one-time code shown at the local console and typed into the browser. Possession evidence for this local session only: it is not an assurance predicate." }
+
+  params.workbench_proxy:
+    fields: []
+    allows_empty: true
+    rule: >-
+      Takes no parameters. The proxy forwards the request line, headers (rewritten as the
+      row states) and payload to the loopback Workbench unchanged; there is no Horizon
+      parameter for a confirmation digest to bind, and inventing one would describe an
+      effect Horizon does not perform.
 
   params.session_logout:
     fields: []

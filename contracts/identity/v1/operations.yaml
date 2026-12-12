@@ -355,6 +355,24 @@ operations:
         credential proves which enrolled device is at the route and never which person is
         holding it.
     - { id: device.case.open, binding: verified, routes: ["POST /m/api/command"], executor: device_credential, caller_authentication: device_passkey_assertion, params_schema: params.device_case_open, note: "The phone's own open-case row. The purpose the person typed on the phone is the caller's own; the row is P1 because the case is the caller's own work and nothing outside it is decided." }
+    - id: workbench.proxy
+      binding: verified
+      routes: ["GET /workbench", "HEAD /workbench", "POST /workbench", "PUT /workbench", "PATCH /workbench", "DELETE /workbench", "OPTIONS /workbench"]
+      executor: device_credential
+      caller_authentication: device_passkey_assertion
+      ownership: caller_own_session
+      params_schema: params.workbench_proxy
+      note: >-
+        The operator-only /workbench proxy (#141 S5, R4): a prefix mount on the Horizon
+        remote listener forwarding an operator-role passkey session to the loopback
+        Workbench, adjusting the Host to the loopback target, dropping the Origin and the
+        Horizon cookie, and overwriting Authorization server-side with the workshop key
+        read at request time, so no browser-presented token reaches the upstream. Horizon
+        performs no effect of its own here: the Workbench enforces its own classes under
+        the injected operator key, which is why the row is P1 caller-own-session — the
+        caller's own workshop work through his own session. A device-role session is
+        refused forbidden_workbench before proxying and an absent session is 401;
+        websocket upgrades bridge only for /terminal/stream and /browser/stream.
     - { id: horizon.lesson.propose, binding: verified, routes: ["POST /desk/lesson"], params_schema: params.horizon_lesson_propose }
     - { id: horizon.onboarding.skip, binding: verified, routes: ["POST /desk/onboarding/skip"], params_schema: params.horizon_onboarding_skip }
     - { id: horizon.onboarding.resume, binding: verified, routes: ["POST /desk/onboarding/resume"], params_schema: params.horizon_onboarding_resume }
@@ -1734,6 +1752,19 @@ live_enforcement:
         work; nothing outside it is decided and no authority is claimed. The caller recorded on the
         case is the device, and the durable operator the enrolment belongs to is recorded beside it
         as attribution rather than substituted for it (R5-03).
+      missing: []
+    - id: workbench.proxy
+      caller_path: device_credential
+      enforced_today: true
+      enforced_by: >-
+        The listener resolves the session and reads its ledger role before any forwarding:
+        only a live operator-role passkey reaches the proxy, a device-role session is
+        refused forbidden_workbench and audited, and an absent session is 401. The proxy
+        rewrites Host to the loopback workshop target, drops Origin and the Horizon
+        cookie, and overwrites Authorization with the workshop key read at request time
+        (a missing or unsafe key, or a non-loopback target, refuses closed with nothing
+        sent upstream). Websocket upgrades bridge only for the terminal and browser
+        streams; every other upgrade is refused closed.
       missing: []
     - id: device.surface.intent.commit
       caller_path: device_credential

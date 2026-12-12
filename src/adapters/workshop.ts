@@ -41,6 +41,16 @@ const readKey = (keyPath: string): string | null => {
   return read.state === "ok" ? read.key : null;
 };
 
+/**
+ * The workshop key for server-side injection (#141 S5): reads `key_path` at call time under
+ * the same 0600 rule as every other workshop call, and returns null when it is missing,
+ * empty or readable by others. The /workbench proxy presents this token itself; a browser
+ * never sees it and the proxy never logs it.
+ */
+export function workshopKeyToken(keyPath: string): string | null {
+  return readKey(keyPath);
+}
+
 /** State of one key file from its companion file only; the key itself is not opened. */
 export function keyStateForPath(keyPath: string, now: Date = new Date()): KeyState {
   if (!existsSync(keyPath)) return { state: "missing" };
