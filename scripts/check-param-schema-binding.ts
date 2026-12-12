@@ -217,6 +217,13 @@ const BINDINGS: readonly Binding[] = [
   { operation: "device.pair.request", reads: [{ file: REMOTE, kind: "block_after", marker: 'path === "/m/api/pair/finish"', variables: ["body"] }] },
   { operation: "device.pair.authorize", reads: [{ file: REMOTE, kind: "function", marker: "private async authorizeEnrolment", variables: ["body"] }] },
   { operation: "device.pair", reads: [{ file: REMOTE, kind: "block_after", marker: 'path === "/m/api/pair/await"', variables: ["body"] }] },
+  // The first-credential paths (#141 S3/S8): the desk enrolment finish and the two bootstrap
+  // phases. The desk options route reads no parameter.
+  { operation: "operator.passkey.enroll", reads: [{ file: APP, kind: "function", marker: "async function deskPasskeyFinish", variables: ["body"] }] },
+  { operation: "bootstrap.redeem", reads: [
+    { file: REMOTE, kind: "function", marker: "private async bootstrapRedeem", variables: ["body"] },
+    { file: REMOTE, kind: "function", marker: "private async bootstrapFinish", variables: ["body"] },
+  ] },
   // The session rows: pairing proves possession of a code, and logging out names no other
   { operation: "session.logout", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/pair/logout" && request.method === "POST"' }] },
   // session — the cookie the caller presents is the session that ends.

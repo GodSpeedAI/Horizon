@@ -390,6 +390,27 @@ schemas:
       The phone's commit of one authorized enrolment: the pending id it was given. The route creates a
       credential only for a confirmed record and nothing else.
 
+  params.operator_passkey_enroll:
+    fields:
+      - { name: ticket, type: string }
+      - { name: credential, type: json }
+    rule: >-
+      The desk operator's own passkey enrolment (#141 S3a): the ticket the options route issued
+      and the WebAuthn registration for it. The options route reads no parameter; finish
+      verifies the registration against the ticket's challenge at the localhost rpId before
+      anything is enrolled.
+
+  params.bootstrap_redeem:
+    fields:
+      - { name: token, type: string }
+      - { name: ticket, type: string }
+      - { name: credential, type: json }
+    rule: >-
+      The headless bootstrap ceremony (#141 S3c), one row for its two phases: redeem reads the
+      hex token (only its SHA-256 verifier is on disk, compared in constant time, and the file
+      is consumed single-use); finish reads the ticket redeem issued and the registration
+      against it. No phase proves which person holds the token.
+
   params.device_remove:
     fields:
       - { name: device_ref, type: string }

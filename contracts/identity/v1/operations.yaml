@@ -666,9 +666,45 @@ operations:
         P2. A phone that holds a live invitation proves the invitation with a verified passkey
         registration and asks to join. It creates no device, credential, session or controller.
         It holds one pending enrolment whose operation digest covers the exact credential,
-        public key, label and controllers it would replace, and it is refused when no active
-        controller exists to authorize it. The authority change is the separate row
-        device.pair.authorize, and the credential is created only by device.pair.
+        public key, label and controllers it would replace, and it is refused when neither an
+        active controller nor a live operator-role passkey exists to authorize it. The authority
+        change is the separate row device.pair.authorize, and the credential is created only by
+        device.pair.
+    - id: operator.passkey.enroll
+      binding: verified
+      routes: ["POST /desk/passkey/enroll/options", "POST /desk/passkey/enroll/finish"]
+      executor: human_session
+      authority_writer: identity_service
+      pending_expiry: 2m
+      ownership: caller_own_session
+      params_schema: params.operator_passkey_enroll
+      note: >-
+        The desk operator enrols his own passkey (#141 S3a): the paired-cookie gate admits the
+        routes centrally, options issues a registration challenge at the localhost rpId, and
+        finish verifies the registration (user verification required by the ceremony) and
+        enrols the desktop operator through the identity service, which keeps his other
+        credentials, recording role operator in the Horizon ledger. It is the first-credential
+        path that needs no controller and no seeding; a localhost credential cannot assert at
+        a tailnet rpId, by design. Self-enrolment has no second approver, so no separation of
+        duty is claimed: the paired desk session is the authority exercised.
+    - id: bootstrap.redeem
+      binding: verified
+      routes: ["POST /m/api/bootstrap/redeem", "POST /m/api/bootstrap/finish"]
+      executor: unauthenticated_caller
+      human_evidence: null
+      authority_writer: identity_service
+      pending_expiry: 5m
+      ownership: caller_own_session
+      params_schema: params.bootstrap_redeem
+      note: >-
+        The headless bootstrap ceremony (#141 S3c): redeem presents the CLI-minted token
+        (hex), whose SHA-256 verifier constant-time-matches the godspeed pair file, with the
+        file's expiry and operator/tenant mapping checked against this desktop's configuration
+        and the file consumed single-use in the same step; finish verifies the registration
+        against the redeem ticket and enrols the operator role credential, issuing the remote
+        session. Possession of the token proves no person, so the row states no assurance
+        predicate (R5-07); the token is the credential handoff, minted by an operator present
+        on the host over SSH. A mismatch, expiry or replay refuses typed and enrols nothing.
     - id: remote.start
       binding: verified
       routes: ["POST /desk/remote/start"]
@@ -760,7 +796,12 @@ operations:
         The approval record is written by a second store write after that confirmation; the commit refuses
         a confirmation that has no approval, so a failed approval write fails closed. The proof is
         human-authentication evidence (A3-UV). It does not commit anything. A browser cannot produce it,
-        and a terminal's typed text cannot either.
+        and a terminal's typed text cannot either. The operator authorizer (#141 S3b): when no phone
+        controller exists, a live operator-role passkey (the desk or bootstrap credential) may
+        authorize the first phone through this same row and proof path, recorded on the approval as
+        authorizer_role operator; the commit then keeps the operator credential. With a phone
+        controller active the operator passkey is not offered here — the controller's own proof is
+        the authorization, unchanged.
     - id: device.pair
       separation_of_duty: { requester: prospective_device, approver: operator_with_active_controller, executor: credential_issuer }
       binding: verified
@@ -1850,7 +1891,34 @@ live_enforcement:
       production_stage: "Stage 3"
       note: >-
         The route proves the invitation and the registration, never which person holds the phone. The
-        request is refused when no active controller exists to authorize it.
+        request is refused when neither an active controller nor a live operator-role passkey exists
+        to authorize it (#141 S3b).
+    - id: operator.passkey.enroll
+      caller_path: human_session
+      enforced_today: false
+      refused_today: false
+      enforced_by: >-
+        Implemented, not claimed as enforced: the paired desk session cookie admits both routes
+        under the desk's central rule; finish verifies the registration at the localhost rpId
+        (user verification required by the ceremony) and enrols the desktop operator through
+        the identity service, recording role operator in the ledger. No pending descriptor and
+        no SEA-Forge authority stand behind it — the challenge ticket is the only record.
+      missing: [pending_record]
+      required_stage: "Stage 0B"
+      production_stage: "Stage 3"
+    - id: bootstrap.redeem
+      caller_path: none_unauthenticated
+      enforced_today: false
+      refused_today: false
+      enforced_by: >-
+        Implemented, not claimed as enforced: redeem checks the presented token against the
+        CLI file's SHA-256 verifier in constant time, refuses expired and mismatched
+        operator/tenant mapping typed, and consumes the file single-use before issuing the
+        registration ticket; finish verifies the registration and enrols the operator role.
+        Possession of the token proves no person, and no pending descriptor stands behind it.
+      missing: [durable_principal_binding, pending_record]
+      required_stage: "Stage 0B"
+      production_stage: "Stage 3"
     - id: device.pair.authorize
       caller_path: device_credential
       enforced_today: false
@@ -1859,7 +1927,10 @@ live_enforcement:
         Implemented, not claimed as enforced: the controller's passkey assertion is verified
         with user verification against the identity service's stored key and sign count, over
         the enrolment's operation digest, and the confirmation is one compare-and-swap. Nothing
-        enrols until device.pair commits.
+        enrols until device.pair commits. The operator authorizer (#141 S3b) runs through this
+        same path: with no phone controller, a live operator-role passkey's assertion is
+        accepted instead and recorded with authorizer_role operator, which kills the
+        no-controller deadlock without seeding; with a controller active it is not offered.
       missing: [authority_sea_forge, enrollment_presence_receipt]
       required_stage: "Stage 0B"
       production_stage: "Stage 3"
@@ -1868,6 +1939,9 @@ live_enforcement:
         for the exact operation digest. It is not a SEA-Forge authority decision and not the state writer:
         the state writer is the identity service, and store compare-and-swap enforces the transition. The
         SEA-Forge authority is not yet published, so this row is not enforced as a governed decision.
+        The operator-role authorizer is the same evidence from a stronger principal (the operator's
+        own enrolled passkey), accepted only while no phone controller exists; it does not supply
+        the missing SEA-Forge authority, so the row stays unenforced at Stage 3.
     - id: device.pair
       caller_path: authorized_pending_record
       enforced_today: false
@@ -2028,11 +2102,7 @@ non_operation_routes:
   - { route: "GET /agent/panels/catalogue", reason: "Read of the closed surface vocabulary." }
   - { route: "GET /desk/panels/catalogue", reason: "Read of the closed surface vocabulary." }
   - { route: "POST /desk/handoff/preview", reason: "Renders a review without sending; handoff.send is the write." }
-  - { route: "POST /desk/passkey/enroll/options", reason: "Desk operator passkey enrolment options (#141 S3a). Paired-cookie gated by the desk's central rule; issues a registration challenge and writes no credential." }
-  - { route: "POST /desk/passkey/enroll/finish", reason: "Desk operator passkey enrolment finish (#141 S3a). Paired-cookie gated; verifies the registration at the localhost rpId and enrols the operator role credential. Operation rows are the follow-on catalog slice (S8)." }
   - { route: "GET /m/pair-bootstrap", reason: "The headless bootstrap page (#141 S3c). It reads no state and writes none; the token lives in its fragment and is exchanged once." }
-  - { route: "POST /m/api/bootstrap/redeem", reason: "Headless bootstrap token exchange (#141 S3c). Pre-session like pair redeem: verifies the CLI file's SHA-256 verifier, consumes the file single-use, and issues the operator registration challenge. Operation rows are the follow-on catalog slice (S8)." }
-  - { route: "POST /m/api/bootstrap/finish", reason: "Headless bootstrap registration finish (#141 S3c). Pre-session against the redeem ticket: verifies the registration and enrols the operator role credential." }
 
 # Refusal is a first-class outcome: every blocked action reports why and what would repair it.
 refusal_codes:

@@ -162,9 +162,10 @@ describe("no downgrade path", () => {
       expect(operation.humanEvidence).not.toBeNull();
       expect(["A0", "A0_OR_A1", "A1"]).not.toContain((operation.humanEvidence ?? "").toUpperCase());
     }
-    // The rows that state it are exactly the caller paths that cannot produce it.
+    // The rows that state it are exactly the caller paths that cannot produce it:
+    // device.pair.request (invitation holder) and bootstrap.redeem (CLI token holder, #141 S8).
     const without = operations.filter((o) => o.humanEvidence === null && GOVERNED_CLASSES.includes(o.class));
-    expect(without.map((o) => o.id)).toEqual(["device.pair.request"]);
+    expect(without.map((o) => o.id)).toEqual(["device.pair.request", "bootstrap.redeem"]);
   });
 
   test("a human caller is never given a grant or a credential", () => {
