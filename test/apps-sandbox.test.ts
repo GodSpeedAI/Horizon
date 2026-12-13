@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { APP_SANDBOX, buildAppCsp, buildSrcdoc, effectiveAllowlist } from "../src/ui/apps/sandbox.ts";
+import { APP_SANDBOX, buildAppCsp, buildFrameDocument, effectiveAllowlist } from "../src/ui/apps/sandbox.ts";
 
 describe("sandbox attribute and CSP builder (#146 AC2)", () => {
   test("sandbox is exactly allow-scripts and never allow-same-origin", () => {
@@ -15,6 +15,8 @@ describe("sandbox attribute and CSP builder (#146 AC2)", () => {
     expect(csp).toContain("default-src 'none'");
     expect(csp).toContain("frame-src 'none'");
     expect(csp).toContain("object-src 'none'");
+    expect(csp).toContain("img-src data:;");
+    expect(csp).toContain("frame-ancestors 'self'");
     expect(csp).toContain("base-uri 'none'");
     expect(csp).toContain("form-action 'none'");
     expect(csp).not.toContain("unsafe-eval");
@@ -39,7 +41,7 @@ describe("sandbox attribute and CSP builder (#146 AC2)", () => {
   });
   test("srcdoc puts the CSP meta first, escapes it, and embeds the nonce shim", () => {
     const csp = buildAppCsp({ requested: [], granted: [] });
-    const doc = buildSrcdoc("<!doctype html><html><head><title>x</title></head><body>hi</body></html>", { csp, nonce: "abc12345" });
+    const doc = buildFrameDocument("<!doctype html><html><head><title>x</title></head><body>hi</body></html>", { csp, nonce: "abc12345" });
     expect(doc.indexOf("Content-Security-Policy")).toBeLessThan(doc.indexOf("<title>"));
     expect(doc).toContain("hi");
     expect(doc).toContain("abc12345");
@@ -47,11 +49,11 @@ describe("sandbox attribute and CSP builder (#146 AC2)", () => {
   });
   test("a nonce that is not hex is refused", () => {
     const csp = buildAppCsp({ requested: [], granted: [] });
-    expect(() => buildSrcdoc("<p/>", { csp, nonce: "'; alert(1); '" })).toThrow();
+    expect(() => buildFrameDocument("<p/>", { csp, nonce: "'; alert(1); '" })).toThrow();
   });
   test("an app that carries its own CSP meta cannot loosen ours (ours is first; the doc is not trusted to remove it)", () => {
     const csp = buildAppCsp({ requested: [], granted: [] });
-    const doc = buildSrcdoc(`<meta http-equiv="Content-Security-Policy" content="connect-src *"><p>x</p>`, { csp, nonce: "abcdef01" });
+    const doc = buildFrameDocument(`<meta http-equiv="Content-Security-Policy" content="connect-src *"><p>x</p>`, { csp, nonce: "abcdef01" });
     expect(doc.indexOf("connect-src 'none'")).toBeLessThan(doc.indexOf("connect-src *"));
   });
 });

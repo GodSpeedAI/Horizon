@@ -12,9 +12,6 @@ import { quietIo } from "./support/desk-io.ts";
 const app = (over: Partial<SandboxedAppProps> = {}): SandboxedAppProps => ({
   appId: "app-1",
   title: "Notes board",
-  html: "<p id=x>hi</p><script>document.cookie</script>",
-  requestedDomains: [],
-  grantedDomains: [],
   getSnapshot: () => ({}),
   queue: new ProposalQueue(),
   ...over,
@@ -23,24 +20,18 @@ const iframeTag = (html: string): string => /<iframe[^>]*>/.exec(html)![0];
 const decode = (s: string): string => s.replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
 
 describe("sandboxed app rendering (#146 AC2; server-rendered, no browser)", () => {
-  test("iframe has sandbox=allow-scripts, never allow-same-origin, and no src/allow attributes that widen it", () => {
+  test("iframe has sandbox=allow-scripts, never allow-same-origin, and loads the app from the frame route (no srcdoc)", () => {
     const tag = iframeTag(renderToStaticMarkup(<SandboxedApp {...app()} />));
     expect(tag).toContain('sandbox="allow-scripts"');
     expect(tag).not.toContain("allow-same-origin");
-    expect(tag).not.toMatch(/\ssrc=/);
+    expect(tag).not.toMatch(/srcdoc/i);
     expect(tag).not.toMatch(/\sallow=/);
+    expect(decode(tag)).toMatch(/src="\/desk\/apps\/app-1\/frame\?nonce=[0-9a-f]{32}"/);
     expect(tag.toLowerCase()).toContain('referrerpolicy="no-referrer"');
   });
-  test("srcdoc carries connect-src 'none' by default and a nonce that is fresh per mount", () => {
-    const a = decode(iframeTag(renderToStaticMarkup(<SandboxedApp {...app()} />)));
-    const b = decode(iframeTag(renderToStaticMarkup(<SandboxedApp {...app()} />)));
-    expect(a).toContain("connect-src 'none'");
-    const nonce = (s: string) => /var N=&?"?([0-9a-f]{32})|N="([0-9a-f]{32})"/.exec(s)!.slice(1).find(Boolean)!;
-    expect(nonce(a)).not.toBe(nonce(b));
-  });
-  test("an installed allowlist opens only the granted, requested origin", () => {
-    const html = decode(iframeTag(renderToStaticMarkup(<SandboxedApp {...app({ requestedDomains: ["api.example.com"], grantedDomains: ["api.example.com"] })} />)));
-    expect(html).toContain("connect-src https://api.example.com;");
+  test("the nonce in the frame URL is fresh per mount", () => {
+    const n = (s: string) => /nonce=([0-9a-f]{32})/.exec(s)![1];
+    expect(n(renderToStaticMarkup(<SandboxedApp {...app()} />))).not.toBe(n(renderToStaticMarkup(<SandboxedApp {...app()} />)));
   });
   test("the desk shows apps in Today, Explore and Work, and no iframe when there are none", () => {
     for (const view of ["today", "explore", "work"] as const) {

@@ -27,15 +27,15 @@ export function buildAppCsp(input: CspInput): string {
     // Inline only: the app is one srcdoc document. No eval, no remote scripts.
     "script-src 'unsafe-inline'",
     "style-src 'unsafe-inline'",
-    "img-src data: blob:",
-    "font-src data:",
-    "media-src data: blob:",
+    "img-src data:",
     `connect-src ${hosts.length > 0 ? hosts.join(" ") : "'none'"}`,
     "frame-src 'none'",
     "object-src 'none'",
     "worker-src 'none'",
     "base-uri 'none'",
     "form-action 'none'",
+    // Only the desk may embed the frame.
+    "frame-ancestors 'self'",
   ].join("; ");
 }
 
@@ -56,8 +56,8 @@ proposeAction:function(action,params,rationale){var m={type:"proposeAction",id:"
 refresh:function(){send({type:"requestSnapshot"})}});send({type:"hello"});})();`;
 }
 
-/** Wraps the app's HTML: our CSP meta first, then the shim. The app's own HTML follows and cannot remove either. */
-export function buildSrcdoc(html: string, { csp, nonce }: { readonly csp: string; readonly nonce: string }): string {
+/** The document the frame route serves. Wraps the app's HTML: our CSP meta first, then the shim. The app's own HTML follows and cannot remove either. */
+export function buildFrameDocument(html: string, { csp, nonce }: { readonly csp: string; readonly nonce: string }): string {
   if (!NONCE.test(nonce)) throw new Error("bridge nonce must be lowercase hex");
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${escAttr(csp)}"><script>${shim(nonce)}</script></head><body>${html}</body></html>`;
 }

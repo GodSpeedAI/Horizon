@@ -1,30 +1,28 @@
 /** @jsxImportSource react */
 /**
- * Renders one static-html app (#146): a null-origin sandboxed iframe (allow-scripts only), a CSP of connect-src 'none'
+ * Renders one static-html app (#146): a null-origin sandboxed iframe (allow-scripts only), a CSP (set by the frame route) of connect-src 'none'
  * unless the operator granted a domain at install, and the nonce-bound bridge. The component holds no Horizon state
  * beyond the snapshot the host passes in, which is sanitized again before it leaves.
  */
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { createBridge, newNonce } from "./bridge.ts";
 import type { ProposalQueue } from "./proposals.ts";
-import { APP_SANDBOX, buildAppCsp, buildSrcdoc } from "./sandbox.ts";
+import { APP_SANDBOX } from "./sandbox.ts";
 
 export interface SandboxedAppProps {
   readonly appId: string;
   readonly title: string;
-  readonly html: string;
-  readonly requestedDomains: readonly string[];
-  readonly grantedDomains: readonly string[];
   readonly getSnapshot: () => unknown;
   readonly queue: ProposalQueue;
 }
 
-export function SandboxedApp({ appId, title, html, requestedDomains, grantedDomains, getSnapshot, queue }: SandboxedAppProps): ReactNode {
+export function SandboxedApp({ appId, title, getSnapshot, queue }: SandboxedAppProps): ReactNode {
   const ref = useRef<HTMLIFrameElement>(null);
   // One nonce per mount; a remount gets a new one.
   const nonce = useMemo(() => newNonce(), [appId]);
   const mountId = useMemo(() => `${appId}-${nonce.slice(0, 8)}`, [appId, nonce]);
-  const srcDoc = useMemo(() => buildSrcdoc(html, { csp: buildAppCsp({ requested: requestedDomains, granted: grantedDomains }), nonce }), [html, nonce, requestedDomains, grantedDomains]);
+  // The desk serves the app from its own route with its own CSP. The URL carries the per-mount nonce.
+  const src = `/desk/apps/${encodeURIComponent(appId)}/frame?nonce=${nonce}`;
   useEffect(() => {
     const frame = ref.current?.contentWindow;
     if (!frame) return;
@@ -41,7 +39,7 @@ export function SandboxedApp({ appId, title, html, requestedDomains, grantedDoma
   return (
     <section className="generated-app" data-app-id={appId} aria-label={`Generated app: ${title}`}>
       <h2>{title}</h2>
-      <iframe ref={ref} title={title} sandbox={APP_SANDBOX} srcDoc={srcDoc} referrerPolicy="no-referrer" loading="lazy" />
+      <iframe ref={ref} title={title} sandbox={APP_SANDBOX} src={src} referrerPolicy="no-referrer" loading="lazy" />
     </section>
   );
 }

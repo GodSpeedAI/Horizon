@@ -130,6 +130,7 @@ import { readLedgerDay } from "./adapters/ledger-day.ts";
 import { recordReader, type RecordReader } from "./adapters/realitytrace-economics.ts";
 import { buildExport, chooseStandIns, writeExport } from "./exports/export.ts";
 import { resourcePath } from "./runtime/resource-root.ts";
+import { AppFrameStore, frameResponse } from "./ui/apps/frame.ts";
 import { clearedSessionCookie, createDeskPairing, NOT_PAIRED_WORDS, PAIR_FIRST_WORDS, PairingNeedsTerminal, printPairingCode } from "./desk/pairing.ts";
 import { abandon as abandonPending, applyConfirmed, gate as confirmationGate, openAwaitingProof, stateOf as pendingStateOf, type ConsumeResult } from "./capabilities/pending-confirmations.ts";
 import {
@@ -303,6 +304,8 @@ export interface HorizonApplication {
   readonly world: LoadedWorld;
   readonly runtime: HorizonRuntime;
   readonly caller: Caller;
+  /** Installed generated apps, served at /desk/apps/<id>/frame with their own CSP (#146). */
+  readonly appFrames: AppFrameStore;
   /** The phone remote (passkey-paired, loopback listener). Off until started from the cockpit panel. */
   readonly remote: RemoteController;
   /** The shared identity service over the application's own store: durable operators, devices and sessions. */
@@ -2811,10 +2814,11 @@ export async function createApplication(
   /** The desk page holds no secret. A browser pairs with the code the terminal printed at start; the session cookie it gets then goes with every write. */
   const { code: pairingCode, pairing, refuseWithoutTerminal } = createDeskPairing(clock);
   let pairingPrinted = false;
+  const appFrames = new AppFrameStore();
   const DESK_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Horizon desk</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/desk/app.css"></head><body><div id="root"></div><noscript>The desk needs JavaScript to show live updates. Turn it on for this page.</noscript><script type="module" src="/desk/app.js"></script></body></html>`;
   const SETUP_GUIDE_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Horizon setup guide</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:46rem;margin:1rem auto;padding:0 1rem}code{overflow-wrap:anywhere}</style></head><body><p><a href="/desk">Back to the desk</a></p><h1>Setup guide</h1><h2>Start Horizon with the case keeper and record keeper</h2><p>Start the whole set with <code>bun run ignite</code> (see docs/IGNITION.md).</p><h2>Record what agent work costs</h2><ol><li>Install the agent tap with the record keeper: <code>te-agents install --with-realitytrace</code></li><li>Enroll each repository you want measured: <code>te-agents rt enroll &lt;repo&gt;</code></li><li>Point Horizon at the record keeper and the tap's store: set <code>HORIZON_ECONOMICS_REALITYTRACE_BIN</code> (and, if the tap does not use the default location, <code>HORIZON_ECONOMICS_DATA_HOME</code> and <code>HORIZON_ECONOMICS_STATE_HOME</code>), or add an <code>[economics]</code> table with <code>realitytrace_bin</code> to the Horizon config.</li></ol></body></html>`;
   const deskPage = (): Response => new Response(DESK_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": DESK_CSP, "x-content-type-options": "nosniff" } });
-  const DESK_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+  const DESK_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
   async function deskAsset(name: "app.js" | "app.css"): Promise<Response> {
     const path = joinPath(deskDist, name);
@@ -4087,6 +4091,7 @@ export async function createApplication(
     world,
     runtime,
     caller,
+    appFrames,
     remote,
     identity,
     operatorActors: mappedActors,
@@ -4332,6 +4337,13 @@ export async function createApplication(
           if (url.pathname === "/desk/lessons.json" && request.method === "GET") return Response.json({ lessons: await listLessons(runtime.runtime.store, caller.tenant) }, { headers: { "cache-control": "no-store" } });
           if (url.pathname === "/desk/work.json" && request.method === "GET") {
             return Response.json(await deskWork(url.searchParams), { headers: { "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+          }
+          const appFrame = /^\/desk\/apps\/([^/]+)\/frame$/.exec(url.pathname);
+          if (appFrame !== null && request.method === "GET") {
+            // A generated app's own document, with its own CSP (#146). Paired read like every other desk read; it sets and reads no cookie.
+            let id = "";
+            try { id = decodeURIComponent(appFrame[1]!); } catch { /* an undecodable id is simply unknown */ }
+            return frameResponse(appFrames.frame(id, url.searchParams.get("nonce")));
           }
           if (url.pathname === "/desk/setup-guide" && request.method === "GET") {
             // The one page that may name programs, files and settings: the runbook behind the desk's Settings.
