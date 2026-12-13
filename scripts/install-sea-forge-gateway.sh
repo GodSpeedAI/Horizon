@@ -508,26 +508,37 @@ if [ "${INSTALLER_TEST_MODE:-}" = 1 ] && [ -n "${INSTALLER_TEST_SUBID_DIR:-}" ] 
   SUBID_DIR="$INSTALLER_TEST_SUBID_DIR"; SUBID_TEST=1
 fi
 
-# subid_range FILE ACCOUNT: prints "start count" of the account's first well-formed line (matched by name or numeric uid); rc 1 if none.
-subid_range() {
-  local file="$1" account="$2" uid n start count _
+# subid_num VALUE: shadow reads these fields with strtoul base 0 (decimal, 0x hex, leading-0 octal); bash arithmetic follows the
+# same rules. Prints the value, or returns 1 when it is not a well-formed number in one of those forms.
+subid_num() {
+  [[ "$1" =~ ^(0[xX][0-9a-fA-F]{1,8}|0[0-7]{0,10}|[1-9][0-9]{0,9})$ ]] || return 1
+  echo $(( $1 ))
+}
+
+# subid_ranges FILE ACCOUNT: prints "start count" for every well-formed line of the account (matched by name or numeric uid);
+# rc 1 if there is none. An account may have several ranges.
+subid_ranges() {
+  local file="$1" account="$2" uid n start count _ s c found=1
   uid="$(id -u -- "$account" 2>/dev/null || true)"
   [ -r "$file" ] || return 1
   while IFS=: read -r n start count _; do
     { [ "$n" = "$account" ] || { [ -n "$uid" ] && [ "$n" = "$uid" ]; }; } || continue
-    [[ "$start" =~ ^[0-9]+$ && "$count" =~ ^[0-9]+$ ]] || continue
-    echo "$start $count"; return 0
+    s="$(subid_num "$start")" && c="$(subid_num "$count")" || continue
+    echo "$s $c"; found=0
   done < "$file"
-  return 1
+  return "$found"
 }
 
-# subid_next_start FILE: the first start at or above SUBID_FLOOR that is past every existing range.
+# subid_next_start FILE: the first start at or above SUBID_FLOOR that is past every existing range. A line that has three fields but
+# numbers this script cannot read could hide an overlap, so it is refused rather than skipped (blank and # lines are ignored).
 subid_next_start() {
-  local file="$1" next="$SUBID_FLOOR" n start count _
+  local file="$1" next="$SUBID_FLOOR" n start count _ s c
   if [ -r "$file" ]; then
     while IFS=: read -r n start count _; do
-      [[ "$start" =~ ^[0-9]+$ && "$count" =~ ^[0-9]+$ ]] || continue
-      [ $((start + count)) -gt "$next" ] && next=$((start + count))
+      case "$n" in ''|'#'*) continue ;; esac
+      [ -n "$count" ] || continue
+      s="$(subid_num "$start")" && c="$(subid_num "$count")" || refuse "$file has an entry for '$n' with a start or count this installer cannot read; fix or remove it first"
+      [ $((s + c)) -gt "$next" ] && next=$((s + c))
     done < "$file"
   fi
   echo "$next"
@@ -537,12 +548,14 @@ row_subid() {
   local account="$1" kind file start flag
   for kind in subuid subgid; do
     file="$SUBID_DIR/$kind"
-    if subid_range "$file" "$account" >/dev/null; then say "$kind $account: range present in $file, reused"; continue; fi
+    if subid_ranges "$file" "$account" >/dev/null; then say "$kind $account: range present in $file, reused"; continue; fi
     start="$(subid_next_start "$file")"
     [ $((start + SUBID_COUNT - 1)) -le "$SUBID_MAX" ] || refuse "no room for a $SUBID_COUNT-id range in $file"
     flag="--add-${kind}s"
-    say "$kind $account: missing; run: usermod $flag $start-$((start + SUBID_COUNT - 1)) $account (adds only this account's line to $file)"
+    say "$kind $account: missing; run: usermod $flag $start-$((start + SUBID_COUNT - 1)) $account (adds only this account's line to $file; the file is created empty, 0644, if absent)"
     if [ "$APPLY" = 1 ]; then
+      # usermod refuses to add a range when the file does not exist
+      [ -e "$file" ] || install -m 0644 /dev/null "$file"
       if [ "$SUBID_TEST" = 1 ]; then printf '%s:%s:%s\n' "$account" "$start" "$SUBID_COUNT" >> "$file"
       else usermod "$flag" "$start-$((start + SUBID_COUNT - 1))" -- "$account"; fi
     fi
@@ -551,11 +564,13 @@ row_subid() {
 
 # check_subid ACCOUNT: read-only; echoes ok/MISSING lines, returns the number of problems.
 check_subid() {
-  local account="$1" kind file r tool problems=0
+  local account="$1" kind file r best tool problems=0 s c
   for kind in subuid subgid; do
     file="$SUBID_DIR/$kind"
-    if r="$(subid_range "$file" "$account")" && [ "${r#* }" -ge "$SUBID_COUNT" ]; then echo "  ok      $kind range for $account: start ${r% *}, count ${r#* }"
-    elif [ -n "${r:-}" ]; then problems=$((problems+1)); echo "  FAIL    $kind range for $account in $file has ${r#* } ids, need at least $SUBID_COUNT (isolated workloads)"
+    r="$(subid_ranges "$file" "$account" || true)"; best=""
+    while read -r s c; do [ -n "$s" ] && [ "$c" -ge "$SUBID_COUNT" ] && { best="$s $c"; break; }; done <<< "$r"
+    if [ -n "$best" ]; then echo "  ok      $kind range for $account: start ${best% *}, count ${best#* }"
+    elif [ -n "$r" ]; then problems=$((problems+1)); echo "  FAIL    $kind range for $account in $file: no range has $SUBID_COUNT ids (isolated workloads)"
     else problems=$((problems+1)); echo "  MISSING $kind range for $account in $file (isolated workloads need a subordinate range)"; fi
   done
   for tool in newuidmap newgidmap; do
