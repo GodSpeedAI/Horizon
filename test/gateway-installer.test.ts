@@ -580,3 +580,112 @@ describe("ledger-trust fingerprint (#190 D6): the published public key's SHA-256
     expect(script).toContain(".ledger-trust.json");
   });
 });
+
+describe("subordinate uid/gid range for the gateway account (#117 D2)", () => {
+  const OTHERS = "alice:100000:65536\nbob:165536:65536\nmalformed-line\n";
+  const subDir = (content = OTHERS) => {
+    const d = tmp("subid");
+    writeFileSync(join(d, "subuid"), content);
+    writeFileSync(join(d, "subgid"), content);
+    return d;
+  };
+  const provision = (dir: string, account = "godspeed-sea-forge") => {
+    const stage = makeStage();
+    const r = Bun.spawnSync(["bash", SCRIPT, "--verify-only", "--stage", stage, "--expect-stage-sha256", stageDigest(stage)], {
+      env: { ...process.env, TMPDIR: tmpdir(), INSTALLER_TEST_MODE: "1", INSTALLER_TEST_SUBID_DIR: dir, INSTALLER_TEST_SUBID_ACCOUNT: account },
+    });
+    return { code: r.exitCode, out: r.stdout.toString(), err: r.stderr.toString() };
+  };
+
+  test("a missing range is appended after the last existing one, in both files, without touching other lines", () => {
+    const dir = subDir();
+    const r = provision(dir);
+    expect(r.code).toBe(0);
+    for (const f of ["subuid", "subgid"]) {
+      expect(readFileSync(join(dir, f), "utf8")).toBe(`${OTHERS}godspeed-sea-forge:231072:65536\n`);
+    }
+  });
+
+  test("provisioning is idempotent and never rewrites an existing range, even a different one", () => {
+    const dir = subDir();
+    provision(dir);
+    const once = readFileSync(join(dir, "subuid"), "utf8");
+    expect(provision(dir).code).toBe(0);
+    expect(readFileSync(join(dir, "subuid"), "utf8")).toBe(once);
+    const own = subDir("godspeed-sea-forge:500000:1000\n");
+    expect(provision(own).out).toContain("range present");
+    expect(readFileSync(join(own, "subuid"), "utf8")).toBe("godspeed-sea-forge:500000:1000\n");
+  });
+
+  test("hex and octal entries are read like shadow reads them, and an unreadable entry refuses allocation", () => {
+    const hex = subDir("alice:0x186a0:0x10000\n"); // 100000..165535
+    provision(hex);
+    expect(readFileSync(join(hex, "subuid"), "utf8")).toBe("alice:0x186a0:0x10000\ngodspeed-sea-forge:165536:65536\n");
+    const bad = subDir("alice:1x:99\n");
+    const r = provision(bad);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("cannot read");
+    expect(readFileSync(join(bad, "subuid"), "utf8")).toBe("alice:1x:99\n");
+  });
+
+  test("a missing range file is created before the range is added", () => {
+    const dir = tmp("subid-missing");
+    provision(dir);
+    expect(readFileSync(join(dir, "subuid"), "utf8")).toBe("godspeed-sea-forge:100000:65536\n");
+    expect(readFileSync(join(dir, "subgid"), "utf8")).toBe("godspeed-sea-forge:100000:65536\n");
+  });
+
+  test("an empty or absent range file starts at 100000", () => {
+    const dir = subDir("");
+    provision(dir);
+    expect(readFileSync(join(dir, "subgid"), "utf8")).toBe("godspeed-sea-forge:100000:65536\n");
+  });
+
+  test("the dry-run names the usermod commands and changes nothing", () => {
+    const dir = subDir();
+    const r = Bun.spawnSync(["bash", SCRIPT, "--dry-run", "--stage", makeStage()], {
+      env: { ...process.env, TMPDIR: tmpdir(), INSTALLER_TEST_MODE: "1", INSTALLER_TEST_SUBID_DIR: dir },
+    });
+    const out = r.stdout.toString();
+    expect(out).toContain("usermod --add-subuids 231072-296607 godspeed-sea-forge");
+    expect(out).toContain("usermod --add-subgids 231072-296607 godspeed-sea-forge");
+    expect(readFileSync(join(dir, "subuid"), "utf8")).toBe(OTHERS);
+  });
+
+  test("--check reports a missing or too-small range and missing newuidmap/newgidmap, and passes lines when present", () => {
+    const check = (dir: string, path = process.env.PATH ?? "") =>
+      Bun.spawnSync(["bash", SCRIPT, "--check", "--stage", makeStage()], {
+        env: { ...process.env, PATH: path, TMPDIR: tmpdir(), INSTALLER_TEST_MODE: "1", INSTALLER_TEST_SUBID_DIR: dir },
+      }).stdout.toString();
+    const missing = check(subDir());
+    expect(missing).toContain("MISSING subuid range for godspeed-sea-forge");
+    expect(missing).toContain("MISSING subgid range for godspeed-sea-forge");
+    expect(check(subDir("godspeed-sea-forge:500000:1000\n"))).toContain("FAIL    subuid range for godspeed-sea-forge");
+    expect(check(subDir("godspeed-sea-forge:100000:1000\ngodspeed-sea-forge:200000:65536\n"))).toContain("ok      subuid range for godspeed-sea-forge: start 200000, count 65536");
+    expect(check(subDir("godspeed-sea-forge:100000:065536\n"))).toContain("FAIL    subuid range"); // leading 0 is octal: 27486 ids
+    const fakeBin = tmp("fakebin");
+    for (const t of ["newuidmap", "newgidmap"]) writeFileSync(join(fakeBin, t), "#!/bin/sh\n", { mode: 0o755 });
+    const present = check(subDir("godspeed-sea-forge:500000:65536\n"), `${fakeBin}:${process.env.PATH}`);
+    expect(present).toContain("ok      subuid range for godspeed-sea-forge: start 500000, count 65536");
+    expect(present).toContain("ok      subgid range");
+    expect(present).toContain("ok      newuidmap installed");
+    expect(present).toContain("ok      newgidmap installed");
+    const noTools = tmp("emptybin");
+    for (const t of ["bash", "id", "cp", "mktemp", "chmod", "rm", "stat", "sha256sum", "cmp", "find", "sort", "cut", "tr", "grep", "mkdir", "env", "dirname", "cat", "mv", "install", "date", "head", "readlink", "sed", "xargs", "python3", "getent", "wc", "awk", "basename", "tail", "printf", "ls", "uniq", "tee", "touch", "ln"]) {
+      const p = Bun.spawnSync(["which", t]).stdout.toString().trim();
+      if (p && !existsSync(join(noTools, t))) symlinkSync(p, join(noTools, t));
+    }
+    const lacking = check(subDir("godspeed-sea-forge:500000:65536\n"), noTools);
+    expect(lacking).toContain("MISSING newuidmap");
+    expect(lacking).toContain("MISSING newgidmap");
+  }, 60_000);
+
+  test("the test seam is ignored without INSTALLER_TEST_MODE, so only /etc is read", () => {
+    const dir = subDir();
+    const stage = makeStage();
+    Bun.spawnSync(["bash", SCRIPT, "--verify-only", "--stage", stage, "--expect-stage-sha256", stageDigest(stage)], {
+      env: { ...process.env, TMPDIR: tmpdir(), INSTALLER_TEST_SUBID_DIR: dir, INSTALLER_TEST_SUBID_ACCOUNT: "godspeed-sea-forge" },
+    });
+    expect(readFileSync(join(dir, "subuid"), "utf8")).toBe(OTHERS);
+  });
+});

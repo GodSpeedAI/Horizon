@@ -483,12 +483,101 @@ place_file() {
 
 row_account() {
   local name="$1" role="$2"
-  if id -u -- "$name" >/dev/null 2>&1; then say "account $name ($role): exists, reused"; return; fi
-  say "account $name ($role): missing; run: groupadd --system $name; useradd --system --gid $name --no-create-home --shell /usr/sbin/nologin $name"
-  if [ "$APPLY" = 1 ]; then
-    getent group -- "$name" >/dev/null || groupadd --system -- "$name"
-    useradd --system --gid "$name" --no-create-home --shell /usr/sbin/nologin -- "$name"
+  if id -u -- "$name" >/dev/null 2>&1; then say "account $name ($role): exists, reused"
+  else
+    say "account $name ($role): missing; run: groupadd --system $name; useradd --system --gid $name --no-create-home --shell /usr/sbin/nologin $name"
+    if [ "$APPLY" = 1 ]; then
+      getent group -- "$name" >/dev/null || groupadd --system -- "$name"
+      useradd --system --gid "$name" --no-create-home --shell /usr/sbin/nologin -- "$name"
+    fi
   fi
+  if [ "$role" = gateway ]; then row_subid "$name"; fi
+}
+
+# ---- subordinate uid/gid range for the gateway account (#117 D2) -------------------------------------
+# The server refuses to sign from a uid that also runs workloads, so governed workloads use the isolated class, which maps a
+# subordinate range from /etc/subuid and /etc/subgid. The range is provisioned once for the gateway account; other accounts'
+# lines are only read (to find free space), never edited. Test seam (non-root, INSTALLER_TEST_MODE=1): INSTALLER_TEST_SUBID_DIR
+# replaces /etc, and a missing range is then appended to the files there instead of calling usermod.
+SUBID_COUNT=65536
+SUBID_FLOOR=100000
+SUBID_MAX=4294967295
+SUBID_DIR=/etc
+SUBID_TEST=0
+if [ "${INSTALLER_TEST_MODE:-}" = 1 ] && [ -n "${INSTALLER_TEST_SUBID_DIR:-}" ] && [ "$(id -u)" != 0 ] && [ "$(id -ru)" != 0 ] && [ "${EUID:-1}" != 0 ]; then
+  SUBID_DIR="$INSTALLER_TEST_SUBID_DIR"; SUBID_TEST=1
+fi
+
+# subid_num VALUE: shadow reads these fields with strtoul base 0 (decimal, 0x hex, leading-0 octal); bash arithmetic follows the
+# same rules. Prints the value, or returns 1 when it is not a well-formed number in one of those forms.
+subid_num() {
+  [[ "$1" =~ ^(0[xX][0-9a-fA-F]{1,8}|0[0-7]{0,10}|[1-9][0-9]{0,9})$ ]] || return 1
+  echo $(( $1 ))
+}
+
+# subid_ranges FILE ACCOUNT: prints "start count" for every well-formed line of the account (matched by name or numeric uid);
+# rc 1 if there is none. An account may have several ranges.
+subid_ranges() {
+  local file="$1" account="$2" uid n start count _ s c found=1
+  uid="$(id -u -- "$account" 2>/dev/null || true)"
+  [ -r "$file" ] || return 1
+  while IFS=: read -r n start count _; do
+    { [ "$n" = "$account" ] || { [ -n "$uid" ] && [ "$n" = "$uid" ]; }; } || continue
+    s="$(subid_num "$start")" && c="$(subid_num "$count")" || continue
+    echo "$s $c"; found=0
+  done < "$file"
+  return "$found"
+}
+
+# subid_next_start FILE: the first start at or above SUBID_FLOOR that is past every existing range. A line that has three fields but
+# numbers this script cannot read could hide an overlap, so it is refused rather than skipped (blank and # lines are ignored).
+subid_next_start() {
+  local file="$1" next="$SUBID_FLOOR" n start count _ s c
+  if [ -r "$file" ]; then
+    while IFS=: read -r n start count _; do
+      case "$n" in ''|'#'*) continue ;; esac
+      [ -n "$count" ] || continue
+      s="$(subid_num "$start")" && c="$(subid_num "$count")" || refuse "$file has an entry for '$n' with a start or count this installer cannot read; fix or remove it first"
+      [ $((s + c)) -gt "$next" ] && next=$((s + c))
+    done < "$file"
+  fi
+  echo "$next"
+}
+
+row_subid() {
+  local account="$1" kind file start flag
+  for kind in subuid subgid; do
+    file="$SUBID_DIR/$kind"
+    if subid_ranges "$file" "$account" >/dev/null; then say "$kind $account: range present in $file, reused"; continue; fi
+    start="$(subid_next_start "$file")"
+    [ $((start + SUBID_COUNT - 1)) -le "$SUBID_MAX" ] || refuse "no room for a $SUBID_COUNT-id range in $file"
+    flag="--add-${kind}s"
+    say "$kind $account: missing; run: usermod $flag $start-$((start + SUBID_COUNT - 1)) $account (adds only this account's line to $file; the file is created empty, 0644, if absent)"
+    if [ "$APPLY" = 1 ]; then
+      # usermod refuses to add a range when the file does not exist
+      [ -e "$file" ] || install -m 0644 /dev/null "$file"
+      if [ "$SUBID_TEST" = 1 ]; then printf '%s:%s:%s\n' "$account" "$start" "$SUBID_COUNT" >> "$file"
+      else usermod "$flag" "$start-$((start + SUBID_COUNT - 1))" -- "$account"; fi
+    fi
+  done
+}
+
+# check_subid ACCOUNT: read-only; echoes ok/MISSING lines, returns the number of problems.
+check_subid() {
+  local account="$1" kind file r best tool problems=0 s c
+  for kind in subuid subgid; do
+    file="$SUBID_DIR/$kind"
+    r="$(subid_ranges "$file" "$account" || true)"; best=""
+    while read -r s c; do [ -n "$s" ] && [ "$c" -ge "$SUBID_COUNT" ] && { best="$s $c"; break; }; done <<< "$r"
+    if [ -n "$best" ]; then echo "  ok      $kind range for $account: start ${best% *}, count ${best#* }"
+    elif [ -n "$r" ]; then problems=$((problems+1)); echo "  FAIL    $kind range for $account in $file: no range has $SUBID_COUNT ids (isolated workloads)"
+    else problems=$((problems+1)); echo "  MISSING $kind range for $account in $file (isolated workloads need a subordinate range)"; fi
+  done
+  for tool in newuidmap newgidmap; do
+    if command -v "$tool" >/dev/null 2>&1; then echo "  ok      $tool installed"
+    else problems=$((problems+1)); echo "  MISSING $tool (package uidmap)"; fi
+  done
+  return "$problems"
 }
 
 row_group() {
@@ -661,6 +750,12 @@ row_generated() {
 }
 
 # Test seam (non-root only, never with --authorize-privileged): INSTALLER_TEST_MODE=1 --verify-only with
+# INSTALLER_TEST_SUBID_ACCOUNT=NAME and INSTALLER_TEST_SUBID_DIR runs the real subordinate-range provisioning into that dir.
+if [ "$VERIFY" = 1 ] && [ "$SUBID_TEST" = 1 ] && [ -n "${INSTALLER_TEST_SUBID_ACCOUNT:-}" ]; then
+  APPLY=1 row_subid "$INSTALLER_TEST_SUBID_ACCOUNT"
+fi
+
+# Test seam (non-root only, never with --authorize-privileged): INSTALLER_TEST_MODE=1 --verify-only with
 # INSTALLER_TEST_DEPLOY_DST=DIR runs the real deploy-tree copy and its post-copy verification into DIR, owned by the invoker.
 if [ "$VERIFY" = 1 ]; then
   if [ "${INSTALLER_TEST_MODE:-}" = 1 ] && [ -n "${INSTALLER_TEST_DEPLOY_DST:-}" ] && [ "$(id -u)" != 0 ] && [ "$(id -ru)" != 0 ] && [ "${EUID:-1}" != 0 ]; then
@@ -711,7 +806,12 @@ run_check() {
   for row in "${PLAN_ROWS[@]}"; do
     IFS=$'\t' read -r -a F <<< "$row"
     case "${F[0]}" in
-      account) id -u -- "${F[1]}" >/dev/null 2>&1 && echo "  ok      account ${F[1]} exists" || { fails=$((fails+1)); echo "  MISSING account ${F[1]}"; } ;;
+      account)
+        if id -u -- "${F[1]}" >/dev/null 2>&1; then echo "  ok      account ${F[1]} exists"; else fails=$((fails+1)); echo "  MISSING account ${F[1]}"; fi
+        if [ "${F[2]}" = gateway ]; then
+          sub=0; check_subid "${F[1]}" || sub=$?
+          fails=$((fails+sub))
+        fi ;;
       member) id -nG "${F[1]}" 2>/dev/null | tr ' ' '\n' | grep -qx "${F[2]}" && echo "  ok      ${F[1]} in ${F[2]}" || { fails=$((fails+1)); echo "  MISSING ${F[1]} not in ${F[2]}"; } ;;
       dir|config-file|generated|place-binary|place-bun|place-relay)
         case "${F[0]}" in

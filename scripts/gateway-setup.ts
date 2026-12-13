@@ -762,17 +762,41 @@ export function resetStageDir(stageDir: string): void {
   mkdirSync(stageDir, { recursive: true });
 }
 
-/**
- * The gateway account's numeric uid, from `id -u` at stage time; null when the account does not exist. HORIZON_GATEWAY_UID
- * overrides it for tests that stage with fake account names.
- */
-export function gatewayUidOf(env: Record<string, string | undefined>): number | null {
-  const forced = env.HORIZON_GATEWAY_UID?.trim();
-  if (forced) return /^[1-9][0-9]*$/.test(forced) ? Number(forced) : null;
-  const account = env.HORIZON_GATEWAY_ACCOUNT?.trim() || DEFAULT_GATEWAY_ACCOUNT;
+const UID_RE = /^[1-9][0-9]*$/;
+
+/** `id -u -- account` as a number; null when the account does not exist or has no usable (non-root) uid. */
+export function accountUid(account: string): number | null {
   const r = Bun.spawnSync(["id", "-u", "--", account]);
   const out = r.stdout.toString().trim();
-  return r.exitCode === 0 && /^[1-9][0-9]*$/.test(out) ? Number(out) : null;
+  return r.exitCode === 0 && UID_RE.test(out) ? Number(out) : null;
+}
+
+/**
+ * The gateway (SEA-Forge server) account's numeric uid, resolved from the provisioned account and never from a constant or the
+ * operator's own uid. HORIZON_GATEWAY_UID is only an assertion: it must equal the account's uid or this throws. An account that
+ * cannot be resolved also throws (fail closed). `lookup` is the test seam for the account database.
+ */
+export function gatewayUidOf(env: Record<string, string | undefined>, lookup: (account: string) => number | null = accountUid): number {
+  const account = env.HORIZON_GATEWAY_ACCOUNT?.trim() || DEFAULT_GATEWAY_ACCOUNT;
+  const resolved = lookup(account);
+  if (resolved === null) {
+    throw new Error(`the gateway account '${account}' does not exist or has no usable uid, so the SEA-Forge server uid cannot be resolved; create the account (the installer does) or run the stage on a host that has it`);
+  }
+  const forced = env.HORIZON_GATEWAY_UID?.trim();
+  if (forced && !(UID_RE.test(forced) && Number(forced) === resolved)) {
+    throw new Error(`HORIZON_GATEWAY_UID '${forced}' does not equal the uid ${resolved} of the gateway account '${account}'; unset it or correct it`);
+  }
+  return resolved;
+}
+
+/**
+ * Test seam (never as root; the installer also refuses HORIZON_GATEWAY_* as root): HORIZON_GATEWAY_TEST_ACCOUNT_UID=N stands in for the account database so a test can
+ * stage fake account names. Without it, the real account database is the only source.
+ */
+function stageAccountLookup(env: Record<string, string | undefined>): (account: string) => number | null {
+  const fake = env.HORIZON_GATEWAY_TEST_ACCOUNT_UID?.trim();
+  if (!fake || process.getuid?.() === 0) return accountUid;
+  return () => (UID_RE.test(fake) ? Number(fake) : null);
 }
 
 async function stage(args: string[]): Promise<number> {
@@ -792,9 +816,11 @@ async function stage(args: string[]): Promise<number> {
     console.error(`gateway-stage: cannot establish the world or operator identity: ${error instanceof Error ? error.message : String(error)}`);
     return 1;
   }
-  const gatewayUid = gatewayUidOf(process.env);
-  if (gatewayUid === null) {
-    console.error(`gateway-stage: the gateway account '${process.env.HORIZON_GATEWAY_ACCOUNT?.trim() || DEFAULT_GATEWAY_ACCOUNT}' does not exist, so its uid cannot be put in the runtime unit; create the account (the installer does) or run the stage on a host that has it`);
+  let gatewayUid: number;
+  try {
+    gatewayUid = gatewayUidOf(process.env, stageAccountLookup(process.env));
+  } catch (error) {
+    console.error(`gateway-stage: ${error instanceof Error ? error.message : String(error)}`);
     return 1;
   }
   const layout = resolveLayout(process.env, { development, world, operatorRef, gatewayUid });
