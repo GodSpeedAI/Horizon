@@ -111,9 +111,10 @@ describe("postMessage bridge (#146 AC3)", () => {
   });
   test("proposals are copies: mutating the sent object afterwards does not change the queue", () => {
     const { send, queue } = rig();
-    const msg = propose({ params: { a: { b: 1 } } });
+    const params = { a: { b: 1 } };
+    const msg = propose({ params });
     send(msg);
-    ((msg.params as { a: { b: number } }).a).b = 99;
+    params.a.b = 99;
     expect((queue.pending()[0] as AppProposal).params).toEqual({ a: { b: 1 } });
   });
   test("a disposed bridge drops everything", () => {

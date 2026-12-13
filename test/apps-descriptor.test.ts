@@ -11,7 +11,7 @@ const staticApp = (over: Record<string, unknown> = {}) => ({
 });
 const reasons = (raw: unknown, opts?: Parameters<typeof validateAppBundle>[1]): string[] => {
   const r = validateAppBundle(raw, opts);
-  return r.ok ? [] : r.reasons;
+  return r.ok ? [] : [...r.reasons];
 };
 
 describe("app descriptor validation (#146 AC1)", () => {
