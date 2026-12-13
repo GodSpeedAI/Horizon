@@ -410,9 +410,20 @@ describe("unit files", () => {
   test("a non-numeric or missing gateway uid is refused by layout validation, and an absent account has no uid", () => {
     const bad = { ...layout, gatewayUid: Number.NaN };
     expect(validateLayout(bad).join("\n")).toContain("gateway uid");
-    expect(gatewayUidOf({ HORIZON_GATEWAY_ACCOUNT: "no-such-account-zz9" })).toBeNull();
-    expect(gatewayUidOf({ HORIZON_GATEWAY_UID: "4242" })).toBe(4242);
-    expect(gatewayUidOf({ HORIZON_GATEWAY_UID: "abc" })).toBeNull();
+    expect(() => gatewayUidOf({ HORIZON_GATEWAY_ACCOUNT: "no-such-account-zz9" })).toThrow("cannot be resolved");
+  });
+
+  test("#117 D5: the uid comes from the provisioned account, an override must equal it, an unresolvable account fails closed", () => {
+    const accounts: Record<string, number> = { "godspeed-sea-forge": 997, "acct-x": 4242 };
+    const lookup = (a: string) => accounts[a] ?? null;
+    expect(gatewayUidOf({}, lookup)).toBe(997);
+    expect(gatewayUidOf({ HORIZON_GATEWAY_ACCOUNT: "acct-x" }, lookup)).toBe(4242);
+    expect(gatewayUidOf({ HORIZON_GATEWAY_UID: "997" }, lookup)).toBe(997);
+    expect(() => gatewayUidOf({ HORIZON_GATEWAY_UID: "1000" }, lookup)).toThrow("does not equal the uid 997");
+    expect(() => gatewayUidOf({ HORIZON_GATEWAY_UID: "abc" }, lookup)).toThrow("does not equal");
+    expect(() => gatewayUidOf({ HORIZON_GATEWAY_ACCOUNT: "ghost" }, lookup)).toThrow("'ghost' does not exist");
+    // an override can no longer stand in for a missing account
+    expect(() => gatewayUidOf({ HORIZON_GATEWAY_ACCOUNT: "ghost", HORIZON_GATEWAY_UID: "4242" }, lookup)).toThrow("does not exist");
   });
 
   test("the runtime unit runs as the runtime account, requires the gateway, and is governed", () => {
@@ -517,7 +528,7 @@ describe("installer (shell) against a temporary root", () => {
   const bunBin = join(tempDir("bunbin"), "bun");
   writeFileSync(bunBin, "fake bun binary\n");
   const bunSha = createHash("sha256").update(readFileSync(bunBin)).digest("hex");
-  const env = { ...process.env, HORIZON_GATEWAY_ROOT: root, ...FAKE, HORIZON_GATEWAY_UID: "4242", HORIZON_OPERATOR_ACCOUNT: "" };
+  const env = { ...process.env, HORIZON_GATEWAY_ROOT: root, ...FAKE, HORIZON_GATEWAY_TEST_ACCOUNT_UID: "4242", HORIZON_OPERATOR_ACCOUNT: "" };
 
   const seamEnv = { ...env, INSTALLER_TEST_MODE: "1", INSTALLER_TEST_PLAN_TABLE: join(stage, "plan.tsv") }; // fake accounts and a temp root are not in the fixed table
   const run = async (args: string[], e: Record<string, string | undefined> = env) => {
