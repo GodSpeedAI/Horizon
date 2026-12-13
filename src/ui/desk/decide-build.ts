@@ -30,7 +30,17 @@ export interface LessonInput {
   readonly proposed_by: string;
   readonly proposed_at: string;
 }
+/** An action a generated app asked for through the sandbox bridge (#146). It only ever appears here, for a person to decide. */
+export interface AppProposalInput {
+  readonly proposal_id: string;
+  readonly app_id: string;
+  readonly action: string;
+  readonly params: Readonly<Record<string, unknown>>;
+  readonly rationale: string | null;
+  readonly requested_at: string;
+}
 export interface DecideInput {
+  readonly appProposals?: readonly AppProposalInput[];
   readonly lessons?: readonly LessonInput[];
   readonly humanSteps?: readonly HumanStepInput[];
   /** Notices from reading the steps (the case keeper did not answer). */
@@ -157,6 +167,36 @@ function caseTaskCard(row: CaseApprovalRow): DecisionCardData {
  * A human step waiting for a person. "Mark done" needs a typed reason. The case keeper's `human_task_complete` takes no
  * preconditions, so the version the card pins (`case:<id>`) is compared by Horizon itself, just before sending (src/app.ts).
  */
+/**
+ * A generated app's request. Fail closed: no executor is bound to app proposals, so accepting is off ("blocked") and the card
+ * can only be held. The request is shown in full so the person sees exactly what the app asked for.
+ */
+function appProposalCard(p: AppProposalInput): DecisionCardData {
+  const shown = JSON.stringify(p.params);
+  const body: Omit<PreviewBody, "hold"> = {
+    touches: [`The app "${p.app_id}" asks to run "${p.action}"`, `With: ${shown.length > 300 ? `${shown.slice(0, 300)}…` : shown}`, ...(p.rationale ? [`Its reason: ${p.rationale}`] : [])],
+    who: "You. A generated app can only ask. It cannot run anything itself.",
+    stops_if: "Nothing is bound to run app requests yet, so this cannot be accepted.",
+    limits: "This one request only.",
+    records: pins([]),
+    accept: {
+      kind: "changes things",
+      button: "Accept: run this request",
+      effects: [{ text: "Nothing runs: no part is connected to run requests from generated apps.", certainty: "certain" }],
+      undo: "Nothing to undo.",
+      next: "Hold it, or leave it.",
+    },
+    reject: {
+      kind: "can be undone",
+      button: "Reject this request",
+      effects: [{ text: "The request is dropped. The app is not told why.", certainty: "certain" }],
+      undo: "The app may ask again.",
+      next: "The card goes away.",
+    },
+  };
+  return { id: `app_proposal:${p.proposal_id}`, kind: "app_proposal", title: `A generated app asks: ${p.action}`, facts: [`App: ${p.app_id}`, `Action: ${p.action}`, "Waiting for you. Nothing has run."], requested_at: p.requested_at, preview: preview(body), held: null, blocked: "No part is connected to run requests from generated apps, so this can only be held.", reason_for_accept: false };
+}
+
 function lessonCard(lesson: LessonInput): DecisionCardData {
   const body: Omit<PreviewBody, "hold"> = {
     touches: [`The lesson: "${lesson.text}"`, `Proposed by ${lesson.proposed_by}`, ...(lesson.source ? [`From: ${lesson.source}`] : [])],
@@ -278,6 +318,7 @@ export function buildDecide(input: DecideInput): DecideState {
   notices.push(...(input.extraNotices ?? []).map(plainWords));
   for (const step of input.humanSteps ?? []) cards.push(humanStepCard(step));
   for (const lesson of input.lessons ?? []) cards.push(lessonCard(lesson));
+  for (const proposal of input.appProposals ?? []) cards.push(appProposalCard(proposal));
   for (const move of input.moves) {
     const card = acceptanceCard(move);
     if (card) cards.push(card);

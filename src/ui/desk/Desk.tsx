@@ -3,6 +3,7 @@
  * The desk layout (design 5.1): status bar, left column, the open view, inspector and composer.
  * `Desk` only draws what `ui` holds; every change goes through `dispatch`, so nothing an agent sends can move the reader.
  */
+import type { SandboxedAppProps } from "../apps/SandboxedApp.tsx";
 import { useState, type ReactNode } from "react";
 import type { Action, UiState } from "./attention.ts";
 import { confirmOffReason } from "./Preview.tsx";
@@ -53,6 +54,8 @@ export interface DeskProps {
   readonly ui: UiState;
   readonly dispatch: (action: Action) => void;
   readonly io: DeskIo;
+  /** Generated static-html apps shown in Today, Explore and Work (#146). */
+  readonly apps?: readonly SandboxedAppProps[];
   /** For tests: the time used to say how long a card has waited. */
   readonly nowMs?: number;
 }
@@ -137,7 +140,7 @@ export function Desk(props: DeskProps): ReactNode {
     if (kind === "day") dispatch({ type: "day", day: ref === data?.today ? null : ref });
     else dispatch({ type: "select", id: kind === "case" || kind === "note" ? ref : `${kind}:${ref}` });
   };
-  const viewProps = { ui, data, dispatch, onLink };
+  const viewProps = { ui, data, dispatch, onLink, ...(props.apps === undefined ? {} : { apps: props.apps }) };
   const view: Record<ViewId, ReactNode> = {
     today: <Today {...viewProps} />,
     conversation: <ConversationView ui={ui} dispatch={dispatch} panels={io.panels} conversation={io.conversation} onConfirm={(row) => ask(requestFor(row).words, requestFor(row).draftId)} onPreviewWords={(words) => ask(words)} />,

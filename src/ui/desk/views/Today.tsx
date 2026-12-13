@@ -5,6 +5,7 @@ import { newCount, shownCount, type Action, type UiState } from "../attention.ts
 import { activityReason, dayLabel, emptyDayReason, timeLabel, type DeskState } from "../model.ts";
 import { NoteCard, type OpenLink } from "../NoteEditor.tsx";
 import { StateWord } from "../StateWord.tsx";
+import { GeneratedApps, type SandboxedAppProps } from "../../apps/SandboxedApp.tsx";
 import { GettingStarted, Moves, Receipt } from "./Home.tsx";
 
 export interface ViewProps {
@@ -12,9 +13,11 @@ export interface ViewProps {
   readonly data: DeskState | null;
   readonly dispatch: (action: Action) => void;
   readonly onLink: OpenLink;
+  /** Generated static-html apps to show in this view (#146). */
+  readonly apps?: readonly SandboxedAppProps[];
 }
 
-export function Today({ ui, data, dispatch, onLink }: ViewProps): ReactNode {
+export function Today({ ui, data, dispatch, onLink, apps }: ViewProps): ReactNode {
   if (data === null) {
     return (
       <section aria-labelledby="today-h">
@@ -32,6 +35,7 @@ export function Today({ ui, data, dispatch, onLink }: ViewProps): ReactNode {
   return (
     <section aria-labelledby="today-h" className="view" data-view-id="today">
       <h1 id="today-h" tabIndex={-1}>{isToday ? "Today" : dayLabel(day)}</h1>
+      <GeneratedApps apps={apps} />
       <p className="muted">
         {dayLabel(day)} ({data.timezone})
         {!isToday ? (
