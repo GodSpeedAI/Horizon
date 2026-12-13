@@ -8,6 +8,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApplication, type HorizonApplication } from "../src/app.ts";
+import { completeWizard } from "./support/wizard.ts";
 import { readIntentAttempts, readIntentRecords } from "../src/capabilities/navigation-intent.ts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -29,6 +30,7 @@ beforeAll(async () => {
     horizonDocument({ storePath: join(root, "onboarding.sqlite"), secretPath: join(root, "launch.secret") }),
   );
   application = await createApplication({ configPath });
+  await completeWizard(application);
   await seedOperationalFixture(application.runtime.runtime.store, undefined, application.caller.tenant);
   server = application.startServer(0);
   base = `http://${server.hostname}:${server.port}`;

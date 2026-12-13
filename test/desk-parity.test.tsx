@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ApprovalAuthority } from "../src/adapters/sea-forge-config.ts";
 import { createApplication, type HorizonApplication } from "../src/app.ts";
+import { completeWizard } from "./support/wizard.ts";
 import { START, deskReducer, type UiState } from "../src/ui/desk/attention.ts";
 import { Desk } from "../src/ui/desk/Desk.tsx";
 import type { DeskState, SearchResult } from "../src/ui/desk/model.ts";
@@ -54,6 +55,7 @@ beforeAll(async () => {
   const configPath = await writeConfig(join(root, "horizon.toml"), horizonDocument({ storePath: join(root, "p.sqlite"), secretPath: join(root, "launch.secret") }));
   const approvals: ApprovalAuthority = { socketPath: keeper.socketPath, service: { actor_id: "cognate-service", role: "service" }, operator: { actor_id: OPERATOR, role: "operator" }, timeoutMs: 1_500 };
   application = await createApplication({ configPath, approvals });
+  await completeWizard(application);
   await seedOperationalFixture(application.runtime.runtime.store, undefined, application.caller.tenant);
   server = application.startServer(0);
   base = `http://${server.hostname}:${server.port}`;

@@ -17,6 +17,7 @@ import { CASE_COLLECTION, UI_STATE_COLLECTION } from "../src/capabilities/worksp
 import { seedLegacyCase } from "./support/legacy-case.ts";
 import { listCase, saveNote } from "../src/capabilities/notes.ts";
 import { startDeskApp, type DeskApp } from "./support/desk-app.ts";
+import { completeWizard } from "./support/wizard.ts";
 import { quietIo } from "./support/desk-io.ts";
 import { PLAIN_TEMPLATE, PURPOSE_TEMPLATE, startManagedKeeper, type ManagedKeeper } from "./support/managed-case-keeper.ts";
 
@@ -34,6 +35,7 @@ async function startWithKeeper(options: Parameters<typeof startManagedKeeper>[0]
   app = await startDeskApp({
     approvals: { socketPath: keeper.socketPath, service: { actor_id: "cognate-service", role: "service" }, operator: { actor_id: "operator", role: "operator" }, timeoutMs },
   });
+  await completeWizard(app.application);
   return app;
 }
 
@@ -120,6 +122,7 @@ describe("#224 open a managed case from the desk", () => {
 
   test("an unavailable keeper is explicit and creates no local case", async () => {
     app = await startDeskApp();
+    await completeWizard(app.application);
     const response = await postCase({ purpose: "Ship the fix", template_ref: PURPOSE_TEMPLATE.template_ref });
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toContain("case_error=keeper_unavailable");
