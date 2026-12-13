@@ -10,6 +10,7 @@ import { LabelControl, type SaveLabel } from "../LabelControl.tsx";
 import { caseStateWords } from "../work-build.ts";
 import { caseTitle } from "../model.ts";
 import { Cost } from "./Cost.tsx";
+import { GeneratedApps } from "../../apps/SandboxedApp.tsx";
 import type { ViewProps } from "./Today.tsx";
 import { ExportButton } from "../../workspace/export-button.tsx";
 
@@ -22,7 +23,7 @@ export interface WorkViewProps extends ViewProps {
 /** A folder name, not a full path. */
 const folderOf = (path: string | null, id: string): string => (path === null ? id : (path.replace(/\/+$/, "").split("/").pop() || path));
 
-export function Work({ ui, dispatch, saveLabel, startCase }: WorkViewProps): ReactNode {
+export function Work({ ui, dispatch, saveLabel, startCase, apps }: WorkViewProps): ReactNode {
   const [showTests, setShowTests] = useState(false);
   const [startNote, setStartNote] = useState<string | null>(null);
   const work = ui.work;
@@ -30,6 +31,7 @@ export function Work({ ui, dispatch, saveLabel, startCase }: WorkViewProps): Rea
     return (
       <section aria-labelledby="work-h" className="view" data-view-id="work">
         <h1 id="work-h" tabIndex={-1}>Work</h1>
+        <GeneratedApps apps={apps} />
         <p role="status">Still loading.</p>
       </section>
     );
@@ -41,6 +43,7 @@ export function Work({ ui, dispatch, saveLabel, startCase }: WorkViewProps): Rea
   return (
     <section aria-labelledby="work-h" className="view" data-view-id="work">
       <h1 id="work-h" tabIndex={-1}>Work</h1>
+      <GeneratedApps apps={apps} />
       <p className="muted">What is running, how it went, and what it cost. Problems come first.</p>
 
       <h2>Needs a look first</h2>
