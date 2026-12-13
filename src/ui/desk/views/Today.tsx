@@ -6,6 +6,7 @@ import { activityReason, dayLabel, emptyDayReason, timeLabel, type DeskState } f
 import { NoteCard, type OpenLink } from "../NoteEditor.tsx";
 import { StateWord } from "../StateWord.tsx";
 import { GettingStarted, Moves, Receipt } from "./Home.tsx";
+import { SetupWizard } from "./Wizard.tsx";
 
 export interface ViewProps {
   readonly ui: UiState;
@@ -44,7 +45,8 @@ export function Today({ ui, data, dispatch, onLink }: ViewProps): ReactNode {
         ) : null}
       </p>
       {data.home.receipt !== null ? <Receipt receipt={data.home.receipt} dispatch={dispatch} /> : null}
-      {data.home.onboarding.visible ? <GettingStarted home={data.home} firstMove={ui.firstMove} /> : null}
+      {data.home.wizard?.visible === true ? <SetupWizard wizard={data.home.wizard} /> : null}
+      {data.home.onboarding.visible && data.home.wizard?.visible !== true ? <GettingStarted home={data.home} firstMove={ui.firstMove} /> : null}
       {data.home.onboarding.skipped ? (
         <form method="post" action="/desk/onboarding/resume">
           <button type="submit">Show getting started again</button>

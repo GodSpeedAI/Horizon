@@ -6,6 +6,7 @@
 import type { NoteRevision, NoteView } from "../../capabilities/notes.ts";
 import type { Panels } from "./panels-model.ts";
 import type { ConversationRow } from "./conversation-model.ts";
+import type { WizardView } from "./wizard-model.ts";
 import type { WorkspaceBlocked, WorkspaceChoice, WorkspaceDebugger, WorkspaceMove, WorkspaceOnboardingStep, WorkspaceRetrieval } from "../workspace/model.ts";
 
 export const NOT_CONNECTED = "Not connected";
@@ -196,6 +197,8 @@ export interface CaseTemplateOption {
 }
 
 export interface HomeState {
+  /** The unified first-run wizard (#148). Absent in older fixtures: no wizard. */
+  readonly wizard?: WizardView;
   readonly onboarding: { readonly visible: boolean; readonly skipped: boolean; readonly steps: readonly WorkspaceOnboardingStep[] };
   readonly caseError: string | null;
   /** The case keeper's own words behind `caseError` (preflight blockers, a refusal's reason), verbatim. */

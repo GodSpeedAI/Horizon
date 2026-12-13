@@ -91,3 +91,42 @@ export async function presentingOn(store: DurableStore, tenant: string, operator
   const row = await store.getRecord(UI_STATE_COLLECTION, presentingId(tenant, operator));
   return row?.value.on === true;
 }
+
+/**
+ * The unified first-run wizard's persisted choices (#148). One row per tenant and operator in the onboarding
+ * collection, keyed apart from the skip row. Only the operator's decisions and the completion time are stored;
+ * whether a passkey exists or a project is attached is always read from its own owner, never copied here.
+ */
+export type WizardIdentityMethod = "loopback_passkey" | "headless_bootstrap";
+export type WizardProviderChoice = "skip_to_inspect";
+
+export interface WizardState {
+  readonly identity: { readonly method: WizardIdentityMethod; readonly tailscale: boolean } | null;
+  readonly provider: { readonly choice: WizardProviderChoice } | null;
+  readonly project: { readonly name: string; readonly path: string } | null;
+  /** The user decisions taken so far, one entry per decision, in order. */
+  readonly decisions: readonly string[];
+  readonly completed_at: string | null;
+}
+
+export const EMPTY_WIZARD: WizardState = Object.freeze({ identity: null, provider: null, project: null, decisions: [], completed_at: null });
+
+const wizardId = (tenant: string, operator: string): string => `wizard:${tenant}/${operator}`;
+
+export async function readWizard(store: DurableStore, tenant: string, operator: string): Promise<WizardState> {
+  const row = await store.getRecord(ONBOARDING_COLLECTION, wizardId(tenant, operator));
+  if (row === null || row === undefined) return EMPTY_WIZARD;
+  return { ...EMPTY_WIZARD, ...(row.value as unknown as Partial<WizardState>) };
+}
+
+export async function writeWizard(
+  store: DurableStore,
+  options: { readonly tenant: string; readonly operator: string; readonly state: WizardState },
+): Promise<void> {
+  const id = wizardId(options.tenant, options.operator);
+  const current = await store.getRecord(ONBOARDING_COLLECTION, id);
+  await store.commit({
+    appends: [],
+    records: [{ collection: ONBOARDING_COLLECTION, id, expectedVersion: current?.version ?? 0, value: { ...options.state } as never }],
+  });
+}

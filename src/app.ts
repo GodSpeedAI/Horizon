@@ -2,7 +2,7 @@ import { reconcilePending } from "./capabilities/pending-reconcile.ts";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { ChallengeStore, createIdentityService, IdentityError, newChallenge, registrationOptions, verifyRegistration, WebAuthnError, type IdentityService } from "@godspeedai/cognate-identity";
-import { addDevice, auditRemote } from "./capabilities/remote-records.ts";
+import { addDevice, auditRemote, listDevices, roleOf } from "./capabilities/remote-records.ts";
 import { sessionCookie as remoteSessionCookie } from "./remote/sessions.ts";
 import { delegatingAuthority } from "./adapters/delegating-authority.ts";
 import { identityStoreOf } from "./remote/identity-store.ts";
@@ -19,7 +19,8 @@ import { ECONOMICS_SCHEMA } from "./economics/model.ts";
 import type { LoadedConfig, OperatorsConfig } from "./config/types.ts";
 import { assertStoreBoundary, createHorizonRuntime, openReadOnlyStore, type HorizonRuntime } from "./runtime/create.ts";
 import { appendIntentAttempt, appendIntentRecord, createFrameRegister, NAVIGATION_INTENT_COMMIT, navigationIntentComponent, readIntentAttempts, readIntentRecords, type FrameRegister, type IntentAttempt } from "./capabilities/navigation-intent.ts";
-import { checkPurpose, latestCase, onboardingSkipped, setOnboardingSkipped } from "./capabilities/workspace-records.ts";
+import { checkPurpose, latestCase, onboardingSkipped, readWizard, setOnboardingSkipped, writeWizard, type WizardIdentityMethod, type WizardState } from "./capabilities/workspace-records.ts";
+import { MAX_DECISIONS, wizardOf } from "./ui/desk/wizard-model.ts";
 import { CONTRACT_VERSION, contractVersionOf } from "./capabilities/capacity-ledger.ts";
 import { activateContract } from "./capabilities/contract-upgrade.ts";
 import { decideLesson, listLessons, proposeLesson } from "./capabilities/lessons.ts";
@@ -155,7 +156,7 @@ import { EnrollmentAuthority, type P3Authority } from "./remote/enrollment.ts";
 import { DEVICE_ACTOR_PREFIX, RemoteController, type RemoteStatus } from "./remote/server.ts";
 import { allowRootlessRemoteFromEnv, assertRemoteBindingAllowed, authorityProfileFromEnv, remoteSettings } from "./remote/settings.ts";
 import { activeEnvironmentResolver, defaultEnvironmentsPath, loadEnvironments } from "./config/environments.ts";
-import { defaultProjectsPath, projectRootResolver } from "./config/projects.ts";
+import { attachProject, defaultProjectsPath, projectRootResolver } from "./config/projects.ts";
 import { qrSvg, remotePanelPage } from "./remote/panel.ts";
 import { itemOf, questionOf } from "./ui/surface2/panel-blocks.ts";
 
@@ -594,7 +595,8 @@ export async function createApplication(
   // Read once at startup so invalid content refuses startup instead of being silently ignored.
   loadEnvironments(environmentsPath);
   const activeEnvironment = activeEnvironmentResolver(environmentsPath);
-  const activeProjectRoot = projectRootResolver(options.projectsPath ?? defaultProjectsPath());
+  const projectsPath = options.projectsPath ?? defaultProjectsPath();
+  const activeProjectRoot = projectRootResolver(projectsPath);
   const fdePaths: FdeSourcePaths = options.fdeSources ?? fdePathsFromEnv(process.env);
   const economics = options.economics ?? realityTraceEconomics(economicsFromEnv(process.env, loaded.config.economics));
   const world = loadWorld(loaded.config.world_ref);
@@ -2191,6 +2193,60 @@ export async function createApplication(
     return { steps, notices };
   }
 
+  /** A live operator-role passkey is in the ledger (desk or bootstrap enrolment). */
+  async function operatorPasskeyLive(): Promise<boolean> {
+    return (await listDevices(runtime.runtime.store, caller.tenant)).some((device) => roleOf(device) === "operator" && device.revoked_at === null);
+  }
+
+  /** Closes the wizard once every step is done by its owner's own record; never closes it on a promise. */
+  async function wizardFinish(state: WizardState): Promise<WizardState> {
+    if (state.completed_at !== null || state.identity === null || state.provider === null || state.project === null) return state;
+    if (!(await operatorPasskeyLive())) return state;
+    return { ...state, completed_at: clock().toISOString() };
+  }
+
+  /** One wizard step's form post: records the decision, then goes back to the desk. A refused step says why in the address. */
+  async function deskWizard(step: string, request: Request): Promise<Response> {
+    const form = await request.formData().catch(() => null);
+    const back = (error: string | null): Response => Response.redirect(error === null ? "/desk" : `/desk?wizard_error=${error}`, 303);
+    if (form === null) return back("invalid");
+    const store = runtime.runtime.store;
+    const state = await readWizard(store, caller.tenant, caller.actor.id);
+    if (state.completed_at !== null) return back(null);
+    const decisions = [...state.decisions];
+    let next: WizardState;
+    if (step === "identity") {
+      const method = form.get("method");
+      if (method !== "loopback_passkey" && method !== "headless_bootstrap") return back("method");
+      const tailscale = form.get("tailscale") === "on";
+      if (state.identity === null) decisions.push(`identity:${method}`, `tailscale:${tailscale}`);
+      next = { ...state, identity: { method: method as WizardIdentityMethod, tailscale }, decisions: state.identity === null ? decisions : state.decisions };
+    } else if (step === "provider") {
+      if (state.identity === null || !(await operatorPasskeyLive())) return back("identity_first");
+      if (form.get("choice") !== "skip_to_inspect") return back("choice");
+      if (state.provider === null) decisions.push("provider:skip_to_inspect");
+      next = { ...state, provider: { choice: "skip_to_inspect" }, decisions: state.provider === null ? decisions : state.decisions };
+    } else if (step === "project") {
+      if (state.provider === null) return back("provider_first");
+      const rawPath = form.get("path");
+      const rawName = form.get("name");
+      const path = typeof rawPath === "string" ? rawPath.trim() : "";
+      const name = typeof rawName === "string" && rawName.trim() !== "" ? rawName.trim() : "default";
+      try {
+        attachProject(projectsPath, name, path);
+      } catch {
+        return back("project");
+      }
+      if (state.project === null) decisions.push(`project:${name}`);
+      next = { ...state, project: { name, path }, decisions: state.project === null ? decisions : state.decisions };
+    } else {
+      return new Response("Not found", { status: 404 });
+    }
+    if (next.decisions.length > MAX_DECISIONS - 1) return back("too_many");
+    await writeWizard(store, { tenant: caller.tenant, operator: caller.actor.id, state: await wizardFinish(next) });
+    return back(null);
+  }
+
   async function homeState(params: URLSearchParams, caseOpen: boolean, moves: readonly WorkspaceMove[]): Promise<HomeState> {
     const store = runtime.runtime.store;
     const status = cockpitStatus();
@@ -2203,7 +2259,17 @@ export async function createApplication(
     const templateOptions = await caseTemplateOptions();
     const receiptId = params.get("receipt");
     const receipt = receiptId ? await receiptFor(receiptId) : null;
+    const wizard = wizardOf({
+      state: await readWizard(store, caller.tenant, caller.actor.id),
+      operatorPasskey: await operatorPasskeyLive(),
+      skipped,
+      publicUrl: (await remote.status()).public_url,
+      error: ["invalid", "method", "identity_first", "choice", "provider_first", "project", "too_many"].includes(params.get("wizard_error") ?? "") ? params.get("wizard_error") : null,
+      suggestedPath: activeProjectRoot(),
+      worldRef: world.worldRef,
+    });
     return {
+      wizard,
       onboarding: onboardingOf({ governed: status.governed, realitytrace: status.realitytrace, caseOpen, committed, skipped }),
       caseError,
       caseErrorText: caseError !== null && caseErrorTextRaw !== null && caseErrorTextRaw.trim() !== "" ? caseErrorTextRaw.slice(0, 300) : null,
@@ -4552,6 +4618,7 @@ export async function createApplication(
             const text = includeText ? (result.text ?? result.words).replace(/\s+/g, " ").trim().slice(0, 300) : "";
             return Response.redirect(`/desk?case_error=${result.code}${text === "" ? "" : `&case_error_text=${encodeURIComponent(text)}`}#getting-started`, 303);
           }
+          if (url.pathname.startsWith("/desk/wizard/") && request.method === "POST") return deskWizard(url.pathname.slice("/desk/wizard/".length), request);
           if (url.pathname === "/desk/onboarding/skip" && request.method === "POST") {
             await setOnboardingSkipped(runtime.runtime.store, { tenant: caller.tenant, operator: caller.actor.id, skipped: true, now: new Date() });
             return Response.redirect("/desk", 303);
