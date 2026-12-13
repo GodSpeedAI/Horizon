@@ -29,7 +29,7 @@ describe("sandboxed app rendering (#146 AC2; server-rendered, no browser)", () =
     expect(tag).not.toContain("allow-same-origin");
     expect(tag).not.toMatch(/\ssrc=/);
     expect(tag).not.toMatch(/\sallow=/);
-    expect(tag).toContain('referrerPolicy="no-referrer"'.replace("referrerPolicy", "referrerpolicy"));
+    expect(tag.toLowerCase()).toContain('referrerpolicy="no-referrer"');
   });
   test("srcdoc carries connect-src 'none' by default and a nonce that is fresh per mount", () => {
     const a = decode(iframeTag(renderToStaticMarkup(<SandboxedApp {...app()} />)));

@@ -31,6 +31,7 @@ export function Work({ ui, dispatch, saveLabel, startCase, apps }: WorkViewProps
     return (
       <section aria-labelledby="work-h" className="view" data-view-id="work">
         <h1 id="work-h" tabIndex={-1}>Work</h1>
+        <GeneratedApps apps={apps} />
         <p role="status">Still loading.</p>
       </section>
     );
