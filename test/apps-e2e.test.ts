@@ -16,6 +16,10 @@ function chromePath(): string | null {
   for (const entry of readdirSync(cache).filter((n) => n.startsWith("chromium-")).sort().reverse()) {
     for (const c of ["chrome-linux64/chrome", "chrome-linux/chrome"]) if (existsSync(join(cache, entry, c))) return join(cache, entry, c);
   }
+  for (const entry of readdirSync(cache).filter((n) => n.startsWith("chromium_headless_shell-")).sort().reverse()) {
+    const c = "chrome-headless-shell-linux64/chrome-headless-shell";
+    if (existsSync(join(cache, entry, c))) return join(cache, entry, c);
+  }
   return null;
 }
 const binary = chromePath();
