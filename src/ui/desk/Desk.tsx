@@ -3,6 +3,8 @@
  * The desk layout (design 5.1): status bar, left column, the open view, inspector and composer.
  * `Desk` only draws what `ui` holds; every change goes through `dispatch`, so nothing an agent sends can move the reader.
  */
+import { CompositionWorkspace } from "@godspeedai/cognate-ui-astryx/composition";
+import { PanelCard } from "./Panels.tsx";
 import type { SandboxedAppProps } from "../apps/SandboxedApp.tsx";
 import { useState, type ReactNode } from "react";
 import type { Action, UiState } from "./attention.ts";
@@ -148,6 +150,7 @@ export function Desk(props: DeskProps): ReactNode {
     decide: <Decide {...viewProps} confirm={confirm} release={release} {...(props.nowMs === undefined ? {} : { nowMs: props.nowMs })} />,
     work: <Work {...viewProps} saveLabel={io.saveLabel} startCase={io.startCase} />,
   };
+  const [compose, composing] = useState(false)
   const history = data?.selected?.history ?? [];
   return (
     <div className="desk" data-presenting={data?.status.presenting ? "on" : "off"} data-setup={data?.status.setup ?? "none"}>
@@ -156,9 +159,19 @@ export function Desk(props: DeskProps): ReactNode {
       </a>
       <StatusBar status={data?.status ?? null} onPresenting={io.setPresenting} remote={io.remote} />
       <div className="desk-body">
-        <Nav ui={ui} data={data} dispatch={dispatch} />
+        <Nav ui={ui} data={data} composing={compose} dispatch={a=>{if(a.type!=="select")composing(false);dispatch(a)}} />
         <main id="main" className="main" aria-label={VIEWS.find((v) => v.id === ui.view)?.label}>
-          {view[ui.view]}
+          <div className="cw-switch">
+            <button aria-pressed={!compose} onClick={()=>composing(false)}>Desk</button>
+            <button disabled={data?.status.presenting} aria-pressed={compose} onClick={()=>composing(!compose)}>Freeform &amp; Flow</button>
+            <select aria-label="Appearance" defaultValue={typeof document==="undefined"?"system":document.documentElement.dataset.theme??"system"} onChange={e=>{
+              document.documentElement.dataset.theme=e.target.value
+              try { localStorage.setItem("horizon.appearance",e.target.value) } catch { /* Session only */ }
+            }}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
+          </div>
+          {compose && data && !data.status.presenting ? <CompositionWorkspace scope={"desk:"+data.status.org} onDiscuss={words=>ask(words)}
+            proposals={(data.panels?.open??[]).flatMap(panel=>panel.blocks.flatMap(block=>block.kind==="text"?[{source:panel.id+"/"+block.id,text:block.text}]:[]))}
+            sources={[...(data.panels?.open??[]).map(panel=>({id:"panel:"+panel.id,label:panel.title,view:<PanelCard panel={panel} io={io.panels} presenting={data.status.presenting}/>})),...data.notes.map(n=>({id:n.note_id,label:n.body.slice(0,48),view:<button onClick={()=>onLink("note",n.note_id)}>{n.body}</button>}))]}/> : view[ui.view]}
           <Composer ui={ui} dispatch={dispatch} io={io} request={request} />
         </main>
         <Inspector ui={ui} dispatch={dispatch} io={io} onLink={onLink} />

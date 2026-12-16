@@ -1,7 +1,10 @@
 /* The desk's own styles, added after the Astryx stylesheets. Calm and dense; colour is only ever a second cue. */
-:root { --bg:oklch(98.6% 0.005 250); --panel:oklch(99.6% 0.003 250); --fg:oklch(25% 0.02 250); --muted:oklch(40% 0.02 250); --line:oklch(82% 0.014 250); --edge:oklch(52% 0.03 250); --accent:oklch(44% 0.15 255); --on-accent:oklch(99% 0.004 250); --tint:oklch(94% 0.03 255); --danger:oklch(45% 0.17 27); --ok:oklch(42% 0.12 155); --focus:oklch(48% 0.16 60); color-scheme:light; }
-@media (prefers-color-scheme: dark) { :root { --bg:oklch(20% 0.012 250); --panel:oklch(25% 0.014 250); --fg:oklch(94% 0.01 250); --muted:oklch(80% 0.015 250); --line:oklch(40% 0.02 250); --edge:oklch(62% 0.03 250); --accent:oklch(80% 0.1 255); --on-accent:oklch(20% 0.02 250); --tint:oklch(30% 0.04 255); --danger:oklch(80% 0.13 27); --ok:oklch(82% 0.13 155); --focus:oklch(84% 0.14 80); color-scheme:dark; } }
-html, body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.45 system-ui, sans-serif; }
+:root { --bg:var(--cg-bg); --panel:var(--cg-surface); --fg:var(--cg-text); --muted:var(--cg-text-muted); --line:var(--cg-border); --edge:var(--cg-border-strong); --accent:var(--cg-accent); --on-accent:var(--cg-accent-contrast); --tint:var(--cg-accent-soft); --danger:var(--cg-danger); --ok:var(--cg-success); --focus:var(--cg-accent); }
+html, body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.5 var(--cg-font); }
+.desk .main {background:var(--panel)}
+.desk .nav,.desk .inspector {background:var(--bg)}
+.desk .view h1 {font-family:var(--cg-font-display)}
+.desk .empty {font-style:normal}
 .desk { display:flex; flex-direction:column; height:100vh; }
 .skip { position:absolute; left:-999px; } .skip:focus { left:.5rem; top:.5rem; background:var(--panel); padding:.4rem .7rem; z-index:20; }
 .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
@@ -113,9 +116,15 @@ li[data-cursor="true"]::before { content:"Current item"; position:absolute; widt
 }
 @media (prefers-reduced-motion: reduce) { * { transition:none !important; animation:none !important; scroll-behavior:auto !important; } }
 
-/* Conversation and composer. Tokens are scoped to .convo; fonts are system fallbacks only (the CSP blocks font loading). */
-.convo, .cv-view { --cg-surface:oklch(98.5% 0.004 250); --cg-raised:oklch(99% 0.003 250); --cg-sunken:oklch(94% 0.008 250); --cg-border:oklch(88% 0.008 255); --cg-border-strong:oklch(78% 0.012 255); --cg-text:oklch(24% 0.02 258); --cg-muted:oklch(46% 0.014 257); --cg-accent:oklch(52% 0.19 256); --cg-accent-contrast:oklch(99% 0.006 256); --cg-bubble:oklch(94% 0.03 256); --cg-danger:oklch(48% 0.19 25); --cg-danger-bg:oklch(96% 0.03 25); --cg-success:oklch(46% 0.14 152); --cg-warn:oklch(52% 0.13 75); --cg-hover:oklch(24% 0.02 258 / .06); --cg-shadow:0 1px 2px oklch(24% 0.02 258 / .06), 0 1px 3px oklch(24% 0.02 258 / .08); --cg-shadow-lift:0 4px 16px oklch(24% 0.02 258 / .14), 0 1px 2px oklch(24% 0.02 258 / .1); --cg-r-sm:8px; --cg-r-md:10px; --cg-r-lg:14px; --cg-font:Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; --cg-display:"Space Grotesk", Inter, ui-sans-serif, system-ui, sans-serif; --cg-mono:"JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; flex:none; background:var(--cg-surface); border-top:1px solid var(--cg-border); color:var(--cg-text); font-family:var(--cg-font); }
-@media (prefers-color-scheme: dark) { .convo, .cv-view { --cg-surface:oklch(16% 0.012 258); --cg-raised:oklch(19% 0.014 258); --cg-sunken:oklch(12% 0.01 258); --cg-border:oklch(30% 0.012 258); --cg-border-strong:oklch(42% 0.014 258); --cg-text:oklch(94% 0.008 258); --cg-muted:oklch(76% 0.012 257); --cg-accent:oklch(66% 0.17 256); --cg-accent-contrast:oklch(14% 0.012 258); --cg-bubble:oklch(28% 0.05 256); --cg-danger:oklch(74% 0.17 25); --cg-danger-bg:oklch(24% 0.05 25); --cg-success:oklch(76% 0.15 152); --cg-warn:oklch(80% 0.13 80); --cg-hover:oklch(94% 0.008 258 / .08); --cg-shadow:0 1px 2px oklch(0% 0 0 / .4), 0 1px 3px oklch(0% 0 0 / .5); --cg-shadow-lift:0 4px 16px oklch(0% 0 0 / .5), 0 1px 2px oklch(0% 0 0 / .4); } }
+/* Map the historic conversation names to the shared Cobalt palette. */
+.convo, .cv-view {
+  --cg-raised:var(--cg-surface-raised); --cg-sunken:var(--cg-surface-sunken);
+  --cg-muted:var(--cg-text-muted); --cg-bubble:var(--cg-message-bubble-bg);
+  --cg-warn:light-dark(oklch(52% 0.13 75),oklch(80% 0.13 80));
+  --cg-shadow-lift:var(--cg-shadow-consequential);
+  --cg-r-sm:8px; --cg-r-md:10px; --cg-r-lg:14px; --cg-display:var(--cg-font-display);
+  flex:none; background:var(--cg-surface); border-top:1px solid var(--cg-border); color:var(--cg-text); font-family:var(--cg-font);
+}
 .convo > * { max-width:50rem; margin-inline:auto; box-sizing:border-box; }
 .convo button, .convo select, .convo textarea { font-family:var(--cg-font); }
 .convo button { background:var(--cg-raised); color:var(--cg-text); border:1px solid var(--cg-border-strong); border-radius:var(--cg-r-sm); }

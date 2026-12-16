@@ -19,6 +19,10 @@ import { POLL_MS, itemsOf, shiftDay, withDetails, type DeskState, type SearchRes
 import { requestIdFor, settleRequest } from "./request-ids.ts";
 import { PAIR_BODY, PAIR_BUTTON, PAIR_FAILED, PAIR_HEADING, PAIR_LIMIT, PAIR_NO_ANSWER } from "../pair-words.ts";
 
+try {
+  const theme = localStorage.getItem("horizon.appearance")
+  if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme
+} catch { /* System appearance */ }
 const DRAFT_KEY = "horizon.desk.draft";
 const PINS_KEY = "horizon.desk.pins";
 /** The conversation is refetched this often while the tab is visible, so rows from agents appear. */
@@ -310,6 +314,7 @@ function App() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       const target = event.target as HTMLElement | null;
+      if (target?.closest(".cw, .cw-switch")) return;
       const current = latest.current;
       const action = resolveKey(
         { key: event.key, ctrlKey: event.ctrlKey, metaKey: event.metaKey, altKey: event.altKey, shiftKey: event.shiftKey, targetTag: target?.tagName.toLowerCase() ?? "", editable: target?.isContentEditable === true },
