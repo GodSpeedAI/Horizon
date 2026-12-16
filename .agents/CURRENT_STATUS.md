@@ -1,28 +1,25 @@
 # Current status
 
-**Status revision:** 67
+**Status revision:** 68
 
-**Stage:** Freeform and Flow feature branch, release blocked
+**Stage:** Notebook migration and CLI selection, release blocked
 
-**Summary:** Integrated Astryx composition editing and appearance preferences in the desk and recorded the new UX Atlas path.
+**Summary:** Added durable desk notebooks, selectable composer modes and preview seed.
 
 **Verified:**
 
-- Final just verify (2029 Bun passes, 16 skips, 150 Python passes), desk build, typecheck, Atlas round trip, theme changes and shared and independent pane journeys passed.
-- OpenCode text was bridged through the test driver to the authenticated agent panel. Anonymous requests were denied.
+- 579 desk tests, desk build and typecheck passed. Chromium verified highlights and browser migration.
 
 **Limits:**
 
-- Local browser drafts and staged SDK exports only. No production release, governed co-editing proof or comprehensive experiential settlement.
+- Host-scoped notebooks and staged SDK exports. No production release, governed co-editing proof or comprehensive experiential settlement.
 - See Horizon .agents/reports/composition/settlement.md on feat/compositional-workspace for verification scope and remaining blockers. Existing release and authority requirements still apply.
 
-**Next:** Qualify observer-scoped durability, host attention resolution and capability-to-evidence interaction before release. Recheck both hosts with a compatible SDK distribution.
+**Next:** Qualify conflict recovery, host attention resolution and capability-to-evidence interaction before release. Recheck both hosts with a compatible SDK distribution.
 
 **Evidence:**
 
-- .agents/reports/composition/settlement.md
-- .agents/reports/composition/native-atlas.json
-- .agents/reports/composition/decision.md
+- .agents/reports/composition/highlights.md
 
 **Spec:** HORIZON-001 and frozen host contracts, no normative revision
 
