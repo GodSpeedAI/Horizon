@@ -180,7 +180,6 @@ export function Desk(props: DeskProps): ReactNode {
           <div className="cw-switch">
             <button aria-pressed={!compose} onClick={()=>composing(false)}>Desk</button>
             <button disabled={data?.status.presenting} aria-pressed={compose} onClick={()=>composing(!compose)}>Freeform &amp; Flow</button>
-            {!presenting && <button onClick={()=>go("Files")}>Browse files</button>}
             {!visible && <button onClick={()=>show(true)}>Show inspector</button>}
             <select aria-label="Appearance" defaultValue={typeof document==="undefined"?"system":document.documentElement.dataset.theme??"system"} onChange={e=>{
               document.documentElement.dataset.theme=e.target.value
