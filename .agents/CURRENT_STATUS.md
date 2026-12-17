@@ -1,25 +1,26 @@
 # Current status
 
-**Status revision:** 68
+**Status revision:** 69
 
-**Stage:** Notebook migration and CLI selection, release blocked
+**Stage:** Shared Explorer and excerpt integration, release blocked
 
-**Summary:** Added durable desk notebooks, selectable composer modes and preview seed.
+**Summary:** Added five secondary tabs, authorized local file routes and revision-aware excerpts.
 
 **Verified:**
 
-- 579 desk tests, desk build and typecheck passed. Chromium verified highlights and browser migration.
+- Typecheck, desk build, 343 desk tests and Playwright journeys passed.
 
 **Limits:**
 
-- Host-scoped notebooks and staged SDK exports. No production release, governed co-editing proof or comprehensive experiential settlement.
-- See Horizon .agents/reports/composition/settlement.md on feat/compositional-workspace for verification scope and remaining blockers. Existing release and authority requirements still apply.
+- Staged SDK, trusted test folders and in-memory editor drafts. No production release, governed co-editing proof or comprehensive experiential settlement.
+- See Horizon .agents/reports/composition/secondary.md on feat/compositional-workspace for verification scope and remaining blockers. Existing release and authority requirements still apply.
 
-**Next:** Qualify conflict recovery, host attention resolution and capability-to-evidence interaction before release. Recheck both hosts with a compatible SDK distribution.
+**Next:** Verify draft recovery across workspace changes, remote provider access and multi-source attention before release. Recheck both hosts with a compatible SDK distribution.
 
 **Evidence:**
 
-- .agents/reports/composition/highlights.md
+- .agents/reports/composition/secondary.md
+- test/desk-workspace-files.test.ts
 
 **Spec:** HORIZON-001 and frozen host contracts, no normative revision
 
