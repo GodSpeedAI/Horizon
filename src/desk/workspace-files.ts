@@ -1,0 +1,445 @@
+/**
+ * Operator-only, root-contained workspace filesystem routes for Horizon's Desk Files Explorer.
+ *
+ * Security invariants (fail-closed):
+ * - Activated only when `HORIZON_WORKSPACE_ROOT` (or explicit `roots`) is configured.
+ * - Callers MUST already be authenticated as a paired human operator, non-agent (`page === null`),
+ *   and not in presenting mode (enforced in `app.ts` before invoking `serveDeskFiles`).
+ * - Relative paths only: leading slashes, drive letters, `~`, NUL bytes, and `..` escapes are refused.
+ * - `.git` and `.cognate` are hidden from listings and refused on read/write.
+ * - Every resolved target is checked with `realpath()` against the real root so symlinks cannot escape.
+ * - Mutations (`POST /desk/files/op`) are refused (403) unless `writable` is explicitly enabled
+ *   (`HORIZON_WORKSPACE_WRITABLE=1`).
+ */
+import { createHash, randomUUID } from "node:crypto";
+import { cp, lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import * as nodePath from "node:path";
+
+export const HORIZON_MAX_LIST_ENTRIES = 500;
+export const HORIZON_MAX_READ_BYTES = 512 * 1024;
+const MAX_LOAD_BYTES = 16 * 1024 * 1024;
+const BLOCKED_TOP_DIRS = new Set([".git", ".cognate"]);
+
+export interface DeskWorkspaceRoot {
+  readonly id: string;
+  readonly name: string;
+  readonly path: string;
+  readonly writable: boolean;
+}
+
+const LANGUAGES: Readonly<Record<string, string>> = {
+  ts: "typescript",
+  tsx: "tsx",
+  js: "javascript",
+  jsx: "jsx",
+  json: "json",
+  md: "markdown",
+  py: "python",
+  rs: "rust",
+  go: "go",
+  css: "css",
+  html: "html",
+  yaml: "yaml",
+  yml: "yaml",
+  toml: "toml",
+  sh: "shell",
+  sql: "sql",
+  txt: "text",
+  sea: "sea",
+};
+
+function languageFor(name: string): string | undefined {
+  const lower = name.toLowerCase();
+  if (lower === "dockerfile") return "dockerfile";
+  if (lower === "justfile") return "just";
+  if (lower === "makefile") return "makefile";
+  const dot = lower.lastIndexOf(".");
+  return dot < 0 ? undefined : LANGUAGES[lower.slice(dot + 1)];
+}
+
+function underOrEqual(target: string, parent: string): boolean {
+  const rel = nodePath.relative(nodePath.resolve(parent), nodePath.resolve(target));
+  return rel === "" || (!rel.startsWith("..") && !nodePath.isAbsolute(rel));
+}
+
+function cleanRelative(raw: unknown, allowEmpty: boolean): string {
+  const val = raw === undefined || raw === null ? "" : raw;
+  if (typeof val !== "string") throw new DeskFileError(400, "path must be a relative string");
+  if (val.includes("\0")) throw new DeskFileError(400, "invalid path");
+  if (val.startsWith("/") || val.startsWith("\\") || /^[A-Za-z]:/.test(val) || val.startsWith("~")) {
+    throw new DeskFileError(400, "absolute paths are not allowed");
+  }
+  const parts: string[] = [];
+  for (const part of val.split(/[\\/]+/)) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") {
+      if (parts.length === 0) throw new DeskFileError(403, "path leaves workspace root");
+      parts.pop();
+      continue;
+    }
+    parts.push(part);
+  }
+  if (parts.some((part) => BLOCKED_TOP_DIRS.has(part.toLowerCase()))) {
+    throw new DeskFileError(403, `${parts[0]} is protected and cannot be accessed`);
+  }
+  if (parts.length === 0 && !allowEmpty) throw new DeskFileError(400, "a file path is required");
+  return parts.join("/");
+}
+
+class DeskFileError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+async function assertRealContained(rootPath: string, absPath: string, allowMissingLeaf = false): Promise<void> {
+  const realRoot = await realpath(rootPath).catch(() => {
+    throw new DeskFileError(404, "workspace root not found");
+  });
+  let checkPath = absPath;
+  if (allowMissingLeaf) {
+    checkPath = nodePath.dirname(absPath);
+  }
+  let realTarget: string;
+  try {
+    realTarget = await realpath(checkPath);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") throw new DeskFileError(404, "no such file or folder in workspace");
+    throw new DeskFileError(403, "cannot access path");
+  }
+  // Refuse links even if they currently resolve inside the root (protected aliases and loops).
+  const expected = nodePath.join(realRoot, nodePath.relative(rootPath, checkPath));
+  if (realTarget !== expected || !underOrEqual(realTarget, realRoot)) {
+    throw new DeskFileError(403, "path resolves outside workspace root (symbolic link refused)");
+  }
+}
+
+export function configuredDeskRoots(): readonly DeskWorkspaceRoot[] {
+  const raw = process.env.HORIZON_WORKSPACE_ROOT?.trim();
+  if (!raw) return [];
+  const writable = process.env.HORIZON_WORKSPACE_WRITABLE === "1";
+  return raw
+    .split(nodePath.delimiter)
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map((p) => {
+      const resolved = nodePath.resolve(p);
+      return {
+        id: "workspace-" + digest(resolved).slice(0, 24),
+        name: nodePath.basename(resolved) || "workspace",
+        path: resolved,
+        writable,
+      };
+    });
+}
+
+function digest(data: string | Uint8Array) {
+  return createHash("sha256").update(data).digest("hex");
+}
+
+const pending = new Set<string>();
+async function exclusive<T>(path: string, action: () => Promise<T>): Promise<T> {
+  if (pending.has(path)) throw new DeskFileError(409, "Another change is in progress. Retry after it finishes.");
+  pending.add(path);
+  try {
+    return await action();
+  } finally {
+    pending.delete(path);
+  }
+}
+
+async function requireAbsent(path: string) {
+  try {
+    await lstat(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
+  throw new DeskFileError(409, "A resource with that name already exists.");
+}
+
+async function checkTree(path: string) {
+  const info = await lstat(path);
+  if (info.isFile()) return;
+  if (!info.isDirectory()) throw new DeskFileError(403, "Links and special files cannot be copied or moved.");
+  for (const name of await readdir(path)) {
+    if (BLOCKED_TOP_DIRS.has(name.toLowerCase())) throw new DeskFileError(403, "Folder contains protected resources.");
+    await checkTree(nodePath.join(path, name));
+  }
+}
+
+const JSON_HEADERS = { "cache-control": "no-store", "x-content-type-options": "nosniff" };
+
+export async function serveDeskFiles(
+  request: Request,
+  url: URL,
+  roots: readonly DeskWorkspaceRoot[] = configuredDeskRoots(),
+): Promise<Response> {
+  try {
+    if (url.pathname === "/desk/files/roots" && request.method === "GET") {
+      return Response.json(
+        {
+          roots: roots.map((r) => ({
+            id: r.id,
+            name: r.name,
+            environmentId: "horizon-local",
+            rootPath: r.path,
+            readOnly: !r.writable,
+            capabilities: {
+              read: true,
+              write: r.writable,
+              createFile: r.writable,
+              createDirectory: r.writable,
+              rename: r.writable,
+              delete: r.writable,
+              move: r.writable,
+              copy: r.writable,
+              revealInOs: false,
+              gitStatus: false,
+            },
+          })),
+        },
+        { headers: JSON_HEADERS },
+      );
+    }
+
+    const resolveRoot = (rootId: string | null | undefined): DeskWorkspaceRoot => {
+      const found = rootId ? roots.find((r) => r.id === rootId) : roots[0];
+      if (!found) throw new DeskFileError(404, "no workspace root configured");
+      return found;
+    };
+
+    if (url.pathname === "/desk/files/list" && request.method === "GET") {
+      const root = resolveRoot(url.searchParams.get("rootId"));
+      const rel = cleanRelative(url.searchParams.get("path") ?? "", true);
+      const abs = rel ? nodePath.join(root.path, ...rel.split("/")) : root.path;
+      await assertRealContained(root.path, abs, false);
+      const st = await stat(abs).catch(() => {
+        throw new DeskFileError(404, "no such folder in workspace");
+      });
+      if (!st.isDirectory()) throw new DeskFileError(400, "path is not a folder");
+      const rawEntries = await readdir(abs, { withFileTypes: true });
+      const visible = rawEntries.filter((e) => !BLOCKED_TOP_DIRS.has(e.name.toLowerCase()) && !e.name.includes("\\"));
+      visible.sort(
+        (a, b) =>
+          Number(b.isDirectory()) - Number(a.isDirectory()) ||
+          a.name.localeCompare(b.name, undefined, { numeric: true }),
+      );
+      const entries = await Promise.all(
+        visible.slice(0, HORIZON_MAX_LIST_ENTRIES).map(async (e) => {
+          const entryRel = rel ? `${rel}/${e.name}` : e.name;
+          const entryAbs = nodePath.join(abs, e.name);
+          const ls = await lstat(entryAbs).catch(() => undefined);
+          if (ls?.isSymbolicLink()) return { name: e.name, path: entryRel, kind: "symlink" as const };
+          if (e.isDirectory()) return { name: e.name, path: entryRel, kind: "directory" as const };
+          return {
+            name: e.name,
+            path: entryRel,
+            kind: "file" as const,
+            ...(ls?.size !== undefined ? { size: ls.size } : {}),
+          };
+        }),
+      );
+      entries.sort((a, b) => {
+        const ad = a.kind === "directory" ? 0 : 1;
+        const bd = b.kind === "directory" ? 0 : 1;
+        if (ad !== bd) return ad - bd;
+        return a.name.toLowerCase().localeCompare(b.name.toLowerCase()) || a.name.localeCompare(b.name);
+      });
+      return Response.json(
+        {
+          rootId: root.id,
+          path: rel,
+          entries: entries.slice(0, HORIZON_MAX_LIST_ENTRIES),
+          truncated: visible.length > HORIZON_MAX_LIST_ENTRIES,
+        },
+        { headers: JSON_HEADERS },
+      );
+    }
+
+    if (url.pathname === "/desk/files/read" && request.method === "GET") {
+      const root = resolveRoot(url.searchParams.get("rootId"));
+      const rel = cleanRelative(url.searchParams.get("path"), false);
+      const abs = nodePath.join(root.path, ...rel.split("/"));
+      await assertRealContained(root.path, abs, false);
+      const st = await stat(abs).catch(() => {
+        throw new DeskFileError(404, "no such file in workspace");
+      });
+      if (!st.isFile()) throw new DeskFileError(400, "path is not a file");
+      const language = languageFor(nodePath.basename(abs));
+
+      if (st.size > MAX_LOAD_BYTES) {
+        return Response.json(
+          {
+            size: st.size,
+            binary: false,
+            truncated: true,
+            readOnly: !root.writable,
+            ...(language ? { language } : {}),
+          },
+          { headers: JSON_HEADERS },
+        );
+      }
+      const bytes = await readFile(abs);
+      const version = digest(bytes);
+      let invalid = false;
+      try {
+        new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      } catch {
+        invalid = true;
+      }
+      if (invalid || bytes.includes(0)) {
+        return Response.json(
+          {
+            size: st.size,
+            binary: true,
+            truncated: false,
+            version,
+            readOnly: !root.writable,
+            ...(language ? { language } : {}),
+          },
+          { headers: JSON_HEADERS },
+        );
+      }
+      const truncated = bytes.length > HORIZON_MAX_READ_BYTES;
+      let text = new TextDecoder("utf-8")
+        .decode(truncated ? bytes.subarray(0, HORIZON_MAX_READ_BYTES) : bytes)
+        .replace(/\uFFFD$/, "");
+      if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
+      return Response.json(
+        {
+          size: st.size,
+          text,
+          binary: false,
+          truncated,
+          version,
+          readOnly: !root.writable,
+          ...(language ? { language } : {}),
+        },
+        { headers: JSON_HEADERS },
+      );
+    }
+
+    if (url.pathname === "/desk/files/op" && request.method === "POST") {
+      const body = (await request.json().catch(() => ({}))) as {
+        readonly op?: string;
+        readonly rootId?: string;
+        readonly path?: string;
+        readonly destPath?: string;
+        readonly content?: string;
+        readonly expectedVersion?: string;
+      };
+      const root = resolveRoot(body.rootId);
+      if (!root.writable) {
+        throw new DeskFileError(403, "workspace is read-only under current Horizon authority");
+      }
+      if (!body.rootId || !request.headers.get("content-type")?.startsWith("application/json"))
+        throw new DeskFileError(400, "A workspace and JSON request are required.");
+      if (
+        (body.op === "write" || body.op === "createFile") &&
+        (typeof body.content !== "string" || Buffer.byteLength(body.content) > HORIZON_MAX_READ_BYTES)
+      )
+        throw new DeskFileError(400, "Expected text up to 512 KiB.");
+      return await exclusive(root.path, async () => {
+        const op = body.op;
+        if (op === "createFile") {
+          const rel = cleanRelative(body.path, false);
+          const abs = nodePath.join(root.path, ...rel.split("/"));
+          await assertRealContained(root.path, abs, true);
+          await writeFile(abs, typeof body.content === "string" ? body.content : "", { flag: "wx" }).catch(
+            (e: NodeJS.ErrnoException) => {
+              if (e.code === "EEXIST") throw new DeskFileError(409, "a file with that name already exists");
+              throw new DeskFileError(500, e.message);
+            },
+          );
+          return Response.json({ ok: true, path: rel }, { headers: JSON_HEADERS });
+        }
+        if (op === "createDirectory") {
+          const rel = cleanRelative(body.path, false);
+          const abs = nodePath.join(root.path, ...rel.split("/"));
+          await assertRealContained(root.path, abs, true);
+          await mkdir(abs, { recursive: false }).catch((e: NodeJS.ErrnoException) => {
+            if (e.code === "EEXIST") throw new DeskFileError(409, "a folder with that name already exists");
+            throw new DeskFileError(500, e.message);
+          });
+          return Response.json({ ok: true, path: rel }, { headers: JSON_HEADERS });
+        }
+        if (op === "rename") {
+          const oldRel = cleanRelative(body.path, false);
+          const newRel = cleanRelative(body.destPath, false);
+          const oldAbs = nodePath.join(root.path, ...oldRel.split("/"));
+          const newAbs = nodePath.join(root.path, ...newRel.split("/"));
+          await assertRealContained(root.path, oldAbs, false);
+          await assertRealContained(root.path, newAbs, true);
+          await requireAbsent(newAbs);
+          await checkTree(oldAbs);
+          await rename(oldAbs, newAbs);
+          return Response.json({ ok: true, path: newRel }, { headers: JSON_HEADERS });
+        }
+        if (op === "copy") {
+          const srcRel = cleanRelative(body.path, false);
+          const destRel = cleanRelative(body.destPath, false);
+          const srcAbs = nodePath.join(root.path, ...srcRel.split("/"));
+          const destAbs = nodePath.join(root.path, ...destRel.split("/"));
+          await assertRealContained(root.path, srcAbs, false);
+          await assertRealContained(root.path, destAbs, true);
+          await requireAbsent(destAbs);
+          await checkTree(srcAbs);
+          await cp(srcAbs, destAbs, { recursive: true, errorOnExist: true, force: false });
+          return Response.json({ ok: true, path: destRel }, { headers: JSON_HEADERS });
+        }
+        if (op === "delete") {
+          const rel = cleanRelative(body.path, false);
+          const abs = nodePath.join(root.path, ...rel.split("/"));
+          await assertRealContained(root.path, abs, false);
+          await checkTree(abs);
+          await rm(abs, { recursive: true, force: false });
+          return Response.json({ ok: true, path: rel }, { headers: JSON_HEADERS });
+        }
+        if (op === "write") {
+          const rel = cleanRelative(body.path, false);
+          const abs = nodePath.join(root.path, ...rel.split("/"));
+          await assertRealContained(root.path, abs, false);
+          const info = await lstat(abs);
+          if (!info.isFile() || info.nlink !== 1 || info.size > HORIZON_MAX_READ_BYTES)
+            throw new DeskFileError(403, "Only complete, regular text files can be edited.");
+          const original = await readFile(abs);
+          if (!body.expectedVersion || digest(original) !== body.expectedVersion)
+            throw new DeskFileError(409, "File changed on disk. Your draft is kept.");
+          if (original.includes(0)) throw new DeskFileError(400, "Binary file");
+          const before = new TextDecoder("utf-8", { fatal: true }).decode(original);
+          const content = before.includes("\r\n") ? body.content!.replace(/\r?\n/g, "\r\n") : body.content!;
+          const bytes = Buffer.from((original.subarray(0, 3).toString("hex") === "efbbbf" ? "\ufeff" : "") + content);
+          if (bytes.length > HORIZON_MAX_READ_BYTES || bytes.includes(0))
+            throw new DeskFileError(400, "Expected text up to 512 KiB.");
+          const temp = nodePath.join(nodePath.dirname(abs), ".desk-" + randomUUID());
+          await writeFile(temp, bytes, { flag: "wx", mode: info.mode & 0o777 });
+          try {
+            await assertRealContained(root.path, abs);
+            if (digest(await readFile(abs)) !== body.expectedVersion)
+              throw new DeskFileError(409, "File changed during save.");
+            await rename(temp, abs);
+          } finally {
+            await rm(temp, { force: true });
+          }
+          if (digest(await readFile(abs)) !== digest(bytes))
+            throw new DeskFileError(409, "Could not verify saved file.");
+          return Response.json({ ok: true, version: digest(bytes) }, { headers: JSON_HEADERS });
+        }
+        throw new DeskFileError(400, `unsupported file operation: ${String(op)}`);
+      });
+    }
+
+    return new Response("Not Found", { status: 404, headers: JSON_HEADERS });
+  } catch (err) {
+    if (err instanceof DeskFileError) {
+      return Response.json({ ok: false, error: err.message }, { status: err.status, headers: JSON_HEADERS });
+    }
+    const msg = "Filesystem operation failed. Check permissions and refresh Explorer.";
+    return Response.json({ ok: false, error: msg }, { status: 500, headers: JSON_HEADERS });
+  }
+}

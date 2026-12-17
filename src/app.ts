@@ -1,4 +1,5 @@
 import { serveNotebooks } from "@godspeedai/cognate-ui-astryx/notebooks";
+import { serveDeskFiles } from "./desk/workspace-files.ts";
 import { reconcilePending } from "./capabilities/pending-reconcile.ts";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -4336,6 +4337,12 @@ export async function createApplication(
               return new Response(null, { status: 403 });
             }
             return serveNotebooks(request, runtime.runtime.store, { ...deskWho, scope: "desk:" + caller.tenant });
+          }
+          if (url.pathname.startsWith("/desk/files/")) {
+            if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) {
+              return new Response(null, { status: 403 });
+            }
+            return serveDeskFiles(request, url);
           }
           if (url.pathname === "/desk/state.json" && request.method === "GET") {
             const state = await deskState(url.searchParams);

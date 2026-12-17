@@ -189,3 +189,9 @@ The [normative specification](.agents/specs/horizon.agent.spec.yaml) is the cont
 ---
 
 **Horizon is not where you declare that you have arrived. It is where you see what can actually be done next—and learn from what the world gives back.**
+
+### Desk file access on the compositional workspace branch
+
+The Files tab in the secondary workspace opens Explorer and document tabs beside Freeform or Flow. The device picker works without configuring server roots. To browse a trusted, dedicated project folder on the Desk host, set HORIZON_WORKSPACE_ROOT to its absolute path before starting the server. Multiple roots use the platform path delimiter. Leave HORIZON_WORKSPACE_WRITABLE unset for read-only access. Setting it to 1 permits paired operators to create, rename, move, copy, edit and permanently delete within **all** configured roots. Choose dedicated folders without secrets, private state, nested mounts or untrusted concurrent writers. Never expose a home directory or service state. No root is configured by default. Page agents and presenting mode cannot use these endpoints.
+
+Use Files → Explorer → a file → Edit. Reader keeps the draft. Save checks the original revision, writes and verifies the result. Revert discards the draft. In a composition, select text in the saved reader and choose Insert excerpt. Open in Viewer checks the saved range. A changed file requires a fresh selection. See [.agents/reports/composition/secondary.md](.agents/reports/composition/secondary.md) for scope and reproduction.

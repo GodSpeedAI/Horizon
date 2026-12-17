@@ -226,3 +226,13 @@ li[data-cursor="true"]::before { content:"Current item"; position:absolute; widt
 .pair form { display:grid; gap:.5rem; margin-top:1rem; }
 .pair input { font:inherit; font-size:1.25rem; letter-spacing:.15em; padding:.5rem .6rem; text-transform:uppercase; }
 .pair button { font:inherit; padding:.5rem .8rem; justify-self:start; }
+
+.desk-pane{position:relative;min-height:0;min-width:0;background:var(--panel);border-left:1px solid var(--line)}
+.desk-pane:not([hidden]),.desk-files:not([hidden]),.desk-pane #inspector-panel{display:flex;flex:1;min-height:0;flex-direction:column}
+.desk-pane #inspector-panel{overflow:auto}
+.desk-pane .inspector{border:none}
+.desk-pane textarea.cv-textarea{background:transparent;color:inherit;font:inherit;border:0}
+.desk-info{padding:10px 16px}
+.desk-info button{display:block;text-align:left;margin-bottom:6px}
+@media(min-width:901px){.desk-body[data-pane=open]{grid-template-columns:13rem minmax(0,1fr) min(var(--pane-width),max(290px,100vw - 620px))}.desk-body[data-pane=closed]{grid-template-columns:13rem minmax(0,1fr)}}
+@media(max-width:900px){.desk-body[data-pane]{grid-template-columns:1fr}.desk-pane:not([hidden]){height:65vh}.desk-pane.source-max{height:100dvh}.desk-pane .resize-handle{display:none}}
