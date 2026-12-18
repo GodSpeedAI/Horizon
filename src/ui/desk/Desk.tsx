@@ -186,7 +186,7 @@ export function Desk(props: DeskProps): ReactNode {
               try { localStorage.setItem("horizon.appearance",e.target.value) } catch { /* Session only */ }
             }}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
           </div>
-          {compose && data && !data.status.presenting ? <CompositionWorkspace openFile={(path,resource)=>{go("Files");reveal({path,resource})}} fileSelection={excerpt} reveal={passage=>{go("Files");reveal({passage})}} endpoint={{url:"/desk/notebooks"}} scope={"desk:"+data.status.org} onDiscuss={words=>ask(words)}
+          {compose && data && !data.status.presenting ? <CompositionWorkspace openFile={(path,resource)=>{go("Files");reveal({path,resource})}} fileSelection={excerpt} reveal={passage=>{go("Files");reveal({passage})}} endpoint={{url:"/desk/notebooks",principal:data.status.owner}} scope={"desk:"+data.status.org} onDiscuss={words=>ask(words)}
             proposals={(data.panels?.open??[]).flatMap(panel=>panel.blocks.flatMap(block=>block.kind==="text"?[{source:panel.id+"/"+block.id,text:block.text}]:[]))}
             sources={[...(data.panels?.open??[]).map(panel=>({id:"panel:"+panel.id,label:panel.title,view:<PanelCard panel={panel} io={io.panels} presenting={data.status.presenting}/>})),...data.notes.map(n=>({id:n.note_id,label:n.body.slice(0,48),view:<button onClick={()=>onLink("note",n.note_id)}>{n.body}</button>}))]}/> : view[ui.view]}
           <Composer ui={ui} dispatch={dispatch} io={io} request={request} />

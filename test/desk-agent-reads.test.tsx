@@ -33,6 +33,13 @@ afterAll(async () => {
 });
 
 describe("desk_state and desk_find for an agent", () => {
+  test("the person's page learns the verified notebook owner; an agent's read does not carry it", async () => {
+    const { tenant, actor } = app.application.caller;
+    const person: any = await (await fetch(`${app.base}/desk/state.json`)).json();
+    expect(person.status.owner).toBe(JSON.stringify([tenant, actor.id]));
+    expect((await agentJson("/desk/state.json")).status).not.toHaveProperty("owner");
+  });
+
   test("a note without the flag is not in the state, and one with the flag is", async () => {
     const text = JSON.stringify(await agentJson("/desk/state.json"));
     expect(text).not.toContain("pangolin");

@@ -2100,6 +2100,7 @@ export async function createApplication(
         waiting: waitingCount(decide),
         parts: health.parts,
         keyWarning: health.keyWarning,
+        owner: JSON.stringify([caller.tenant, caller.actor.id]),
         presenting,
         reconciliation: await notRecordedWarnings(store, caller.tenant),
         rulebookWarning: obligationRt !== null && obligationRt.rulebookConnected() === false ? "Rulebook not connected for records: new records are made without a rulebook edition." : null,
