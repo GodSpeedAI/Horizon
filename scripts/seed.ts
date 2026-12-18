@@ -12,6 +12,7 @@
  * It refuses unless HORIZON_SETUP=testing, the test setup's SETUP.json exists and says `testing`. It never touches production
  * or the personal record. GitHub writes go only to the sandbox repository named in `<root>/github.json`.
  */
+import type { Json } from "@godspeedai/cognate-events";
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { hostname, homedir } from "node:os";
@@ -219,7 +220,7 @@ export interface Part {
 
 const DEMO_EXPERT = "horizon-demo-helper";
 const NOT_CONNECTED = "skipped: agent work is not connected (Connect Horizon in the workshop's Settings > Governance & evidence first)";
-const KEYS = ["expert_id", "workspace_id"] as const;
+const KEYS = ["expert_id", "workspace_id", "task_id"] as const;
 
 /** The line range of the `[workshop]` table in the text (header excluded), or null. */
 function workshopRange(lines: readonly string[]): { start: number; end: number } | null {
@@ -231,8 +232,8 @@ function workshopRange(lines: readonly string[]): { start: number; end: number }
 }
 const keyLine = (key: string) => new RegExp(`^\\s*${key}\\s*=`);
 
-/** Sets the two lines in `[workshop]`; every other byte stays. Returns the same text when nothing changes. */
-export function setWorkshopIds(text: string, ids: { expert_id: string; workspace_id: string }): string {
+/** Sets the three lines in `[workshop]`; every other byte stays. Returns the same text when nothing changes. */
+export function setWorkshopIds(text: string, ids: { expert_id: string; workspace_id: string; task_id: string }): string {
   const lines = text.split("\n");
   const range = workshopRange(lines);
   if (range === null) throw new SeedRefused("horizon.toml has no [workshop] section, so the agent cannot be recorded there.");
@@ -251,7 +252,7 @@ export function setWorkshopIds(text: string, ids: { expert_id: string; workspace
   return lines.join("\n");
 }
 
-/** Removes the two lines from `[workshop]`; every other byte stays. */
+/** Removes the three lines from `[workshop]`; every other byte stays. */
 export function clearWorkshopIds(text: string): string {
   const lines = text.split("\n");
   const range = workshopRange(lines);
@@ -259,7 +260,7 @@ export function clearWorkshopIds(text: string): string {
   return lines.filter((l, i) => !(i >= range.start && i < range.end && KEYS.some((k) => keyLine(k).test(l)))).join("\n");
 }
 
-function workshopIdsIn(text: string): { expert_id?: string; workspace_id?: string } {
+function workshopIdsIn(text: string): { expert_id?: string; workspace_id?: string; task_id?: string } {
   const lines = text.split("\n");
   const range = workshopRange(lines);
   const found: Record<string, string> = {};
@@ -292,8 +293,35 @@ export function workshopPart(ctx: Context): Part | null {
   if (w === undefined) return null;
   if (w.access().kind !== "ready") return { name: "workshop agent", present: false, detail: NOT_CONNECTED, skipped: true };
   const ids = existsSync(w.configPath) ? workshopIdsIn(readFileSync(w.configPath, "utf8")) : {};
-  const ok = ids.expert_id === DEMO_EXPERT && !!ids.workspace_id;
+  const ok = ids.expert_id === DEMO_EXPERT && !!ids.workspace_id && !!ids.task_id;
   return { name: "workshop agent", present: ok, detail: ok ? `${DEMO_EXPERT} in workspace ${ids.workspace_id}` : "not recorded in horizon.toml" };
+}
+
+/**
+ * The demo Task agent steps answer to. The workshop runs a case step only for a Task whose criterion the operator approved,
+ * so the seed, which runs with the operator's own key, approves one for this test setup.
+ */
+async function approvedDemoTask(client: { invoke(capability: string, input: Json): Promise<unknown> }, workspaceId: string): Promise<string> {
+  const made = (await withTimeout(client.invoke("task.create", {
+    title: "Seed: agent steps from Horizon",
+    workspaceId,
+    contract: { acceptance: [{ id: "demo-1", kind: "test", description: "The demo workspace is there", required: true }] },
+  }))) as { taskId?: unknown } | null;
+  if (typeof made?.taskId !== "string") throw new Error("the workshop gave the demo task no id");
+  // The new Task can be read a moment after it is made.
+  for (let tries = 0; ; tries++) {
+    try {
+      await withTimeout(client.invoke("task.criterion.approve", {
+        taskId: made.taskId,
+        requirementSource: "seed:horizon-demo",
+        instrument: { identity: "instrument:demo-workspace", revision: "rev-1", executable: "test", controlledInputs: ["-d", "."], materialUnderTest: { identity: "material:demo-workspace", revision: "rev-1" } },
+      }));
+      return made.taskId;
+    } catch (error) {
+      if (tries >= 20 || !/unknown task/i.test(String(error))) throw error;
+      await new Promise((done) => setTimeout(done, 250));
+    }
+  }
 }
 
 export async function seedWorkshop(ctx: Context): Promise<void> {
@@ -311,9 +339,12 @@ export async function seedWorkshop(ctx: Context): Promise<void> {
     const workspaceId = typeof selected?.workspaceId === "string" && selected.workspaceId !== "" ? selected.workspaceId : createHash("sha256").update(`local\u0000${resolve(folder)}`).digest("hex").slice(0, 16);
     await withTimeout(access.client.invoke("expert.save", { expertId: DEMO_EXPERT, name: "Horizon demo helper", specialization: "Small written tasks", instructions: "Do the step you are given and report briefly." }));
     const before = readFileSync(port.configPath, "utf8");
-    const after = setWorkshopIds(before, { expert_id: DEMO_EXPERT, workspace_id: workspaceId });
+    const recorded = workshopIdsIn(before);
+    // The workshop gives a Task its id, so the one recorded for this workspace is used again.
+    const taskId = recorded.task_id && recorded.workspace_id === workspaceId ? recorded.task_id : await approvedDemoTask(access.client, workspaceId);
+    const after = setWorkshopIds(before, { expert_id: DEMO_EXPERT, workspace_id: workspaceId, task_id: taskId });
     if (after !== before) writeFileSync(port.configPath, after);
-    ctx.io.out(`  workshop agent: ${after === before ? "already set up" : `set up "Horizon demo helper" with the workspace ${folder} and recorded both in horizon.toml`}`);
+    ctx.io.out(`  workshop agent: ${after === before ? "already set up" : `set up "Horizon demo helper" with the workspace ${folder} and an approved demo task, and recorded them in horizon.toml`}`);
     if (after !== before) ctx.io.out("  workshop agent: restart the desk so it picks up the new settings.");
     ctx.io.out("  workshop agent: an agent runs only once the workshop has a model chosen (workshop Settings > Models).");
   } catch (error) {
@@ -322,7 +353,7 @@ export async function seedWorkshop(ctx: Context): Promise<void> {
   }
 }
 
-/** Archives the demo agent (when the workshop answers) and removes the two lines from `[workshop]`. The workspace folder is left to setup-clear. */
+/** Archives the demo agent (when the workshop answers) and removes the three lines from `[workshop]`. The workspace folder is left to setup-clear. */
 export async function clearWorkshop(port: WorkshopPort, io: IO): Promise<void> {
   const access = port.access();
   if (access.kind !== "ready") io.out(`  workshop agent: the workshop is not connected, so the agent was not archived there.`);
@@ -339,7 +370,7 @@ export async function clearWorkshop(port: WorkshopPort, io: IO): Promise<void> {
   const after = clearWorkshopIds(before);
   if (after !== before) {
     writeFileSync(port.configPath, after);
-    io.out("  workshop agent: removed expert_id and workspace_id from horizon.toml.");
+    io.out("  workshop agent: removed expert_id, workspace_id and task_id from horizon.toml.");
   }
 }
 

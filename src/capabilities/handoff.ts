@@ -137,7 +137,8 @@ export function handoffItem(draftId: string, text: string, review = false): Reco
     plan_item_id: handoffStepId(draftId),
     name: stepNameOf(text),
     item_kind: "human_task",
-    settlement_criteria: { required_artifacts: [], required_declarations: [] },
+    // The case keeper refuses a step that says nothing about how it is judged. A handed-off step is judged by a person.
+    settlement_criteria: { required_artifacts: [], required_declarations: [], require_approval: true },
     markers: { required: false, review },
   };
 }

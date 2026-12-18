@@ -236,3 +236,8 @@ li[data-cursor="true"]::before { content:"Current item"; position:absolute; widt
 .desk-info button{display:block;text-align:left;margin-bottom:6px}
 @media(min-width:901px){.desk-body[data-pane=open]{grid-template-columns:13rem minmax(0,1fr) min(var(--pane-width),max(290px,100vw - 620px))}.desk-body[data-pane=closed]{grid-template-columns:13rem minmax(0,1fr)}}
 @media(max-width:900px){.desk-body[data-pane]{grid-template-columns:1fr}.desk-pane:not([hidden]){height:65vh}.desk-pane.source-max{height:100dvh}.desk-pane .resize-handle{display:none}}
+/* Answers name objects by long ids, so they wrap instead of running past the pane. */
+.inspect-panel { overflow-wrap:anywhere; }
+.inspect-panel th, .inspect-panel td:nth-of-type(2) { overflow-wrap:normal; }
+.inspect-panel form { display:grid; gap:.6rem; justify-items:start; }
+.inspect-panel form label { display:grid; gap:.25rem; width:100%; }

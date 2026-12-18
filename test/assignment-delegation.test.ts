@@ -674,6 +674,7 @@ describe("#226 desk offer: delegated work is offered only when delegate access i
     const delegatedConfig = (root: string) => ({
       expert_id: "builder",
       workspace_id: "ws-1",
+      task_id: "task-1",
       delegate_principal: DELEGATE,
       delegate_session_id: "session-1",
       delegate_key_path: join(root, "delegate.key"),
