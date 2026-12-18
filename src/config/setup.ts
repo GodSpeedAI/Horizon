@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -110,6 +110,17 @@ export function recordSources(mapping: SetupMapping) {
   ];
 }
 
+/** What `ignite --workshop` leaves in the cell for the workshop it governs. */
+export const WORKSHOP_ENV_FILE = "workshop.json";
+
+/** The governance settings of a workshop this cell governs; none when it governs none. */
+function workshopGovernance(cell: string): Record<string, string> {
+  const path = join(cell, WORKSHOP_ENV_FILE);
+  if (!existsSync(path)) return {};
+  const doc = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+  return Object.fromEntries(Object.entries(doc).filter((entry): entry is [string, string] => entry[0].startsWith("COGNATE_") && typeof entry[1] === "string"));
+}
+
 /** `KEY=VALUE` environment for one service (or all of them), used by `eval "$(setup-env.ts ...)"`. */
 export function setupEnv(name: SetupName, service?: SetupService, env: SetupEnvSource = process.env): Record<string, string> {
   const m = setupMapping(name, env);
@@ -122,6 +133,8 @@ export function setupEnv(name: SetupName, service?: SetupService, env: SetupEnvS
     PORT: String(m.workshopPort),
     COGNATE_PG0_NAME: m.workshopDatabase,
     ...(Bun.which("realitytrace") ? { SXR_BIN: Bun.which("realitytrace")! } : {}),
+    ...(Bun.which("swe-seed") ? { COGNATE_SWE_SEED_BIN: Bun.which("swe-seed")! } : {}),
+    ...workshopGovernance(m.cell),
   };
   const horizon: Record<string, string> = {
     HORIZON_CONFIG: m.config,
