@@ -4333,7 +4333,13 @@ export async function createApplication(
           if (url.pathname === "/desk" && request.method === "GET") return deskPage();
           if (url.pathname === "/desk/app.js" && request.method === "GET") return deskAsset("app.js");
           if (url.pathname === "/desk/app.css" && request.method === "GET") return deskAsset("app.css");
-          if (url.pathname === "/desk/notebooks") {
+          if (url.pathname === "/desk/notebooks" && request.method === "GET") {
+            if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) {
+              return new Response(null, { status: 403 });
+            }
+            return serveNotebooks(request, runtime.runtime.store, { ...deskWho, scope: "desk:" + caller.tenant });
+          }
+          if (url.pathname === "/desk/notebooks" && request.method === "POST") {
             if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) {
               return new Response(null, { status: 403 });
             }

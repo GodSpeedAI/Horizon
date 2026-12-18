@@ -110,12 +110,12 @@ export function DeskFiles({ request, active, scope, devicePane, deviceDirty, onH
         });
         await readJsonOrThrow(res);
       },
-      async delete(root, relPath) {
+      async delete(root, relPath, _kind, expectedVersion) {
         const res = await fetch("/desk/files/op", {
           method: "POST",
           credentials: "same-origin",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ op: "delete", rootId: root.id, path: relPath }),
+          body: JSON.stringify({ op: "delete", rootId: root.id, path: relPath, expectedVersion }),
         });
         await readJsonOrThrow(res);
       },

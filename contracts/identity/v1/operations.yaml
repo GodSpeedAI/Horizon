@@ -204,6 +204,22 @@ operations:
         route; none of them changes what the world is, only which part of it is shown.
     - { id: horizon.case.read, binding: candidate }
     - { id: horizon.evidence.read, binding: candidate }
+    - id: horizon.notebook.read
+      binding: verified
+      routes: ["GET /desk/notebooks"]
+      params_schema: params.horizon_notebook_read
+      note: >-
+        The composition workspace's notebooks. The read answers the caller's own rows in the
+        desk's scope. It is refused to an agent on the page and while the desk is presenting.
+    - id: horizon.files.read
+      binding: verified
+      routes: ["GET /desk/files/roots", "GET /desk/files/list", "GET /desk/files/read"]
+      params_schema: params.horizon_files_read
+      note: >-
+        The Explorer's reads: the workspace roots the operator configured, one folder's entries,
+        and one file's text with its revision. A path that leaves its root, a link, and a
+        protected folder are refused. The read is refused to an agent on the page and while the
+        desk is presenting.
     - { id: horizon.economics.read, binding: verified, routes: ["GET /desk/economics"], params_schema: params.horizon_economics_read }
     - id: horizon.inspect.focus
       binding: verified
@@ -342,6 +358,14 @@ operations:
     - { id: device.surface.intent.commit, binding: verified, routes: ["POST /m/api/command"], executor: device_credential, caller_authentication: device_passkey_assertion, params_schema: params.device_surface_intent_commit, note: "The phone's own commit row, and it is refused. The device credential proves which enrolled device is at the route, never which person is holding it, and the commit runs under the person's own principal: there is no device-attributed delegation from an operator at this freeze, so the phone's move cannot be committed from the phone. It is refused rather than run as the operator, because that would substitute an operator actor for the device caller." }
     - { id: horizon.note.save, binding: verified, routes: ["POST /desk/note"], params_schema: params.horizon_note_save }
     - { id: horizon.note.remove, binding: candidate }
+    - id: horizon.notebook.save
+      binding: verified
+      routes: ["POST /desk/notebooks"]
+      params_schema: params.horizon_notebook_save
+      note: >-
+        The caller saves their own notebook row. The save names the version it was made from, and
+        a row that moved since is refused. It is refused to an agent on the page and while the
+        desk is presenting.
     - { id: horizon.draft.save, binding: verified, routes: ["POST /desk/draft"], params_schema: params.horizon_draft_save }
     - { id: horizon.conversation.discard, binding: verified, routes: ["POST /desk/conversation/discard"], params_schema: params.horizon_conversation_discard }
     - id: horizon.case.open
@@ -599,6 +623,17 @@ operations:
       code_ops: ["human.pin"]
       params_schema: params.owner_pin
       ownership: person_owns_board
+    - id: horizon.files.change
+      binding: verified
+      routes: ["POST /desk/files/op"]
+      params_schema: params.horizon_files_change
+      note: >-
+        The Explorer's changes to the configured workspace: create, write, rename, copy and delete.
+        The row is P2 rather than P1 because a delete removes a file or a folder from disk and
+        Horizon keeps nothing to restore it from. The effect is local to the folder the operator
+        configured and opened for writing, so no other principal owns the target. Every root is
+        read-only until the deployment sets HORIZON_WORKSPACE_WRITABLE. A write names the revision
+        it was made from, and a delete that names one is refused when the file changed since.
     - id: workspace.label
       binding: verified
       routes: ["POST /desk/label"]
@@ -1287,6 +1322,16 @@ live_enforcement:
       enforced_today: true
       enforced_by: "The session revoked is the one the caller presented, resolved from its own cookie."
       missing: []
+    - id: horizon.notebook.read
+      caller_path: human_session
+      enforced_today: true
+      enforced_by: "The paired desk session cookie. The read reaches the caller's own notebooks and writes nothing."
+      missing: []
+    - id: horizon.files.read
+      caller_path: human_session
+      enforced_today: true
+      enforced_by: "The paired desk session cookie, and containment in the configured workspace roots. It writes nothing."
+      missing: []
     - id: horizon.economics.read
       caller_path: human_session
       enforced_today: true
@@ -1401,6 +1446,11 @@ live_enforcement:
       caller_path: human_session
       enforced_today: true
       enforced_by: "The paired desk session cookie; the note is the caller's own."
+      missing: []
+    - id: horizon.notebook.save
+      caller_path: human_session
+      enforced_today: true
+      enforced_by: "The paired desk session cookie; the notebook is the caller's own, and a stale version is refused."
       missing: []
     - id: horizon.draft.save
       caller_path: human_session
@@ -1565,6 +1615,17 @@ live_enforcement:
       enforced_today: false
       refused_today: false
       enforced_by: "The paired desk session cookie only. The pin is written immediately."
+      missing: [durable_principal_binding, evidence_A3_UV, authority_cognate_local_continuation, pending_record]
+      required_stage: "Stage 0B"
+      production_stage: "Stage 3"
+    - id: horizon.files.change
+      caller_path: human_session
+      enforced_today: false
+      refused_today: false
+      enforced_by: >-
+        The paired desk session cookie, containment in the configured workspace roots, and the
+        deployment's write setting, which is off by default. With it on, the change is made
+        immediately.
       missing: [durable_principal_binding, evidence_A3_UV, authority_cognate_local_continuation, pending_record]
       required_stage: "Stage 0B"
       production_stage: "Stage 3"

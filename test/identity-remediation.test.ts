@@ -55,6 +55,7 @@ const BINDING_FILES = [
   "src/remote/server.ts",
   "src/ui/desk/panels-model.ts",
   "src/domain/note.ts",
+  "src/desk/workspace-files.ts",
 ] as const;
 
 const CONSISTENCY_FILES = [

@@ -89,7 +89,11 @@ describe("Horizon /desk/files operator-only workspace API", () => {
     expect((await app.post("/desk/files/op", {op:"write",expectedVersion,rootId,path:"docs/copy.md",content:"oops"})).status).toBe(409);
     expect(await readFile(join(dir, "docs", "copy.md"), "utf8")).toBe("v2");
 
-    expect((await app.post("/desk/files/op", { op: "delete", rootId, path: "docs/copy.md" })).status).toBe(200);
+    // A delete carries the revision the person confirmed: the earlier one no longer names this file.
+    expect((await app.post("/desk/files/op", { op: "delete", rootId, path: "docs/copy.md", expectedVersion })).status).toBe(409);
+    expect(await readFile(join(dir, "docs", "copy.md"), "utf8")).toBe("v2");
+    const confirmed = (await app.get("/desk/files/read?path=docs/copy.md") as { version: string }).version;
+    expect((await app.post("/desk/files/op", { op: "delete", rootId, path: "docs/copy.md", expectedVersion: confirmed })).status).toBe(200);
     const afterDel = await fetch(`${app.base}/desk/files/read?path=docs/copy.md`);
     expect(afterDel.status).toBe(404);
   });

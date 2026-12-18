@@ -397,6 +397,9 @@ export async function serveDeskFiles(
           const abs = nodePath.join(root.path, ...rel.split("/"));
           await assertRealContained(root.path, abs, false);
           await checkTree(abs);
+          // The person confirmed the revision they were shown. A file replaced since is not the one they agreed to remove.
+          if (body.expectedVersion !== undefined && digest(await readFile(abs)) !== body.expectedVersion)
+            throw new DeskFileError(409, "File changed since you confirmed. Nothing was deleted.");
           await rm(abs, { recursive: true, force: false });
           return Response.json({ ok: true, path: rel }, { headers: JSON_HEADERS });
         }
