@@ -18,7 +18,7 @@ export const note = (n: number, over: Partial<NoteView> = {}): NoteView => ({
 });
 
 export function deskState(over: Partial<DeskState> = {}, notes: readonly NoteView[] = [note(1), note(2), note(3)]): DeskState {
-  const health = partsOf({ rules: true, cases: true, records: false, workshop: { state: "missing", days_left: null } });
+  const health = partsOf({ rules: true, cases: true, records: false, workshop: { state: "missing", days_left: null }, library: false });
   return {
     rev: "r1",
     today: "2026-11-06",

@@ -272,6 +272,8 @@ export interface PartsInput {
   readonly cases: boolean;
   readonly records: boolean;
   readonly workshop: { readonly state: "missing" | "empty" | "unsafe" | "ok" | "expiring" | "expired"; readonly days_left: number | null };
+  /** Whether the reference library answered when it was last asked. */
+  readonly library: boolean;
 }
 
 /** Per-part health in plain words. "Not connected" is the only phrase for a missing part. */
@@ -287,7 +289,7 @@ export function partsOf(input: PartsInput): { readonly parts: DeskPart[]; readon
     keyWarning = `The access key for agent work runs out in ${days} ${days === 1 ? "day" : "days"}.`;
   }
   return {
-    parts: [part("Rules", input.rules), part("Cases", input.cases), part("Records", input.records), part("Agent work", workshopUp), part("Reference library", false)],
+    parts: [part("Rules", input.rules), part("Cases", input.cases), part("Records", input.records), part("Agent work", workshopUp), part("Reference library", input.library)],
     keyWarning,
   };
 }

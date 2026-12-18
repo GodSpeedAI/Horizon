@@ -95,7 +95,7 @@ import {
 } from "./ui/workspace/model.ts";
 import { debuggerView, inspect, missingRetrieval } from "./ui/workspace/inspect.ts";
 import type { ContextKernelAdapter, ContextReferenceAnswer } from "./adapters/context-kernel.ts";
-import { CONTEXT_REFERENCE } from "./capabilities/context.ts";
+import { CONTEXT_REFERENCE, contextAdapterOf, contextLiveness } from "./capabilities/context.ts";
 import { fdeDebuggerValues } from "./adapters/fde-view.ts";
 import { fdePathsFromEnv, readFdeSources, type FdeSourcePaths } from "./adapters/fde-sources.ts";
 import { runDebugger, DEBUGGER_OPERATIONS, type DebuggerArguments, type DebuggerOperation, type DebuggerSources } from "./domain/debugger.ts";
@@ -729,6 +729,10 @@ export async function createApplication(
     settlementConfigured: governance.mode === "sea-forge" && realityTrace !== undefined,
     now: () => new Date(),
   };
+  // One adapter serves retrieval (through its capability) and the desk's status line.
+  const contextAdapter = options.contextAdapter ?? contextAdapterOf(loaded.config.context_kernel);
+  const library = contextLiveness(contextAdapter);
+  void library.refresh();
   // The runtime uses the store opened above (and locked, when writable) instead of opening its own.
   const runtime: HorizonRuntime = await createHorizonRuntime(loaded.config, world, {
     caller,
@@ -736,7 +740,7 @@ export async function createApplication(
     store: deskStore,
     components: [navigationIntentComponent(frames)],
     agents: [structuralObservationAgent(frames), navigationCommitAgent(() => runtime.runtime.store, { bindingFor, deps: obligationDeps })],
-    ...(options.contextAdapter === undefined ? {} : { contextAdapter: options.contextAdapter }),
+    ...(contextAdapter === null ? {} : { contextAdapter }),
     governance,
     // The observation commits with the governed invocation itself (the outbox), so it cannot be lost.
     ...(realityTrace ? { outboxFor: observationOutbox(NAVIGATION_INTENT_COMMIT.id) } : {}),
@@ -2081,7 +2085,7 @@ export async function createApplication(
     const keeperOpen = casesNow.find((c) => c.source === "case keeper" && (c.state === "Running" || c.state === "Waiting for your approval")) ?? null;
     const presenting = await presentingOn(store, caller.tenant, caller.actor.id);
     const workshop = loaded.config.workshop ? keyState(loaded.config.workshop, now) : ({ state: "missing", days_left: null } as const);
-    const health = partsOf({ rules: world.worldRef !== "", cases: status.governed, records: recordSources.length > 0 || status.realitytrace, workshop: { state: workshop.state, days_left: "days_left" in workshop ? workshop.days_left : null } });
+    const health = partsOf({ rules: world.worldRef !== "", cases: status.governed, records: recordSources.length > 0 || status.realitytrace, workshop: { state: workshop.state, days_left: "days_left" in workshop ? workshop.days_left : null }, library: library.connected() });
     const sources = sourcesOf({ cases: status.governed, agentWork: workshop.state === "ok" || workshop.state === "expiring", records: recordSources.length > 0 || status.realitytrace });
     const allMoves = await recentMoves();
     const moves = status.governed ? allMoves : [];
