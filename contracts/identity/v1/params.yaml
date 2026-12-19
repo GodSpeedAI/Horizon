@@ -186,8 +186,9 @@ schemas:
       - { name: expectedVersion, type: string, optional: true }
     rule: >-
       One change inside one configured workspace root. `destPath` is the target of a rename or a
-      copy. `content` is the text a create or a write stores. `expectedVersion` is the revision the
-      caller was shown: a write requires it, a delete that carries it is conditional on it.
+      copy, which require it. `content` is the text a create or a write stores, and both require it.
+      `expectedVersion` is the revision the caller was shown: a write and the delete of a file
+      require it, and change nothing when the file has another revision by then.
   params.workspace_label:
     fields:
       - { name: session_id, wire: session, type: string }
@@ -862,10 +863,10 @@ schemas:
     fields:
       - { name: name, type: string }
       - { name: raw, type: string }
-      - { name: version, type: uint64 }
+      - { name: version, type: integer }
     rule: >-
       A notebook save stores the caller's own document. `version` is the stored version it was made
-      from, and zero for a document that is not stored yet.
+      from, never negative, and zero for a document that is not stored yet.
   params.horizon_draft_save:
     fields:
       - { name: draft_id, type: string }

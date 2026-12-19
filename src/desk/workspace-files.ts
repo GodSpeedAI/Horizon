@@ -12,7 +12,8 @@
  *   (`HORIZON_WORKSPACE_WRITABLE=1`).
  */
 import { createHash, randomUUID } from "node:crypto";
-import { cp, lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { createReadStream } from "node:fs";
+import { cp, lstat, mkdir, open, readdir, readFile, realpath, rename, rm, stat } from "node:fs/promises";
 import * as nodePath from "node:path";
 
 export const HORIZON_MAX_LIST_ENTRIES = 500;
@@ -59,7 +60,7 @@ function languageFor(name: string): string | undefined {
 
 function underOrEqual(target: string, parent: string): boolean {
   const rel = nodePath.relative(nodePath.resolve(parent), nodePath.resolve(target));
-  return rel === "" || (!rel.startsWith("..") && !nodePath.isAbsolute(rel));
+  return rel !== ".." && !rel.startsWith(`..${nodePath.sep}`) && !nodePath.isAbsolute(rel);
 }
 
 function cleanRelative(raw: unknown, allowEmpty: boolean): string {
@@ -141,15 +142,36 @@ function digest(data: string | Uint8Array) {
   return createHash("sha256").update(data).digest("hex");
 }
 
-const pending = new Set<string>();
-async function exclusive<T>(path: string, action: () => Promise<T>): Promise<T> {
-  if (pending.has(path)) throw new DeskFileError(409, "Another change is in progress. Retry after it finishes.");
-  pending.add(path);
+let changing = false;
+/** One change at a time for the whole desk. Roots may overlap, so a lock for each root would let two changes meet in one file. */
+async function exclusive<T>(action: () => Promise<T>): Promise<T> {
+  if (changing) throw new DeskFileError(409, "Another change is in progress. Retry after it finishes.");
+  changing = true;
   try {
     return await action();
   } finally {
-    pending.delete(path);
+    changing = false;
   }
+}
+
+/** Writes a file that must not exist yet. A write that fails part way leaves nothing behind. */
+async function writeNew(path: string, bytes: string | Buffer, mode?: number): Promise<void> {
+  const file = await open(path, "wx", mode);
+  try {
+    await file.writeFile(bytes);
+  } catch (error) {
+    await rm(path, { force: true });
+    throw error;
+  } finally {
+    await file.close();
+  }
+}
+
+/** The revision of a file of any size, read in pieces. */
+async function fileDigest(path: string): Promise<string> {
+  const hash = createHash("sha256");
+  for await (const piece of createReadStream(path)) hash.update(piece as Buffer);
+  return hash.digest("hex");
 }
 
 async function requireAbsent(path: string) {
@@ -278,6 +300,7 @@ export async function serveDeskFiles(
             size: st.size,
             binary: false,
             truncated: true,
+            version: await fileDigest(abs),
             readOnly: !root.writable,
             ...(language ? { language } : {}),
           },
@@ -306,9 +329,8 @@ export async function serveDeskFiles(
         );
       }
       const truncated = bytes.length > HORIZON_MAX_READ_BYTES;
-      let text = new TextDecoder("utf-8")
-        .decode(truncated ? bytes.subarray(0, HORIZON_MAX_READ_BYTES) : bytes)
-        .replace(/\uFFFD$/, "");
+      // A cut can fall inside a character. In stream mode the decoder holds that piece back, and a real U+FFFD stays.
+      let text = new TextDecoder("utf-8").decode(truncated ? bytes.subarray(0, HORIZON_MAX_READ_BYTES) : bytes, { stream: truncated });
       if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
       return Response.json(
         {
@@ -325,7 +347,9 @@ export async function serveDeskFiles(
     }
 
     if (url.pathname === "/desk/files/op" && request.method === "POST") {
-      const body = (await request.json().catch(() => ({}))) as {
+      const parsed: unknown = await request.json().catch(() => null);
+      if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new DeskFileError(400, "A JSON object is required.");
+      const body = parsed as {
         readonly op?: string;
         readonly rootId?: string;
         readonly path?: string;
@@ -344,13 +368,13 @@ export async function serveDeskFiles(
         (typeof body.content !== "string" || Buffer.byteLength(body.content) > HORIZON_MAX_READ_BYTES)
       )
         throw new DeskFileError(400, "Expected text up to 512 KiB.");
-      return await exclusive(root.path, async () => {
+      return await exclusive(async () => {
         const op = body.op;
         if (op === "createFile") {
           const rel = cleanRelative(body.path, false);
           const abs = nodePath.join(root.path, ...rel.split("/"));
           await assertRealContained(root.path, abs, true);
-          await writeFile(abs, typeof body.content === "string" ? body.content : "", { flag: "wx" }).catch(
+          await writeNew(abs, typeof body.content === "string" ? body.content : "").catch(
             (e: NodeJS.ErrnoException) => {
               if (e.code === "EEXIST") throw new DeskFileError(409, "a file with that name already exists");
               throw new DeskFileError(500, e.message);
@@ -398,8 +422,11 @@ export async function serveDeskFiles(
           await assertRealContained(root.path, abs, false);
           await checkTree(abs);
           // The person confirmed the revision they were shown. A file replaced since is not the one they agreed to remove.
-          if (body.expectedVersion !== undefined && digest(await readFile(abs)) !== body.expectedVersion)
-            throw new DeskFileError(409, "File changed since you confirmed. Nothing was deleted.");
+          if ((await lstat(abs)).isFile()) {
+            if (typeof body.expectedVersion !== "string") throw new DeskFileError(400, "Deleting a file needs the revision you confirmed. Open it first. Nothing was deleted.");
+            if ((await fileDigest(abs)) !== body.expectedVersion)
+              throw new DeskFileError(409, "File changed since you confirmed. Nothing was deleted.");
+          }
           await rm(abs, { recursive: true, force: false });
           return Response.json({ ok: true, path: rel }, { headers: JSON_HEADERS });
         }
@@ -420,7 +447,7 @@ export async function serveDeskFiles(
           if (bytes.length > HORIZON_MAX_READ_BYTES || bytes.includes(0))
             throw new DeskFileError(400, "Expected text up to 512 KiB.");
           const temp = nodePath.join(nodePath.dirname(abs), ".desk-" + randomUUID());
-          await writeFile(temp, bytes, { flag: "wx", mode: info.mode & 0o777 });
+          await writeNew(temp, bytes, info.mode & 0o777);
           try {
             await assertRealContained(root.path, abs);
             if (digest(await readFile(abs)) !== body.expectedVersion)

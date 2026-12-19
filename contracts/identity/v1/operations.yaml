@@ -1071,6 +1071,16 @@ dispatch:
       human.open: human.panel.open
       human.close: human.panel.close
     unknown_action: PX
+  - route: "POST /desk/files/op"
+    action_field: op
+    actions:
+      createFile: horizon.files.change
+      createDirectory: horizon.files.change
+      rename: horizon.files.change
+      copy: horizon.files.change
+      delete: horizon.files.change
+      write: horizon.files.change
+    unknown_action: PX
   - route: "POST /desk/decide"
     action_field: choice
     # The card kind is resolved by the server from the card the body names, never from the body.

@@ -1,17 +1,20 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { startDeskApp, type DeskApp } from "./support/desk-app.ts";
 
+const before = { HORIZON_WORKSPACE_ROOT: process.env.HORIZON_WORKSPACE_ROOT, HORIZON_WORKSPACE_WRITABLE: process.env.HORIZON_WORKSPACE_WRITABLE };
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
-  delete process.env.HORIZON_WORKSPACE_ROOT;
-  delete process.env.HORIZON_WORKSPACE_WRITABLE;
+  for (const [key, value] of Object.entries(before)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
   while (cleanups.length > 0) await cleanups.pop()!();
 });
 
-async function withWorkspaceApp(writable = false): Promise<{ app: DeskApp; dir: string }> {
+async function withWorkspaceApp(writable = false, inner: readonly string[] = []): Promise<{ app: DeskApp; dir: string }> {
   const base = await mkdtemp(join(tmpdir(), "horizon-files-"));
   const dir = join(base, "ws");
   const outside = join(base, "outside");
@@ -24,8 +27,9 @@ async function withWorkspaceApp(writable = false): Promise<{ app: DeskApp; dir: 
   await writeFile(join(outside, "secret.txt"), "top secret");
   await symlink(join(outside, "secret.txt"), join(dir, "escape.txt"));
 
-  process.env.HORIZON_WORKSPACE_ROOT = dir;
+  process.env.HORIZON_WORKSPACE_ROOT = [dir, ...inner.map((name) => join(dir, name))].join(delimiter);
   if (writable) process.env.HORIZON_WORKSPACE_WRITABLE = "1";
+  else delete process.env.HORIZON_WORKSPACE_WRITABLE;
   const app = await startDeskApp();
   cleanups.push(async () => {
     await app.stop();
@@ -96,5 +100,42 @@ describe("Horizon /desk/files operator-only workspace API", () => {
     expect((await app.post("/desk/files/op", { op: "delete", rootId, path: "docs/copy.md", expectedVersion: confirmed })).status).toBe(200);
     const afterDel = await fetch(`${app.base}/desk/files/read?path=docs/copy.md`);
     expect(afterDel.status).toBe(404);
+  });
+
+  test("keeps odd names and characters, and refuses a delete that names no revision", async () => {
+    const { app, dir } = await withWorkspaceApp(true);
+    const rootId = ((await app.get("/desk/files/roots")) as { roots: { id: string }[] }).roots[0]!.id;
+    const op = (body: unknown) => app.post("/desk/files/op", body as Record<string, unknown>);
+
+    await writeFile(join(dir, "..notes.txt"), "dots");
+    expect((await app.get("/desk/files/read?path=..notes.txt") as { text: string }).text).toBe("dots");
+
+    // A real replacement character at the end is text; only a character cut by the size limit is left out.
+    await writeFile(join(dir, "mark.txt"), "a\uFFFD");
+    expect((await app.get("/desk/files/read?path=mark.txt") as { text: string }).text).toBe("a\uFFFD");
+    await writeFile(join(dir, "long.txt"), "x".repeat(512 * 1024 - 1) + "é");
+    const long = (await app.get("/desk/files/read?path=long.txt")) as { text: string; truncated: boolean };
+    expect([long.truncated, long.text.length, long.text.endsWith("x")]).toEqual([true, 512 * 1024 - 1, true]);
+
+    expect((await op({ op: "delete", rootId, path: "mark.txt" })).status).toBe(400);
+    expect(await readFile(join(dir, "mark.txt"), "utf8")).toBe("a\uFFFD");
+    expect((await op({ op: "delete", rootId, path: "src" })).status).toBe(200);
+
+    // A file too large to show still has a revision to confirm.
+    await writeFile(join(dir, "huge.bin"), Buffer.alloc(16 * 1024 * 1024 + 1));
+    const huge = (await app.get("/desk/files/read?path=huge.bin")) as { version: string };
+    expect((await op({ op: "delete", rootId, path: "huge.bin", expectedVersion: huge.version })).status).toBe(200);
+
+    expect((await op(null)).status).toBe(400);
+  });
+
+  test("one change at a time, also between a root and a folder inside it that is a root too", async () => {
+    const { app, dir } = await withWorkspaceApp(true, ["src"]);
+    const roots = ((await app.get("/desk/files/roots")) as { roots: { id: string }[] }).roots;
+    await writeFile(join(dir, "src", "shared.txt"), "one");
+    const expectedVersion = ((await app.get("/desk/files/read?path=src/shared.txt")) as { version: string }).version;
+    const save = (rootId: string, path: string, content: string) => app.post("/desk/files/op", { op: "write", rootId, path, content, expectedVersion });
+    const results = await Promise.all([save(roots[0]!.id, "src/shared.txt", "two"), save(roots[1]!.id, "shared.txt", "three")]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
   });
 });

@@ -857,7 +857,7 @@ The frozen parameter schemas are:
 | `params.horizon_navigation_intent_commit` | `operation_ref:string`, `expected_outcome:json|null?` |
 | `params.horizon_surface_intent_commit` | `transport:"gui"\|"cli"\|"mcp"`, `node_id:string?`, `operation:string?`, `frame_id:string?`, `intent_id:string?` |
 | `params.horizon_note_save` | `body:string`, `case_ref:string|null?`, `tags:string_array?`, `links:object_array?`, `note_id:string?`, `shared_with_agents:boolean?` |
-| `params.horizon_notebook_save` | `name:string`, `raw:string`, `version:uint64` |
+| `params.horizon_notebook_save` | `name:string`, `raw:string`, `version:integer` |
 | `params.horizon_draft_save` | `draft_id:string`, `text:string`, `mode:string?` |
 | `params.horizon_conversation_discard` | `row_id:string` |
 | `params.horizon_case_open` | `purpose:string?`, `template_ref:string` |

@@ -121,6 +121,17 @@ function workshopGovernance(cell: string): Record<string, string> {
   return Object.fromEntries(Object.entries(doc).filter((entry): entry is [string, string] => entry[0].startsWith("COGNATE_") && typeof entry[1] === "string"));
 }
 
+/** What `ignite --workshop` writes there. A shell that was set up for a governed workshop must lose these when the setup governs none. */
+export const WORKSHOP_GOVERNANCE_KEYS = [
+  "COGNATE_GOVERNANCE",
+  "COGNATE_SEA_FORGE_SOCKET",
+  "COGNATE_WORLD_REF",
+  "COGNATE_SEA_FORGE_OPERATOR",
+  "COGNATE_REALITYTRACE_BIN",
+  "COGNATE_REALITYTRACE_DATA_HOME",
+  "COGNATE_REALITYTRACE_STATE_HOME",
+] as const;
+
 /** `KEY=VALUE` environment for one service (or all of them), used by `eval "$(setup-env.ts ...)"`. */
 export function setupEnv(name: SetupName, service?: SetupService, env: SetupEnvSource = process.env): Record<string, string> {
   const m = setupMapping(name, env);
@@ -128,14 +139,14 @@ export function setupEnv(name: SetupName, service?: SetupService, env: SetupEnvS
     HORIZON_SETUP: name,
     ...(env.HORIZON_SETUPS_BASE?.trim() ? { HORIZON_SETUPS_BASE: env.HORIZON_SETUPS_BASE.trim() } : {}),
   };
-  const workbench: Record<string, string> = {
+  const workbench = (): Record<string, string> => ({
     COGNATE_WORKBENCH_HOME: m.workbench,
     PORT: String(m.workshopPort),
     COGNATE_PG0_NAME: m.workshopDatabase,
     ...(Bun.which("realitytrace") ? { SXR_BIN: Bun.which("realitytrace")! } : {}),
     ...(Bun.which("swe-seed") ? { COGNATE_SWE_SEED_BIN: Bun.which("swe-seed")! } : {}),
     ...workshopGovernance(m.cell),
-  };
+  });
   const horizon: Record<string, string> = {
     HORIZON_CONFIG: m.config,
     SEA_FORGE_ROOT: m.cell,
@@ -148,8 +159,9 @@ export function setupEnv(name: SetupName, service?: SetupService, env: SetupEnvS
     HORIZON_CONFIG: m.config,
     HORIZON_CONNECTOR_HEARTBEAT: join(m.run, "connector.heartbeat"),
   };
-  const byService = { workbench, horizon, connector };
-  const chosen = service ? byService[service] : { ...workbench, ...horizon, ...connector };
+  // Only the Workbench reads the cell's workshop file, so a broken one does not stop the other services.
+  const byService = { workbench, horizon: () => horizon, connector: () => connector };
+  const chosen = service ? byService[service]() : { ...workbench(), ...horizon, ...connector };
   return { ...common, ...chosen };
 }
 

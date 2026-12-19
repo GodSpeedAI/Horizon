@@ -159,7 +159,7 @@ Options:
 
 - `bun run ignite --approve-commits`: on the first run, writes a policy where every commit waits for your approval. Use it to see escalation end to end.
 - `bun run ignite --cell DIR`: uses a different cell, for example a throwaway one for experiments.
-- `bun run ignite --workshop DIR`: also governs the Workbench checkout at `DIR` from this cell, so both products share one authority, ledger and record keeper. It needs `domainforge` on your PATH. Start the Workbench with the settings `bun run scripts/setup-env.ts <setup> --service workbench` prints.
+- `bun run ignite --unisolated-development --cell "$HOME/.horizon/setups/testing/cell" --workshop DIR`: also governs the Workbench checkout at `DIR` from the cell of your `testing` setup, so both products share one authority, ledger and record keeper. It needs `domainforge` on your PATH, and works only in development mode. Start the Workbench with the settings `bun run scripts/setup-env.ts testing --service workbench` prints: it reads them from that same cell.
 
 ## Step 8. Your first governed move
 

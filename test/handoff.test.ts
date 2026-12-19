@@ -92,6 +92,8 @@ beforeAll(async () => {
       case "case_advance":
         advances.push(r);
         return advanceFails ? { json: { ok: false, error_class: "advance_failed", error: "the case keeper could not start it" } } : { json: { ok: true } };
+      case "case_get_overview":
+        return { json: { case_id: CASE, case_state: "active", digest: { ref: `case:${CASE}`, expected_digest: digestOf(plan) } } };
       case "case_get_horizon":
         return { json: { case_id: CASE, case_state: "active", items: plan.map((id) => ({ plan_item_id: id, name: names.get(id) ?? `Step ${id}`, item_kind: "human_task", execution: "pending", settlement: "unsettled" })) } };
       default:
@@ -278,10 +280,23 @@ describe("Hand off", () => {
     expect(other.body.preview.draft_id).not.toBe(draftId);
     expect(other.body.preview.also_starts.map((o: any) => o.name)).toEqual(["Check the sign-in page"]);
 
+    // The page that still shows the old draft changes nothing about the new one.
+    const { draftId: current } = await draft();
+    expect((await preview(draftId, "Order paper")).status).toBe(409);
+    expect((await draft()).draftId).toBe(current);
+
+    // Words that differ only after the part shown as the step's name are other words too.
+    expect((await send({ draft_id: draftId, text: "Check the sign-in  page", plan_precondition: first.body.preview.plan_precondition })).status).toBe(409);
+    expect(advances).toHaveLength(0);
+
     // The same words: the landed step is started and given to an agent, and nothing is added.
     const again = await preview(draftId, "Check the sign-in page");
     expect(again.body.preview).toMatchObject({ draft_id: draftId, step_id: plan[0], also_starts: [] });
     expect(again.body.preview.check).toContain("already in the case");
+    // It is tied to the case as it was shown: a case that changed since is looked at again before anything starts.
+    const elsewhere = await send({ draft_id: draftId, text: "Check the sign-in page", plan_precondition: { ref: `case:${CASE}`, expected_digest: "sha256:older" }, assign: true });
+    expect([elsewhere.status, elsewhere.body.outcome]).toEqual([409, "preview_out_of_date"]);
+    expect(advances).toHaveLength(0);
     const sent = await send({ draft_id: draftId, text: "Check the sign-in page", plan_precondition: again.body.preview.plan_precondition, assign: true });
     expect(sent.status).toBe(200);
     expect(sent.body.assigned.done).toBe(true);

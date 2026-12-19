@@ -151,7 +151,8 @@ export function Desk(props: DeskProps): ReactNode {
     decide: <Decide {...viewProps} confirm={confirm} release={release} {...(props.nowMs === undefined ? {} : { nowMs: props.nowMs })} />,
     work: <Work {...viewProps} saveLabel={io.saveLabel} startCase={io.startCase} />,
   };
-  const [compose, composing] = useState(false)
+  const compose = ui.composing;
+  const composing = (on: boolean): void => dispatch({ type: "compose", on });
   const [tab,selectTab]=useState("Inspector");
   const [visible,show]=useState(true);
   const [expanded,expand]=useState(false);
@@ -161,7 +162,7 @@ export function Desk(props: DeskProps): ReactNode {
   const [excerpt,insert]=useState<FileSelection & {consume:()=>void}>();
   const go=(id:string)=>{show(true);selectTab(id)};
   const files=useDeviceFiles(source,compose && !data?.status.presenting ? item=>insert({...item,consume:()=>insert(undefined)}):undefined,compose?words=>ask(words):undefined);
-  useEffect(()=>{if(ui.selection)go("Inspector")},[ui.selection]);
+  useEffect(()=>{if(ui.selection)go("Inspector")},[ui.selections]);
   const presenting=!!data?.status.presenting;
   const tabs=["Context","Changes","Inspector",...(!presenting?["Files"]:[]),"Config"].map(id=>({id,label:id,
     icon:<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d={["M12 2a10 10 0 1 1-.01 0M12 10v7M12 6v2","M5 4v14m0-6c9 0 13 1 13-7M2 18h6v4H2zM15 2h6v4h-6z","M4 3h16v18H4zM8 8h8M8 12h8M8 16h5","M2 5h8l2 3h10v12H2z","M3 6h18M3 12h18M3 18h18M7 3v6M16 9v6M9 15v6"][["Context","Changes","Inspector","Files","Config"].indexOf(id)]}/></svg>}));
@@ -175,7 +176,7 @@ export function Desk(props: DeskProps): ReactNode {
       </a>
       <StatusBar status={data?.status ?? null} onPresenting={io.setPresenting} remote={io.remote} />
       <div className="desk-body" data-pane={visible?"open":"closed"} style={{"--pane-width":width+"px"} as import("react").CSSProperties}>
-        <Nav ui={ui} data={data} composing={compose} dispatch={a=>{if(a.type!=="select")composing(false);dispatch(a)}} />
+        <Nav ui={ui} data={data} composing={compose} dispatch={dispatch} />
         <main id="main" className="main" aria-label={VIEWS.find((v) => v.id === ui.view)?.label}>
           <div className="cw-switch">
             <button aria-pressed={!compose} onClick={()=>composing(false)}>Desk</button>

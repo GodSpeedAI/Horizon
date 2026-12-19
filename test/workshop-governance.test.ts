@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { governWorkshop, workshopPolicy } from "../scripts/workshop-governance.ts";
+import { run as runEnv } from "../scripts/setup-env.ts";
 import { setupEnv, setupMapping } from "../src/config/setup.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "horizon-workshop-gov-"));
@@ -47,4 +48,21 @@ test("no world identity means no settings", () => {
     expect(() => governWorkshop(r.input)).toThrow();
     expect(existsSync(join(r.cell, "workshop.json"))).toBe(false);
   }
+});
+
+test("a shell that was set up for a governed workshop loses those settings when the setup governs none", () => {
+  const r = rig("stale", `echo '{"scope":{"world_ref":"${REF}"}}'`);
+  const lines = (): string[] => {
+    const out: string[] = [];
+    expect(runEnv(["testing", "--service", "workbench"], r.env, (line) => out.push(line), () => undefined)).toBe(0);
+    return out;
+  };
+  expect(lines().find((line) => line.startsWith("unset "))).toContain("COGNATE_GOVERNANCE COGNATE_SEA_FORGE_SOCKET COGNATE_WORLD_REF");
+  governWorkshop(r.input);
+  expect(lines().some((line) => line.startsWith("unset "))).toBe(false);
+
+  // A broken file stops the Workbench, which needs it, and no other service.
+  writeFileSync(join(r.cell, "workshop.json"), "{");
+  expect(setupEnv("testing", "horizon", r.env).HORIZON_SETUP).toBe("testing");
+  expect(() => setupEnv("testing", "workbench", r.env)).toThrow();
 });

@@ -314,7 +314,7 @@ function App() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       const target = event.target as HTMLElement | null;
-      if (target?.closest(".cw, .cw-switch")) return;
+      if (target?.closest(".cw")) return;
       const current = latest.current;
       const action = resolveKey(
         { key: event.key, ctrlKey: event.ctrlKey, metaKey: event.metaKey, altKey: event.altKey, shiftKey: event.shiftKey, targetTag: target?.tagName.toLowerCase() ?? "", editable: target?.isContentEditable === true },

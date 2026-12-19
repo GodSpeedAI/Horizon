@@ -5,6 +5,7 @@ import { saveNote, NOTE_COLLECTION } from "../src/capabilities/notes.ts";
 import { appendRow, listConversation } from "../src/capabilities/conversation.ts";
 import { join, resolve } from "node:path";
 import { existsSync } from "node:fs";
+import { seedBooks } from "./seed-notebooks.ts";
 
 const root = resolve(process.argv[2] ?? "");
 const path = join(root, "state/app.sqlite");
@@ -13,7 +14,6 @@ if (!root.endsWith("/cw-preview") || !existsSync(path) || process.env.HORIZON_ST
 const { operator } = loadConfig(undefined, { readOnly: true });
 const who = { tenant: operator.tenant, operator: operator.principal.id };
 const store = openSqliteStore({ path });
-const { seedBooks } = await import(resolve("../cognate/packages/ui-astryx/scripts/seed-notebooks.ts"));
 await seedBooks(
   store,
   { ...who, scope: "desk:" + who.tenant },

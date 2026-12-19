@@ -117,7 +117,7 @@ import { acceptanceBlocked, AGREED_COLLECTION, agreedFingerprint, agreedFingerpr
 import { CATALOGUE, vocabulary } from "./ui/surface2/catalog.ts";
 import { ANSWER_NEEDS_REVISION, ANSWERED_CANNOT_CHANGE, NO_PANELS, UNNAMED_AGENT, checkAgentOp, moveQuestion, openPanelId, reduceAgent, reduceHuman, type AgentOp, type AskBlock, type HumanOp, type Panel, type Panels as PanelsBoard } from "./ui/desk/panels-model.ts";
 import { boardWrites, deskScopeOf, loadBoard, movedStoredQuestion, PANEL_LOAD_WORDS, PANEL_UNREADABLE_WORDS, readsBack, stateWrites, withStored, type CommitRecord } from "./capabilities/panel-records.ts";
-import { currentDraft, handoffItem, handoffRequestId, handoffStepId, nextDraft, rememberSentTrace, saveDraft, sentTraceparent, stepNameOf, validDraftId, DRAFT_TEXT_MAX } from "./capabilities/handoff.ts";
+import { currentDraft, handoffItem, handoffRequestId, handoffStepId, nextDraft, rememberSentHandoff, rememberSentTrace, saveDraft, sentHandoff, type SentHandoff, sentTraceparent, stepNameOf, validDraftId, DRAFT_TEXT_MAX } from "./capabilities/handoff.ts";
 import { readableTitle } from "./ui/desk/banned-words.ts";
 import { agentRowsOf, agentSearchOf, agentStateOf, WITHHELD_WORDS } from "./ui/desk/agent-view.ts";
 import { caseTitle, matches, partsOf, plainWords, sourcesOf, type CaseTemplateOption, type DeskCase, type DeskSettlement, type DecideState, type DecisionCardData, type PanelsData, type DeskState, type HomeState, type SearchResult } from "./ui/desk/model.ts";
@@ -3762,6 +3762,7 @@ export async function createApplication(
     return response.ok && body !== null ? presentedJson(recorded ? body : { ...body, recorded: false, recorded_words: NOT_RECORDED_WORDS }, { "cache-control": "no-store" }) : response;
   }
 
+  const STALE_HANDOFF_WORDS = "Preview out of date. This case changed after you looked at it. Nothing was sent. Look at the new preview and decide again.";
   async function deskHandoffCore(request: Request, phase: "preview" | "send", raw = false): Promise<Response> {
     const headers = { "cache-control": "no-store" };
     const out = (body: unknown, h: Record<string, string>): Promise<Response> | Response => (raw ? Response.json(body, { headers: h }) : presentedJson(body, h));
@@ -3814,11 +3815,19 @@ export async function createApplication(
     // The case keeper can only start a whole case, so sending starts every step that is waiting in it, not just this one.
     const waitingNow = await caseSteps(caseKeeper, target.case_id);
     if (waitingNow.kind !== "ok") return fail(waitingNow.kind === "refused" || waitingNow.kind === "stale" ? 409 : 502, waitingNow.kind, waitingNow.kind === "stale" ? REFUSED_OLD : waitingNow.words, detailsOf(waitingNow));
-    // An earlier send of this draft can have landed although its answer never came. The same words finish that step; other
-    // words are new work, and need a draft of their own because the case already holds this one's step.
-    const landedStep = waitingNow.value.steps.find((st) => st.plan_item_id === handoffStepId(draftId));
-    const landed = landedStep?.name === stepNameOf(text);
-    if (phase === "preview" && landedStep !== undefined && !landed) draftId = (await nextDraft(store, caller.tenant, caller.actor.id, draftId)).draftId;
+    // An earlier send of this draft can have landed although its answer never came. The same request finishes that step;
+    // any other request is new work, and needs a draft of its own.
+    const earlier = await sentHandoff(store, caller.tenant, caller.actor.id, draftId);
+    const inCase = waitingNow.value.steps.some((st) => st.plan_item_id === handoffStepId(draftId));
+    const sameRequest =
+      earlier !== undefined && earlier.text === text && earlier.caseId === target.case_id &&
+      (reviewAsked ? earlier.review !== null && (earlier.review === reviewStepId || (phase === "preview" && reviewStepId === "")) : earlier.review === null);
+    if ((earlier !== undefined || inCase) && !sameRequest) {
+      // Only the draft the person is writing now is replaced; a page still showing an older one changes nothing.
+      if (phase === "send" || draft.draftId !== draftId) return fail(409, "preview_out_of_date", "Preview out of date. These words belong to a draft that was already sent. Nothing was sent or changed now. Reload the page and look at the preview again.");
+      draftId = (await nextDraft(store, caller.tenant, caller.actor.id, draftId)).draftId;
+    }
+    const landed = inCase && sameRequest;
     const item = handoffItem(draftId, text, reviewAsked);
     const alsoStarts = waitingNow.value.steps.filter((st) => st.execution === "pending" && st.plan_item_id !== item.plan_item_id).map((st) => ({ step_id: st.plan_item_id, name: st.name }));
     if (phase === "send" && Array.isArray(body.also_starts) && !sameSet(body.also_starts, alsoStarts.map((st) => st.step_id))) {
@@ -3826,10 +3835,11 @@ export async function createApplication(
     }
     if (phase === "preview") {
       await saveDraft(store, caller.tenant, caller.actor.id, { draftId, text, mode: "handoff" });
-      // A step that landed cannot be added again, so the case is checked with a stand-in for it.
-      const dry = await addItem(caseKeeper, { case_id: target.case_id, item: landed ? handoffItem(randomUUID(), text, reviewAsked) : item, dry_run: true });
-      if (dry.kind !== "ok") return fail(dry.kind === "refused" ? 409 : dry.kind === "stale" ? 409 : 502, dry.kind, dry.kind === "stale" ? REFUSED_OLD : dry.words, detailsOf(dry));
-      if (dry.value.plan_precondition === null) return fail(502, "unreadable", "The case keeper did not give a version code for this case, so the hand off cannot be tied to what you see. Try again in a moment.");
+      // A new step is tied to the plan it makes. One that landed is already in the plan, so it is tied to the case as it is now.
+      const checked = landed ? await caseDigest(caseKeeper, target.case_id) : await addItem(caseKeeper, { case_id: target.case_id, item, dry_run: true });
+      if (checked.kind !== "ok") return fail(checked.kind === "refused" || checked.kind === "stale" ? 409 : 502, checked.kind, checked.kind === "stale" ? REFUSED_OLD : checked.words, detailsOf(checked));
+      const pin = "plan_precondition" in checked.value ? checked.value.plan_precondition : checked.value.digest;
+      if (pin === null) return fail(502, "unreadable", "The case keeper did not give a version code for this case, so the hand off cannot be tied to what you see. Try again in a moment.");
       // The approval an agent hand-off would be admitted under is shown before anything is sent
       // (#226 R6): the configured domain meaning, delegate principal and ceilings, operator-visible
       // in this preview exactly as the step itself is.
@@ -3843,7 +3853,7 @@ export async function createApplication(
               delegate_session_id: loaded.config.workshop?.delegate_session_id ?? "",
             }
           : null;
-      return out({ ok: true, preview: { draft_id: draftId, case_id: target.case_id, case_title: caseTitleNow, step_name: item.name, step_id: handoffStepId(draftId), check: landed ? "This step is already in the case from an earlier try. Sending it again starts it and adds nothing twice." : "The case keeper checked this step against the case and it fits.", plan_precondition: dry.value.plan_precondition, also_starts: alsoStarts, agent, ...(assignmentPreview ? { assignment: assignmentPreview } : {}), review: reviewAsked ? { reviewable } : null } }, headers);
+      return out({ ok: true, preview: { draft_id: draftId, case_id: target.case_id, case_title: caseTitleNow, step_name: item.name, step_id: handoffStepId(draftId), check: landed ? "This step is already in the case from an earlier try. Sending it again starts it and adds nothing twice." : "The case keeper checked this step against the case and it fits.", plan_precondition: pin, also_starts: alsoStarts, agent, ...(assignmentPreview ? { assignment: assignmentPreview } : {}), review: reviewAsked ? { reviewable } : null } }, headers);
     }
     const pre = body.plan_precondition;
     if (typeof pre !== "object" || pre === null || typeof (pre as { ref?: unknown }).ref !== "string" || typeof (pre as { expected_digest?: unknown }).expected_digest !== "string") {
@@ -3862,6 +3872,15 @@ export async function createApplication(
       if (gate.state === "unavailable") return fail(503, "unavailable", gate.message);
       if (gate.state === "refused") return fail(403, "refused", refusalWords(gate.refusal));
     }
+    const pin = `${(pre as { ref: string }).ref} ${(pre as { expected_digest: string }).expected_digest}`;
+    if (landed && earlier?.pin !== pin) {
+      // Not the same press again, so the person looked at the case since: it must still be as they saw it.
+      const now = await caseDigest(caseKeeper, target.case_id);
+      if (now.kind !== "ok") return fail(now.kind === "refused" || now.kind === "stale" ? 409 : 502, now.kind, now.kind === "stale" ? REFUSED_OLD : now.words, detailsOf(now));
+      if (now.value.digest === null || `${now.value.digest.ref} ${now.value.digest.expected_digest}` !== pin) return fail(409, "preview_out_of_date", STALE_HANDOFF_WORDS);
+    }
+    const remember = (record: SentHandoff | null): Promise<void> => rememberSentHandoff(store, caller.tenant, caller.actor.id, draftId, record);
+    await remember({ text, caseId: target.case_id, review: reviewAsked ? reviewStepId : null, pin });
     const sentId = await requestIdFor(store, caller.tenant, handoffRequestId(draftId));
     const sent = landed ? { kind: "ok" as const, value: { plan_item_id: handoffStepId(draftId) } } : await addItem(caseKeeper, {
       case_id: target.case_id,
@@ -3871,8 +3890,11 @@ export async function createApplication(
       preconditions: { records: [{ ref: (pre as { ref: string }).ref, expected_digest: (pre as { expected_digest: string }).expected_digest }] },
     });
     // A refusal is remembered by the case keeper under this id, so the next try gets a new one. A timeout keeps the id.
-    if (sent.kind === "stale" || sent.kind === "refused") await attemptRefused(store, caller.tenant, handoffRequestId(draftId), sentId);
-    if (sent.kind === "stale") return fail(409, "preview_out_of_date", "Preview out of date. This case changed after you looked at it. Nothing was sent. Look at the new preview and decide again.");
+    if (sent.kind === "stale" || sent.kind === "refused") {
+      await attemptRefused(store, caller.tenant, handoffRequestId(draftId), sentId);
+      await remember(null);
+    }
+    if (sent.kind === "stale") return fail(409, "preview_out_of_date", STALE_HANDOFF_WORDS);
     if (sent.kind !== "ok") return fail(sent.kind === "refused" ? 409 : 502, sent.kind, sent.words, detailsOf(sent));
     // A step that was added stays waiting until the case is advanced. If starting fails, the step is still there.
     const started = await startCase(target.case_id, `advance:${sentId}`);
