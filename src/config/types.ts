@@ -87,6 +87,9 @@ export interface WorkshopConfig {
   /** The task the delegate session is already bound to in the Workbench, when one is addressed.
    *  Presented to the workshop admit only; the binding must already exist there. */
   readonly delegate_task_id?: string;
+  /** The workshop Task an ordinary agent hand-off answers to. The operator approved its criterion there;
+   *  the workshop refuses a case hand-off that names no such Task. Absent: the desk offers no agent. */
+  readonly task_id?: string;
   /** The operator-minted agent-kind delegate session's key file (mode 0600), read like `key_path`.
    *  Absent: the operator `key_path` is used and the delegate caller is presented in-process only —
    *  a live workshop will refuse it, fail-closed. */

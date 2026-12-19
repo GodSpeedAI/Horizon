@@ -674,6 +674,7 @@ describe("#226 desk offer: delegated work is offered only when delegate access i
     const delegatedConfig = (root: string) => ({
       expert_id: "builder",
       workspace_id: "ws-1",
+      task_id: "task-1",
       delegate_principal: DELEGATE,
       delegate_session_id: "session-1",
       delegate_key_path: join(root, "delegate.key"),
@@ -913,7 +914,7 @@ describe("#226 HTTP evaluated send: POST /desk/handoff assign:true admits, verif
       expect(w.starts).toEqual([]);
       expect(scripted.received.filter((r) => r.verb === "assignment_delegate_admit")).toHaveLength(admitsBefore);
       expect((await app.get("/desk/draft")).draftId).toBe(request.draft_id);
-      // The keeper recovers: the identical send resumes (add replays, no second step), then
+      // The keeper recovers: the identical send resumes (the step is in the case, so it is not asked for again), then
       // the evaluated chain runs exactly once.
       advanceFails = false;
       const retried = await sendAgain(request);
@@ -923,8 +924,7 @@ describe("#226 HTTP evaluated send: POST /desk/handoff assign:true admits, verif
       expect(plan).toHaveLength(1);
       expect(adds).toHaveLength(1);
       const realAdds = scripted.received.filter((r) => r.verb === "case_add_item" && r.dry_run !== true && (r.item as { plan_item_id?: string }).plan_item_id === plan[0]);
-      expect(realAdds).toHaveLength(2);
-      expect(realAdds[0]!.request_id).toBe(realAdds[1]!.request_id);
+      expect(realAdds).toHaveLength(1);
       expect(scripted.received.filter((r) => r.verb === "assignment_delegate_admit")).toHaveLength(admitsBefore + 1);
       expect(w.invokes).toHaveLength(1);
       expect(w.invokes[0]!.capability).toBe("session.caseAssignment.admit");

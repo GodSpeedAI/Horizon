@@ -34,6 +34,8 @@ import {
   type AccountFact,
 } from "./gateway-identity.ts";
 import { LEDGER_SIGNING_KEY_ID } from "./gateway-setup.ts";
+import { WORKSHOP_ENV_FILE } from "../src/config/setup.ts";
+import { governWorkshop, workshopPolicy, type WorkshopWorld } from "./workshop-governance.ts";
 import { REMOTE_DEFAULT_PORT, assertRemoteBindingAllowed, publicOriginOf } from "../src/remote/settings.ts";
 
 const args = process.argv.slice(2);
@@ -42,7 +44,7 @@ const opt = (name: string) => {
   return i === -1 ? undefined : args[i + 1];
 };
 if (args.includes("--help")) {
-  console.log(`usage: bun run ignite [--cell DIR] [--approve-commits] [--unisolated-development] [--remote [PUBLIC_URL]] [--remote-port N] [--allow-rootless-remote]
+  console.log(`usage: bun run ignite [--cell DIR] [--approve-commits] [--unisolated-development] [--workshop DIR] [--remote [PUBLIC_URL]] [--remote-port N] [--allow-rootless-remote]
 
   --cell DIR          cell directory (default: $XDG_DATA_HOME/horizon/cell)
   --approve-commits   on first run, write a policy where every commit needs your approval
@@ -50,6 +52,9 @@ if (args.includes("--help")) {
                       development only: run the gateway as this account; governed approvals are
                       marked INSECURE. Gateway account: HORIZON_GATEWAY_ACCOUNT (default godspeed-sea-forge),
                       socket owner: HORIZON_GATEWAY_SOCKET_OWNER.
+  --workshop DIR      also govern the Workbench checkout at DIR from this cell: its world, its approval rules and
+                      the same ledger and record keeper. Its settings come from \`setup-env.ts --service workbench\`.
+                      Needs domainforge on PATH (or DOMAINFORGE_BIN).
   --remote [URL]      make phone remote control available: a loopback listener on 127.0.0.1:4320,
                       or, with URL (https://host), a public origin your tunnel serves. Nothing is
                       started until you press Start in the cockpit's panel, and no tunnel is started.
@@ -211,10 +216,24 @@ try {
 
 const rtData = join(cell, "realitytrace", "data");
 const rtState = join(cell, "realitytrace", "state");
+if (!verdict.insecure && opt("workshop") !== undefined) fail("--workshop is for --unisolated-development cells", "the gateway service account owns a governed cell; configure the workshop's world there");
 if (verdict.insecure) {
   if (!server) fail("sea-forge-server not found", "install the SEA-Forge release (docs/IGNITION.md step 2) or set SEA_FORGE_SERVER_BIN");
   const uid = process.getuid(); // unisolated-development only: this account is both Horizon and the gateway
   const UNBOUND_UID = 4_294_967_000; // the operator never connects directly; it acts through the gateway
+  let workshop: WorkshopWorld | null = null;
+  const checkout = opt("workshop");
+  rmSync(join(cell, WORKSHOP_ENV_FILE), { force: true }); // never leave settings for a workshop this cell does not govern
+  if (checkout !== undefined) {
+    const domainforge = process.env.DOMAINFORGE_BIN?.trim() || which("domainforge");
+    if (!domainforge) fail("domainforge not found", "install the DomainForge release or set DOMAINFORGE_BIN");
+    try {
+      workshop = governWorkshop({ checkout: resolve(checkout), cell, socket, domainforge, realitytrace: rt, rtData, rtState });
+      writeFileSync(policyPath, workshopPolicy(readFileSync(policyPath, "utf8")));
+    } catch (error) {
+      fail(error instanceof Error ? error.message : String(error), "pass --workshop the path of a Workbench checkout");
+    }
+  }
   const generated = JSON.stringify(
     {
       authority_profile: "rootless_dev",
@@ -224,10 +243,12 @@ if (verdict.insecure) {
       gateway: { uid, actor: "cognate-service", delegable_actors: ["operator"] },
       // Same signing block the hardened gateway renders (#190): the dev cell proves verification end to end.
       ledger_signing: { key_dir: join(cell, "ledger-signing"), key_id: LEDGER_SIGNING_KEY_ID },
+      // The workshop sends every capability call here, so a page load is a burst well past the default of 4.
+      ...(workshop === null ? {} : { max_concurrent_runs: 16 }),
       cep_authority: {
         enabled: true,
         policy: CELL_POLICY,
-        worlds: [{ name: "horizon", base: "worlds", entry: "interaction-model.sea", files }],
+        worlds: [{ name: "horizon", base: "worlds", entry: "interaction-model.sea", files }, ...(workshop === null ? [] : [workshop])],
         realitytrace: { bin: rt, data_home: rtData, state_home: rtState, require_corroboration: true },
       },
     },
@@ -240,6 +261,8 @@ if (verdict.insecure) {
     const side = sidecarName(serverYamlPath, new Date());
     writeFileSync(side, generated);
     console.log(`ignite: ${serverYamlPath} is authoritative and differs from this checkout's generated config; kept it.\n  wrote ${side}\n  ${plan.summary.replace(/\n/g, "\n  ")}`);
+    // The kept file decides which worlds SEA-Forge knows; without the workshop's, every workshop request is refused.
+    if (workshop !== null && !existingServerYaml!.includes(`"${workshop.base}"`)) fail("this cell's configuration does not include the workshop yet", `review ${side}, move it over ${serverYamlPath}, and start again`);
   }
 } else if (existingServerYaml === null) {
   fail(`no SEA-Forge configuration at ${serverYamlPath}`, "the gateway service account owns it; see the plan printed by scripts/install-sea-forge-gateway.sh");
@@ -253,6 +276,7 @@ const stopAll = () => {
 };
 process.on("SIGINT", stopAll);
 process.on("SIGTERM", stopAll);
+if (opt("workshop") !== undefined) console.log("ignite: this cell also governs the workshop; start it with `setup-env.ts --service workbench`");
 if (verdict.insecure) {
   if (existsSync(socket)) {
     const probe = spawnSync("sh", ["-c", `command -v ss >/dev/null && ss -xl | grep -qF "${socket}"`]);

@@ -201,10 +201,12 @@ type Wire = { readonly ok: true; readonly line: string } | { readonly ok: false;
  * but never surfaced: it can contain host paths and is not part of an answer.
  */
 function spawnTransport(options: ContextKernelOptions): ContextTransport {
+  // The configured argv may name `serve` itself (`["context-kernal", "serve", "--database", …]`) or leave it out.
+  const extra = options.args ?? [];
   const args = [
     ...(options.configPath === undefined ? [] : ["--config", options.configPath]),
-    "serve",
-    ...(options.args ?? []),
+    ...(extra[0] === "serve" ? [] : ["serve"]),
+    ...extra,
   ];
 
   return (line, timeoutMs) =>
@@ -363,7 +365,10 @@ export function createContextKernelAdapter(options: ContextKernelOptions): Conte
       const wire = await transport(requestLine("get_status", {}), timeoutMs);
       if (!wire.ok) return { ok: false, detail: wire.detail };
       try {
-        const parsed = JSON.parse(wire.line) as { result?: { retrieval?: unknown } };
+        const parsed = JSON.parse(wire.line) as { error?: unknown; result?: { retrieval?: unknown; service?: { healthy?: unknown } } };
+        // An error object, or a server that calls itself unhealthy, has answered but cannot be asked anything.
+        if (parsed.error !== undefined || parsed.result === undefined) return { ok: false, detail: "status answered with an error" };
+        if (parsed.result.service?.healthy === false) return { ok: false, detail: "the server reports that it is unhealthy" };
         return { ok: true, detail: typeof parsed.result?.retrieval === "object" ? "retrieval subsystem reported" : "status answered" };
       } catch {
         return { ok: false, detail: "status answered with a line that is not JSON" };

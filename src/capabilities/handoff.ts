@@ -111,6 +111,33 @@ export async function sentTraceparent(store: DurableStore, tenant: string, opera
   return typeof value === "string" && value !== "" ? value : undefined;
 }
 
+/** What one send of a draft asked for. */
+export interface SentHandoff {
+  readonly text: string;
+  readonly caseId: string;
+  /** The finished step a review checks; null when it is not a review. */
+  readonly review: string | null;
+  /** The version the person looked at. */
+  readonly pin: string;
+}
+const sentHandoffKey = (tenant: string, operator: string, draftId: string): string => `sent-handoff:${tenant}:${operator}:${draftId}`;
+
+/**
+ * Keeps what a draft asked for, before it is asked, until the case keeper refuses it (`null`). Its step can be in the
+ * case although no answer came, so until then the draft's id stands for this request and for no other.
+ */
+export async function rememberSentHandoff(store: DurableStore, tenant: string, operator: string, draftId: string, sent: SentHandoff | null): Promise<void> {
+  const key = sentHandoffKey(tenant, operator, draftId);
+  const current = await store.getRecord(UI_STATE_COLLECTION, key);
+  await store.commit({ appends: [], records: [{ collection: UI_STATE_COLLECTION, id: key, expectedVersion: current?.version ?? 0, value: { ...(sent ?? {}) } }] });
+}
+
+export async function sentHandoff(store: DurableStore, tenant: string, operator: string, draftId: string): Promise<SentHandoff | undefined> {
+  const value = ((await store.getRecord(UI_STATE_COLLECTION, sentHandoffKey(tenant, operator, draftId))) as { readonly value?: Record<string, unknown> } | null)?.value;
+  if (typeof value?.text !== "string" || typeof value.caseId !== "string" || typeof value.pin !== "string") return undefined;
+  return { text: value.text, caseId: value.caseId, review: typeof value.review === "string" ? value.review : null, pin: value.pin };
+}
+
 /** Starts a new draft (a new id, and so a new traceparent) only if the draft that was just sent is still the current one. */
 export async function nextDraft(store: DurableStore, tenant: string, operator: string, sentDraftId: string): Promise<Draft> {
   const current = await currentDraft(store, tenant, operator);
@@ -137,7 +164,8 @@ export function handoffItem(draftId: string, text: string, review = false): Reco
     plan_item_id: handoffStepId(draftId),
     name: stepNameOf(text),
     item_kind: "human_task",
-    settlement_criteria: { required_artifacts: [], required_declarations: [] },
+    // The case keeper refuses a step that says nothing about how it is judged. A handed-off step is judged by a person.
+    settlement_criteria: { required_artifacts: [], required_declarations: [], require_approval: true },
     markers: { required: false, review },
   };
 }

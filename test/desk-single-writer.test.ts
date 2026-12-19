@@ -7,9 +7,9 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { acquireDeskLock, acquireStoreLockFile, ALREADY_RUNNING_WORDS, DeskAlreadyRunning, LOCK_COLLECTION, LOCK_ID, releaseStoreLockFile, storeLockPath } from "../src/capabilities/desk-lock.ts";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Database } from "bun:sqlite";
 import { openSqliteStore } from "@godspeedai/cognate-store-sqlite";
 import { startDeskApp, type DeskApp } from "./support/desk-app.ts";
+import { schemaVersion, toSchema3 } from "./support/older-store.ts";
 
 const apps: DeskApp[] = [];
 const open = async (root?: string) => {
@@ -134,29 +134,17 @@ describe("the writer lock comes before any runtime starts", () => {
 });
 
 describe("the process-level lock file is checked before the store is opened", () => {
-  /** Stops a desk and turns its store into one written before migration 4 (its lease columns are dropped and its version row removed). */
+  let newest = 0;
+  /** Stops a desk and turns its store into an older one. */
   const stopAtSchema3 = async (): Promise<string> => {
     const first = await open();
     const root = first.root;
     await first.stop();
     apps.splice(apps.indexOf(first), 1);
-    const db = new Database(join(root, "d.sqlite"));
-    try {
-      db.exec("ALTER TABLE outbox DROP COLUMN lease_generation; ALTER TABLE outbox DROP COLUMN lease_owner; DELETE FROM schema_versions WHERE version = 4;");
-    } finally {
-      db.close();
-    }
+    newest = schemaVersion(join(root, "d.sqlite"));
+    toSchema3(join(root, "d.sqlite"));
     return root;
   };
-  const schemaVersion = (path: string): number => {
-    const db = new Database(path, { readonly: true });
-    try {
-      return (db.query("SELECT MAX(version) AS version FROM schema_versions").get() as { version: number }).version;
-    } finally {
-      db.close();
-    }
-  };
-
   test("a store at schema 3 whose lock file is held is refused, and its schema version is still 3", async () => {
     const root = await stopAtSchema3();
     const path = join(root, "d.sqlite");
@@ -179,7 +167,7 @@ describe("the process-level lock file is checked before the store is opened", ()
     writeFileSync(lock, JSON.stringify({ pid: 2147483646, token: "crashed-desk", since: "2026-11-01T00:00:00.000Z" }));
     const desk = await startDeskApp({ root });
     apps.push(desk);
-    expect(schemaVersion(path)).toBe(4);
+    expect(schemaVersion(path)).toBe(newest);
     await desk.stop();
     apps.splice(apps.indexOf(desk), 1);
     // The lock file is never removed: its lock is the kernel's, and removing it would let two starts lock different files.

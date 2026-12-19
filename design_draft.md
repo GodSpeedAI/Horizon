@@ -380,9 +380,9 @@ The catalog is closed. An operation not listed here, or a route/handler not mapp
 
 | Class | Operation IDs | Human evidence | Authority writer |
 |---|---|---|---|
-| P0 | `horizon.health`, `horizon.diagnostics.read`, `remote.health`, `remote.state.read`, `remote.events.read`, `horizon.research.health`, `horizon.workspace.read`, `horizon.case.read`, `horizon.evidence.read`, `horizon.economics.read`, `horizon.inspect.focus`, `horizon.inspect.neighborhood`, `horizon.navigation.inspect`, `horizon.context.query_reference`, `horizon.remote.status`, `workbench.view.read`, `gauntlet.run.read`, `realitytrace.observation.read`, `horizon.search.read`, `agent.response.read`, `horizon.compare.read`, `horizon.work.read`, `horizon.remote.events.read`, `horizon.decide.read`, `horizon.conversation.read`, `horizon.draft.read`, `horizon.lesson.read`, `session.read`, `horizon.surface.read` | A0 session/connection | Local read policy only |
-| P1 | `horizon.navigation.defer`, `horizon.navigation.reframe`, `horizon.navigation.disagree`, `horizon.navigation.intent.commit`, `horizon.surface.intent.commit`, `device.surface.intent.commit`, `horizon.note.save`, `horizon.note.remove`, `horizon.draft.save`, `horizon.conversation.discard`, `horizon.case.open`, `device.case.open`, `workbench.proxy`, `horizon.lesson.propose`, `horizon.onboarding.skip`, `horizon.onboarding.resume`, `horizon.workspace.presenting`, `workbench.draft.save`, `workbench.conversation.discard`, `workbench.expert.launch`, `horizon.search.record`, `session.pair`, `session.logout`, `agent.surface.publish`, `agent.surface.arrange`, `agent.surface.annotate`, `agent.question.ask`, `remote.pair.redeem`, `remote.session.challenge`, `remote.session.authenticate`, `remote.session.logout`, `decision.hold`, `decision.release`, `human.panel.open`, `human.panel.close` | A0/A1, with existing local scope | Cognate local policy; no grant creation |
-| P2 human-reserved | `human.answer`, `ask.route`, `ask.reassign`, `ask.withdraw`, `owner.pin`, `workspace.label`, `case.task.complete`, `lesson.decide`, `device.lesson.decide`, `device.case.task.complete`, `device.pair.request`, `operator.passkey.enroll`, `bootstrap.redeem`, `remote.start`, `remote.refresh`, `remote.stop`, `device.remove`, `device.recover`, `expert.answer`, `trust.rotate` | A3-UV; A3-T only for Stage 0B local containment | Cognate continuation for a local decision; SEA-Forge for a governed decision |
+| P0 | `horizon.health`, `horizon.diagnostics.read`, `remote.health`, `remote.state.read`, `remote.events.read`, `horizon.research.health`, `horizon.workspace.read`, `horizon.case.read`, `horizon.evidence.read`, `horizon.notebook.read`, `horizon.files.read`, `horizon.economics.read`, `horizon.inspect.focus`, `horizon.inspect.neighborhood`, `horizon.navigation.inspect`, `horizon.context.query_reference`, `horizon.remote.status`, `workbench.view.read`, `gauntlet.run.read`, `realitytrace.observation.read`, `horizon.search.read`, `agent.response.read`, `horizon.compare.read`, `horizon.work.read`, `horizon.remote.events.read`, `horizon.decide.read`, `horizon.conversation.read`, `horizon.draft.read`, `horizon.lesson.read`, `session.read`, `horizon.surface.read` | A0 session/connection | Local read policy only |
+| P1 | `horizon.navigation.defer`, `horizon.navigation.reframe`, `horizon.navigation.disagree`, `horizon.navigation.intent.commit`, `horizon.surface.intent.commit`, `device.surface.intent.commit`, `horizon.note.save`, `horizon.note.remove`, `horizon.notebook.save`, `horizon.draft.save`, `horizon.conversation.discard`, `horizon.case.open`, `device.case.open`, `workbench.proxy`, `horizon.lesson.propose`, `horizon.onboarding.skip`, `horizon.onboarding.resume`, `horizon.workspace.presenting`, `workbench.draft.save`, `workbench.conversation.discard`, `workbench.expert.launch`, `horizon.search.record`, `session.pair`, `session.logout`, `agent.surface.publish`, `agent.surface.arrange`, `agent.surface.annotate`, `agent.question.ask`, `remote.pair.redeem`, `remote.session.challenge`, `remote.session.authenticate`, `remote.session.logout`, `decision.hold`, `decision.release`, `human.panel.open`, `human.panel.close` | A0/A1, with existing local scope | Cognate local policy; no grant creation |
+| P2 human-reserved | `human.answer`, `ask.route`, `ask.reassign`, `ask.withdraw`, `owner.pin`, `horizon.files.change`, `workspace.label`, `case.task.complete`, `lesson.decide`, `device.lesson.decide`, `device.case.task.complete`, `device.pair.request`, `operator.passkey.enroll`, `bootstrap.redeem`, `remote.start`, `remote.refresh`, `remote.stop`, `device.remove`, `device.recover`, `expert.answer`, `trust.rotate` | A3-UV; A3-T only for Stage 0B local containment | Cognate continuation for a local decision; SEA-Forge for a governed decision |
 | P3 | `grant.create`, `grant.revoke`, `gauntlet.run.cancel`, `expert.install`, `expert.configure`, `expert.remove`, `device.pair.authorize`, `device.pair`, `handoff.send`, `grant.redelegate`, `horizon.settlement.observe`, `device.settlement.observe`, `approval.approve`, `approval.reject`, `device.approval.approve`, `device.approval.reject`, `case.task.decide`, `horizon.settlement.rule`, `device.settlement.rule`, `external.commit`, `workspace.export`, `isolation.request` | Policy: none, A2 on a trusted path, A3 for human-reserved; never implied by P3 | SEA-Forge decision and epoch, plus a bounded grant for an agent caller or a current entitlement for a human caller. `device.pair` is the exception: its authority is the operator's typed code at the desk's terminal (writer `cognate_local_continuation`), see the device enrolment paragraph |
 | Dispatch | `capability.invoke`, `run.start` | Inherit the classification, authority, and assurance predicate of every resolved target operation; a dispatch carrying no target class is Px | The target rows' requirement applies; the dispatch adds no authority and removes none |
 
@@ -432,6 +432,8 @@ These exceptions do not create authority to perform any other operation, and the
 | `remote.session.challenge` | `none_unauthenticated` | The route proves nothing about the caller. It reveals only whether a device is enrolled and issues a single-use challenge. |
 | `remote.session.authenticate` | `device_credential` | The WebAuthn assertion is verified against the issued challenge, the enrolled device's credential and the transport's origin before a session is issued. |
 | `remote.session.logout` | `device_credential` | The session revoked is the one the caller presented, resolved from its own cookie. |
+| `horizon.notebook.read` | `human_session` | The paired desk session cookie. The read reaches the caller's own notebooks and writes nothing. |
+| `horizon.files.read` | `human_session` | The paired desk session cookie, and containment in the configured workspace roots. It writes nothing. |
 | `horizon.economics.read` | `human_session` | The paired desk session cookie. The read reaches the local workspace economics only. |
 | `horizon.remote.status` | `human_session` | The paired desk session cookie. |
 | `horizon.workspace.read` | `human_session` | The paired desk session cookie. The read reaches the caller's own view of the local workspace and writes nothing. |
@@ -452,6 +454,7 @@ These exceptions do not create authority to perform any other operation, and the
 | `horizon.navigation.intent.commit` | `human_session` | The paired desk session cookie; the intent commits as the configured operator. |
 | `horizon.surface.intent.commit` | `human_session` | The paired desk session cookie, and the actor rule: a body that names its own role or actor is refused (400 forbidden_field), so the role always comes from the session. |
 | `horizon.note.save` | `human_session` | The paired desk session cookie; the note is the caller's own. |
+| `horizon.notebook.save` | `human_session` | The paired desk session cookie; the notebook is the caller's own, and a stale version is refused. |
 | `horizon.draft.save` | `human_session` | The paired desk session cookie; the draft is the caller's own. |
 | `horizon.conversation.discard` | `human_session` | The paired desk session cookie; only the caller's own rows are discarded. |
 | `horizon.case.open` | `human_session` | The paired desk session cookie; the case is opened for the configured operator. |
@@ -481,6 +484,7 @@ These exceptions do not create authority to perform any other operation, and the
 | `ask.withdraw (human.stop_waiting)` | `human_session` | durable_principal_binding, evidence_A3_UV, authority_cognate_local_continuation, execution_proof, live_bounded_grant, pending_record | Stage 0B — Stage 3 for the production path |
 | `ask.withdraw (ask.withdraw)` | `registered_agent` | durable_principal_binding, evidence_A3_UV, authority_cognate_local_continuation, execution_proof, live_bounded_grant, pending_record | Stage 2 |
 | `owner.pin` | `human_session` | durable_principal_binding, evidence_A3_UV, authority_cognate_local_continuation, pending_record | Stage 0B — Stage 3 for the production path |
+| `horizon.files.change` | `human_session` | durable_principal_binding, evidence_A3_UV, authority_cognate_local_continuation, pending_record | Stage 0B — Stage 3 for the production path |
 | `workspace.label` | `human_session` | durable_principal_binding, evidence_A3_UV, authority_cognate_local_continuation, pending_record | Stage 0B — Stage 3 for the production path |
 | `handoff.send` | `human_session` | evidence_A3_UV, pending_record | Stage 3 |
 | `lesson.decide` | `human_session` | durable_principal_binding, evidence_A3_UV, authority_cognate_local_continuation, pending_record | Stage 0B — Stage 3 for the production path |
@@ -786,6 +790,7 @@ The frozen parameter schemas are:
 | `params.ask_reassign` | `panel:string`, `ask:string`, `from_key_id:string|null`, `to_key_id:string`, `confirmed:boolean` |
 | `params.ask_withdraw` | discriminated by `code_op`: **`ask.withdraw`** → `panel_id:string`, `ask_id:string`, `reason:string`; **`human.stop_waiting`** → `step:string` |
 | `params.owner_pin` | `id:string`, `pinned:boolean` |
+| `params.horizon_files_change` | `rootId:string`, `path:string`, `destPath:string?`, `content:string?`, `expectedVersion:string?` |
 | `params.workspace_label` | `session:string`, `event:string`, `record_seq:uint64|null`, `verdict:string|null`, `first_failure:string`, `return:string?` |
 | `params.handoff_send` | `draft_id:string`, `text:string`, `case_id:string`, `review:{step_id:string}`, `also_starts:string_array?`, `plan_precondition:{ref:string, expected_digest:string}`, `assign:boolean?` |
 | `params.lesson_decide` | `card_id:string`, `choice:"accept"\|"reject"`, `preview_code:string`, `records:[{ref:string, expected_digest:string}]`, `reason:string?` |
@@ -833,6 +838,8 @@ The frozen parameter schemas are:
 | `params.horizon_health` | no fields |
 | `params.horizon_settlement_request` | `intent_id:string`, `phase:"observe"\|"rule"` |
 | `params.horizon_diagnostics_read` | no fields |
+| `params.horizon_notebook_read` | no fields |
+| `params.horizon_files_read` | `rootId:string?`, `path:string?` |
 | `params.horizon_economics_read` | no fields |
 | `params.horizon_remote_status` | no fields |
 | `params.horizon_workspace_read` | `evidence:string|null?`, `focus:string|null?`, `since:string|null?`, `theme:string|null?` |
@@ -850,6 +857,7 @@ The frozen parameter schemas are:
 | `params.horizon_navigation_intent_commit` | `operation_ref:string`, `expected_outcome:json|null?` |
 | `params.horizon_surface_intent_commit` | `transport:"gui"\|"cli"\|"mcp"`, `node_id:string?`, `operation:string?`, `frame_id:string?`, `intent_id:string?` |
 | `params.horizon_note_save` | `body:string`, `case_ref:string|null?`, `tags:string_array?`, `links:object_array?`, `note_id:string?`, `shared_with_agents:boolean?` |
+| `params.horizon_notebook_save` | `name:string`, `raw:string`, `version:integer` |
 | `params.horizon_draft_save` | `draft_id:string`, `text:string`, `mode:string?` |
 | `params.horizon_conversation_discard` | `row_id:string` |
 | `params.horizon_case_open` | `purpose:string?`, `template_ref:string` |
@@ -917,6 +925,7 @@ Integer values are encoded as JSON strings, never JavaScript numbers; `uint64` a
 | `ask.reassign` | `human_session` | `case_record.authority` | `A3-UV` | 10m |
 | `ask.withdraw` | `registered_agent_or_human_session` | `case_record.authority` | `A3-UV` | 10m |
 | `owner.pin` | `human_session` | `cognate_local_continuation` | `A3-UV` | 10m |
+| `horizon.files.change` | `human_session` | `cognate_local_continuation` | `A3-UV` | 10m |
 | `workspace.label` | `human_session` | `cognate_local_continuation` | `A3-UV` | 10m |
 | `handoff.send` | `human_session` | `sea_forge` | `A3-UV` | 10m |
 | `case.task.complete` | `human_session` | `case_record.authority` | `A3-UV` | 10m |

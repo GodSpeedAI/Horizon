@@ -18,13 +18,13 @@ export const note = (n: number, over: Partial<NoteView> = {}): NoteView => ({
 });
 
 export function deskState(over: Partial<DeskState> = {}, notes: readonly NoteView[] = [note(1), note(2), note(3)]): DeskState {
-  const health = partsOf({ rules: true, cases: true, records: false, workshop: { state: "missing", days_left: null } });
+  const health = partsOf({ rules: true, cases: true, records: false, workshop: { state: "missing", days_left: null }, library: false });
   return {
     rev: "r1",
     today: "2026-11-06",
     day: "2026-11-06",
     timezone: "UTC",
-    status: { org: "local:h:testing", setup: "testing", rules: "horizon@0a10c20d", openCase: null, waiting: 0, parts: health.parts, keyWarning: health.keyWarning, presenting: false },
+    status: { org: "local:h:testing", owner: "[\"h\",\"me\"]", setup: "testing", rules: "horizon@0a10c20d", openCase: null, waiting: 0, parts: health.parts, keyWarning: health.keyWarning, presenting: false },
     days: [{ day: "2026-11-06", count: notes.length }],
     cases: [],
     tags: [],

@@ -49,6 +49,46 @@ function optionsOf(config: ContextKernelConfig): ContextKernelOptions | { readon
 }
 
 
+/** The adapter the configuration describes, or null when none is configured or its command is empty. */
+export function contextAdapterOf(config: ContextKernelConfig | undefined): ContextKernelAdapter | null {
+  if (config === undefined) return null;
+  const built = optionsOf(config);
+  return "error" in built ? null : createContextKernelAdapter(built);
+}
+
+/**
+ * Whether the reference library answers, for the desk's status line. It is observed, never assumed from the
+ * configuration. A read returns the last observation at once and asks again in the background when that is older
+ * than `maxAgeMs`, so a slow or dead server never holds up the desk. It asks for liveness only: retrieval itself
+ * still goes through the capability (REQ-STACK-010).
+ */
+export function contextLiveness(adapter: ContextKernelAdapter | null, options: { readonly maxAgeMs?: number; readonly now?: () => number } = {}) {
+  const now = options.now ?? Date.now;
+  const maxAgeMs = options.maxAgeMs ?? 30_000;
+  let connected = false;
+  let askedAt: number | null = null;
+  let asking: Promise<void> | null = null;
+  const refresh = (): Promise<void> => {
+    if (adapter === null) return Promise.resolve();
+    asking ??= adapter
+      .status()
+      .then((answer) => answer.ok, () => false)
+      .then((ok) => {
+        connected = ok;
+        askedAt = now();
+        asking = null;
+      });
+    return asking;
+  };
+  return {
+    connected(): boolean {
+      if (askedAt === null || now() - askedAt >= maxAgeMs) void refresh();
+      return connected;
+    },
+    refresh,
+  };
+}
+
 export interface ContextComponentOptions {
   /** Injected in tests so the component never needs a real server. Omitted in production. */
   readonly adapter?: ContextKernelAdapter;

@@ -3,8 +3,11 @@
  * The desk layout (design 5.1): status bar, left column, the open view, inspector and composer.
  * `Desk` only draws what `ui` holds; every change goes through `dispatch`, so nothing an agent sends can move the reader.
  */
+import { CompositionWorkspace, PaneHeader, ResizeHandle, useDeviceFiles, type ViewerRequest, type FileSelection } from "@godspeedai/cognate-ui-astryx/composition";
+import { DeskFiles } from "./DeskFiles.tsx";
+import { PanelCard } from "./Panels.tsx";
 import type { SandboxedAppProps } from "../apps/SandboxedApp.tsx";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { Action, UiState } from "./attention.ts";
 import { confirmOffReason } from "./Preview.tsx";
 import type { RemoteIo } from "./RemotePanel.tsx";
@@ -148,6 +151,23 @@ export function Desk(props: DeskProps): ReactNode {
     decide: <Decide {...viewProps} confirm={confirm} release={release} {...(props.nowMs === undefined ? {} : { nowMs: props.nowMs })} />,
     work: <Work {...viewProps} saveLabel={io.saveLabel} startCase={io.startCase} />,
   };
+  const compose = ui.composing;
+  const composing = (on: boolean): void => dispatch({ type: "compose", on });
+  const [tab,selectTab]=useState("Inspector");
+  const [visible,show]=useState(true);
+  const [expanded,expand]=useState(false);
+  const [width,resize]=useState(()=>{try{const saved=Number(localStorage.getItem("horizon.pane.width"));if(saved>=290 && Number.isFinite(saved))return saved}catch{}return 392});
+  useEffect(()=>{try{localStorage.setItem("horizon.pane.width",String(width))}catch{}},[width]);
+  const [source,reveal]=useState<ViewerRequest>();
+  const [excerpt,insert]=useState<FileSelection & {consume:()=>void}>();
+  const go=(id:string)=>{show(true);selectTab(id)};
+  const files=useDeviceFiles(source,compose && !data?.status.presenting ? item=>insert({...item,consume:()=>insert(undefined)}):undefined,compose?words=>ask(words):undefined);
+  useEffect(()=>{if(ui.selection)go("Inspector")},[ui.selections]);
+  const presenting=!!data?.status.presenting;
+  const tabs=["Context","Changes","Inspector",...(!presenting?["Files"]:[]),"Config"].map(id=>({id,label:id,
+    icon:<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d={["M12 2a10 10 0 1 1-.01 0M12 10v7M12 6v2","M5 4v14m0-6c9 0 13 1 13-7M2 18h6v4H2zM15 2h6v4h-6z","M4 3h16v18H4zM8 8h8M8 12h8M8 16h5","M2 5h8l2 3h10v12H2z","M3 6h18M3 12h18M3 18h18M7 3v6M16 9v6M9 15v6"][["Context","Changes","Inspector","Files","Config"].indexOf(id)]}/></svg>}));
+  const selected=presenting && tab==="Files"?"Inspector":tab;
+  const closePane=()=>{show(false);expand(false)};
   const history = data?.selected?.history ?? [];
   return (
     <div className="desk" data-presenting={data?.status.presenting ? "on" : "off"} data-setup={data?.status.setup ?? "none"}>
@@ -155,13 +175,59 @@ export function Desk(props: DeskProps): ReactNode {
         Skip to the open view
       </a>
       <StatusBar status={data?.status ?? null} onPresenting={io.setPresenting} remote={io.remote} />
-      <div className="desk-body">
-        <Nav ui={ui} data={data} dispatch={dispatch} />
+      <div className="desk-body" data-pane={visible?"open":"closed"} style={{"--pane-width":width+"px"} as import("react").CSSProperties}>
+        <Nav ui={ui} data={data} composing={compose} dispatch={dispatch} />
         <main id="main" className="main" aria-label={VIEWS.find((v) => v.id === ui.view)?.label}>
-          {view[ui.view]}
+          <div className="cw-switch">
+            <button aria-pressed={!compose} onClick={()=>composing(false)}>Desk</button>
+            <button disabled={data?.status.presenting} aria-pressed={compose} onClick={()=>composing(!compose)}>Freeform &amp; Flow</button>
+            {!visible && <button onClick={()=>show(true)}>Show inspector</button>}
+            <select aria-label="Appearance" defaultValue={typeof document==="undefined"?"system":document.documentElement.dataset.theme??"system"} onChange={e=>{
+              document.documentElement.dataset.theme=e.target.value
+              try { localStorage.setItem("horizon.appearance",e.target.value) } catch { /* Session only */ }
+            }}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
+          </div>
+          {compose && data && !data.status.presenting ? <CompositionWorkspace openFile={(path,resource)=>{go("Files");reveal({path,resource})}} fileSelection={excerpt} reveal={passage=>{go("Files");reveal({passage})}} endpoint={{url:"/desk/notebooks",principal:data.status.owner}} scope={"desk:"+data.status.org} onDiscuss={words=>ask(words)}
+            proposals={(data.panels?.open??[]).flatMap(panel=>panel.blocks.flatMap(block=>block.kind==="text"?[{source:panel.id+"/"+block.id,text:block.text}]:[]))}
+            sources={[...(data.panels?.open??[]).map(panel=>({id:"panel:"+panel.id,label:panel.title,view:<PanelCard panel={panel} io={io.panels} presenting={data.status.presenting}/>})),...data.notes.map(n=>({id:n.note_id,label:n.body.slice(0,48),view:<button onClick={()=>onLink("note",n.note_id)}>{n.body}</button>}))]}/> : view[ui.view]}
           <Composer ui={ui} dispatch={dispatch} io={io} request={request} />
         </main>
-        <Inspector ui={ui} dispatch={dispatch} io={io} onLink={onLink} />
+        <section id="secondary" aria-label="Secondary workspace" hidden={!visible} className={expanded?"desk-pane source-max":"desk-pane"}>
+          {!expanded && <ResizeHandle edge="left" label="Resize inspector" controls="secondary" min={290} max={typeof window==="undefined"?840:Math.max(290,window.innerWidth-620)} value={width} defaultValue={392} onChange={resize}/>}
+          <PaneHeader tabs={tabs} tab={selected} selectTab={selectTab} expanded={expanded} onExpand={()=>expand(!expanded)} closeInspector={closePane}/>
+          <div id="inspector-panel" role="tabpanel" aria-labelledby={"inspector-tab-"+selected}>
+            <div hidden={selected!=="Inspector"}><Inspector ui={ui} dispatch={dispatch} io={io} onLink={onLink}/></div>
+            {!presenting && (
+              <div hidden={selected!=="Files"} className="desk-files">
+                <DeskFiles
+                  active={visible && selected === "Files"}
+                  scope={"desk:" + (data?.status.org ?? "local")}
+                  request={source}
+                  devicePane={files.pane}
+                  deviceDirty={files.dirty}
+                  onHighlight={compose && !data?.status.presenting ? (item) => insert({ ...item, consume: () => insert(undefined) }) : undefined}
+                  onDiscuss={compose ? (words) => ask(words) : undefined}
+                />
+              </div>
+            )}
+            {selected==="Context" && data && <div className="desk-info">
+              <h3>{data.status.openCase?.purpose??"No open case"}</h3><p>{data.status.waiting} waiting · {data.notes.length} notes</p>
+              {data.sources.map(line=><p key={line.name}><b>{line.name}</b> · {line.words}</p>)}
+              {data.notes.map(n=><button key={n.note_id} onClick={()=>{onLink("note",n.note_id);go("Inspector")}}>{n.body.slice(0,92)}</button>)}
+            </div>}
+            {selected==="Changes" && data && <div className="desk-info"><h3>Recent activity</h3>
+              {!presenting && files.changes.map((line,i)=><p key={i}>{line}</p>)}
+              {data.activity.map(a=><p key={a.id}>{a.text}</p>)}
+              {!data.activity.length && (presenting||!files.changes.length) && <p>No recent activity.</p>}
+              {history.length>0 && <RevisionList history={history} timeZone={data.timezone} onLink={onLink}/>}
+            </div>}
+            {selected==="Config" && data && <div className="desk-info"><h3>Desk configuration</h3><p>Setup · {data.status.setup??"None"}</p>
+              <p>Time zone · {data.timezone}</p><p>Rulebook · {data.status.rules}</p>
+              <button onClick={()=>io.setPresenting(!presenting)}>{presenting?"Stop presenting":"Start presenting"}</button>
+              <button onClick={()=>dispatch({type:"open-layer",kind:"keys"})}>Keyboard shortcuts</button>
+            </div>}
+          </div>
+        </section>
       </div>
       {ui.layers.map((layer, index) =>
         layer.kind === "quick" ? (

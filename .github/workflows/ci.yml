@@ -25,7 +25,7 @@ env:
   # No packageManager/.bun-version in the repo; the lockfile and gates were produced with this Bun.
   BUN_VERSION: "1.4.0"
   DOMAINFORGE_VERSION: "0.23.0"
-  REALITYTRACE_VERSION: "0.5.0"
+  REALITYTRACE_VERSION: "0.6.2"
   TEST_SHARDS: 4
 
 jobs:

@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import { conversationWaiting, interruptionsOf, type Action, type UiState } from "./attention.ts";
 import { LEGACY_CASE_WORDS, VIEWS, dayLabel, isLegacyCase, type DeskState } from "./model.ts";
 
-export function Nav({ ui, data, dispatch }: { readonly ui: UiState; readonly data: DeskState | null; readonly dispatch: (action: Action) => void }): ReactNode {
+export function Nav({ ui, data, dispatch, composing }: { readonly composing?: boolean; readonly ui: UiState; readonly data: DeskState | null; readonly dispatch: (action: Action) => void }): ReactNode {
   const counts = { ...interruptionsOf(data).counts, conversation: conversationWaiting(ui.rows, data?.panels?.open ?? []) };
   // On a phone the Days, Cases and Tags lists fold away so the composer stays within reach.
   const [open, setOpen] = useState(false);
@@ -24,6 +24,19 @@ export function Nav({ ui, data, dispatch }: { readonly ui: UiState; readonly dat
         {open ? "Hide days, cases and tags" : "Days, cases and tags"}
       </button>
       <div id="nav-lists" className="nav-lists" data-open={open ? "true" : "false"}>
+      {composing && data && !data.status.presenting && (
+        <>
+          <h2>Material</h2>
+          <ul className="lists" data-list="notes">
+            {data.notes.map(note => <li key={note.note_id}>
+              <button draggable title="Drag into Freeform or Flow, or select to inspect"
+                onDragStart={event=>event.dataTransfer.setData("application/x-cognate-material", note.note_id)}
+                onClick={()=>dispatch({type:"select", id:note.note_id})}>{note.body.slice(0,64)}</button>
+            </li>)}
+          </ul>
+          {!data.notes.length && <p className="empty">Notes you write today will appear here.</p>}
+        </>
+      )}
       <h2>Days</h2>
       {data === null || data.days.length === 0 ? (
         <p className="empty">No days yet. Write a note in the box below to start today.</p>

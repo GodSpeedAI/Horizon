@@ -65,6 +65,8 @@ operation_specific:
   remote.session.challenge: params.remote_session_challenge
   remote.session.authenticate: params.remote_session_authenticate
   remote.session.logout: params.remote_session_logout
+  horizon.notebook.read: params.horizon_notebook_read
+  horizon.files.read: params.horizon_files_read
   horizon.economics.read: params.horizon_economics_read
   horizon.remote.status: params.horizon_remote_status
   # The projection reads. A route that only projects the world still performs the read it
@@ -85,6 +87,7 @@ operation_specific:
   horizon.navigation.intent.commit: params.horizon_navigation_intent_commit
   horizon.surface.intent.commit: params.horizon_surface_intent_commit
   horizon.note.save: params.horizon_note_save
+  horizon.notebook.save: params.horizon_notebook_save
   horizon.draft.save: params.horizon_draft_save
   horizon.conversation.discard: params.horizon_conversation_discard
   horizon.case.open: params.horizon_case_open
@@ -174,6 +177,18 @@ schemas:
       - { name: panel_id, wire: id, type: string }
       - { name: pinned, wire: pinned, type: boolean }
 
+  params.horizon_files_change:
+    fields:
+      - { name: rootId, type: string }
+      - { name: path, type: string }
+      - { name: destPath, type: string, optional: true }
+      - { name: content, type: string, optional: true }
+      - { name: expectedVersion, type: string, optional: true }
+    rule: >-
+      One change inside one configured workspace root. `destPath` is the target of a rename or a
+      copy, which require it. `content` is the text a create or a write stores, and both require it.
+      `expectedVersion` is the revision the caller was shown: a write and the delete of a file
+      require it, and change nothing when the file has another revision by then.
   params.workspace_label:
     fields:
       - { name: session_id, wire: session, type: string }
@@ -721,6 +736,16 @@ schemas:
       The authenticated diagnostics read takes no parameter. It reports the deployment profile, the
       operator reference, the semantic world, the research state and the transports to a paired
       caller, and writes nothing.
+  params.horizon_notebook_read:
+    rule: "The notebook read takes no parameter. It answers the caller's own notebooks and changes nothing."
+  params.horizon_files_read:
+    fields:
+      - { name: rootId, type: string, optional: true }
+      - { name: path, type: string, optional: true }
+    rule: >-
+      `rootId` names a configured workspace root and `path` a place inside it. The roots listing
+      takes neither, a folder listing without a path answers the root itself, and a file read
+      requires the path.
   params.horizon_economics_read:
     rule: "The economics read takes no parameter. It reads the store through its own reader and writes nothing."
   params.horizon_remote_status:
@@ -834,6 +859,14 @@ schemas:
     rule: >-
       A note save edits the caller's own note. `note_id` is present when the save edits an
       existing note; `shared_with_agents` is the person's own choice and defaults to no.
+  params.horizon_notebook_save:
+    fields:
+      - { name: name, type: string }
+      - { name: raw, type: string }
+      - { name: version, type: integer }
+    rule: >-
+      A notebook save stores the caller's own document. `version` is the stored version it was made
+      from, never negative, and zero for a document that is not stored yet.
   params.horizon_draft_save:
     fields:
       - { name: draft_id, type: string }
