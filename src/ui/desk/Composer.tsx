@@ -317,6 +317,8 @@ export function Composer({ ui, dispatch, io, request = null }: ComposerProps): R
     if (result.ok) {
       setPv(result.preview);
       setPvText(words);
+      // New words after a send that landed get a draft of their own.
+      if (result.preview.draft_id !== useDraft.draftId) setDraft({ ...useDraft, draftId: result.preview.draft_id });
       setAssign(assign && result.preview.agent.offered);
       if (!result.preview.review) setReviewStep("");
       notify("");

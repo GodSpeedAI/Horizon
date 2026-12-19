@@ -343,16 +343,16 @@ check_type = "command_check"
 rule = "test -s README.md"
 `;
 
-/** Declares the demo contract when the workshop settles agent work and the workspace has no proof yet. Says what happened. */
+/** Declares the demo contract when the workshop settles agent changes and the workspace has no proof yet. Says what happened. */
 async function declareDemoProof(client: { invoke(capability: string, input: Json): Promise<unknown> }, workspaceId: string, folder: string): Promise<string> {
   const now = (await withTimeout(client.invoke("workspace.proof.current", { workspaceId }))) as { settlementActive?: unknown; sweSeedConfigured?: unknown; declared?: unknown } | null;
-  if (now?.settlementActive !== true) return "agent work is not settled: the workshop runs without SEA-Forge and RealityTrace";
-  if (now.declared) return "agent work is settled by the proof already declared";
-  if (now.sweSeedConfigured !== true) return "agent work is not settled: the workshop has no SWE_SEED to take a proof from";
+  if (now?.settlementActive !== true) return "a coding agent's changes are not settled: the workshop runs without SEA-Forge and RealityTrace";
+  if (now.declared) return "a coding agent's changes are settled by the proof already declared";
+  if (now.sweSeedConfigured !== true) return "a coding agent's changes are not settled: the workshop has no SWE_SEED to take a proof from";
   if (!existsSync(join(folder, "README.md"))) writeFileSync(join(folder, "README.md"), "# Demo workspace\n\nThe seed made this folder. Agents given a step from Horizon work here.\n");
   writeFileSync(join(folder, DEMO_SPEC), DEMO_CONTRACT);
   await withTimeout(client.invoke("workspace.proof.declare_contract", { workspaceId, specPath: DEMO_SPEC, specSha256: createHash("sha256").update(DEMO_CONTRACT).digest("hex"), checkId: "readme-kept" }));
-  return `agent work is settled by the SWE_SEED contract ${DEMO_SPEC}`;
+  return `a coding agent's changes are settled by the SWE_SEED contract ${DEMO_SPEC}; a person judges a written answer to a handed-off step`;
 }
 
 export async function seedWorkshop(ctx: Context): Promise<void> {

@@ -3742,7 +3742,7 @@ export async function createApplication(
     const outcomeWords = typeof body?.message === "string" ? body.message : "That did not work.";
     let recorded = true;
     if (phase === "preview") {
-      if (response.ok && body?.preview) recorded = await logRow({ source, ...named, kind: page ? "handoff-proposal" : "handoff", words, outcome: page ? "An agent suggests this. Nothing is sent until you confirm." : "Preview ready. Nothing is sent until you confirm.", status: "waiting", refs: { case_id: String(body.preview.case_id), step_id: String(body.preview.step_id), draft_id: draftId } });
+      if (response.ok && body?.preview) recorded = await logRow({ source, ...named, kind: page ? "handoff-proposal" : "handoff", words, outcome: page ? "An agent suggests this. Nothing is sent until you confirm." : "Preview ready. Nothing is sent until you confirm.", status: "waiting", refs: { case_id: String(body.preview.case_id), step_id: String(body.preview.step_id), draft_id: body.preview.draft_id } });
       else if (!page && words !== "" && response.status !== 400) await logRow({ source, kind: "handoff", words, outcome: outcomeWords, status: "refused", refs: { draft_id: draftId } });
     } else if (words !== "" && draftId !== "" && !(response.status === 400)) {
       const ok = response.ok;
@@ -3775,9 +3775,10 @@ export async function createApplication(
     } catch {
       return fail(400, "unreadable", "That hand off could not be read. Nothing was sent.");
     }
-    const draftId = body.draft_id;
+    const sentDraftId = body.draft_id;
     const text = typeof body.text === "string" ? body.text : "";
-    if (!validDraftId(draftId)) return fail(400, "unreadable", "That hand off has no draft number. Nothing was sent.");
+    if (!validDraftId(sentDraftId)) return fail(400, "unreadable", "That hand off has no draft number. Nothing was sent.");
+    let draftId = sentDraftId;
     if (stepNameOf(text) === "") return fail(400, "empty", "Type what you want done first.");
     if (text.length > DRAFT_TEXT_MAX) return fail(400, "too_long", `That is too long for one step (limit ${DRAFT_TEXT_MAX} characters). Split it into smaller steps.`);
     const store = runtime.runtime.store;
@@ -3809,18 +3810,24 @@ export async function createApplication(
       if (reviewStepId === "" && phase === "send") return fail(400, "no_review_target", "Choose which finished work to review first. Nothing was sent.");
       if (reviewStepId !== "" && !reviewable.some((st) => st.step_id === reviewStepId)) return fail(409, "not_finished", "That step has no finished work to review. Nothing was sent.");
     }
-    const item = handoffItem(draftId, text, reviewAsked);
     const agent = deskAgent(reviewAsked);
     // The case keeper can only start a whole case, so sending starts every step that is waiting in it, not just this one.
     const waitingNow = await caseSteps(caseKeeper, target.case_id);
     if (waitingNow.kind !== "ok") return fail(waitingNow.kind === "refused" || waitingNow.kind === "stale" ? 409 : 502, waitingNow.kind, waitingNow.kind === "stale" ? REFUSED_OLD : waitingNow.words, detailsOf(waitingNow));
+    // An earlier send of this draft can have landed although its answer never came. The same words finish that step; other
+    // words are new work, and need a draft of their own because the case already holds this one's step.
+    const landedStep = waitingNow.value.steps.find((st) => st.plan_item_id === handoffStepId(draftId));
+    const landed = landedStep?.name === stepNameOf(text);
+    if (phase === "preview" && landedStep !== undefined && !landed) draftId = (await nextDraft(store, caller.tenant, caller.actor.id, draftId)).draftId;
+    const item = handoffItem(draftId, text, reviewAsked);
     const alsoStarts = waitingNow.value.steps.filter((st) => st.execution === "pending" && st.plan_item_id !== item.plan_item_id).map((st) => ({ step_id: st.plan_item_id, name: st.name }));
     if (phase === "send" && Array.isArray(body.also_starts) && !sameSet(body.also_starts, alsoStarts.map((st) => st.step_id))) {
       return fail(409, "preview_out_of_date", "Preview out of date. The steps waiting to start in this case changed after you looked at it. Nothing was sent. Look at the new preview and decide again.");
     }
     if (phase === "preview") {
       await saveDraft(store, caller.tenant, caller.actor.id, { draftId, text, mode: "handoff" });
-      const dry = await addItem(caseKeeper, { case_id: target.case_id, item, dry_run: true });
+      // A step that landed cannot be added again, so the case is checked with a stand-in for it.
+      const dry = await addItem(caseKeeper, { case_id: target.case_id, item: landed ? handoffItem(randomUUID(), text, reviewAsked) : item, dry_run: true });
       if (dry.kind !== "ok") return fail(dry.kind === "refused" ? 409 : dry.kind === "stale" ? 409 : 502, dry.kind, dry.kind === "stale" ? REFUSED_OLD : dry.words, detailsOf(dry));
       if (dry.value.plan_precondition === null) return fail(502, "unreadable", "The case keeper did not give a version code for this case, so the hand off cannot be tied to what you see. Try again in a moment.");
       // The approval an agent hand-off would be admitted under is shown before anything is sent
@@ -3836,7 +3843,7 @@ export async function createApplication(
               delegate_session_id: loaded.config.workshop?.delegate_session_id ?? "",
             }
           : null;
-      return out({ ok: true, preview: { draft_id: draftId, case_id: target.case_id, case_title: caseTitleNow, step_name: item.name, step_id: dry.value.plan_item_id, check: "The case keeper checked this step against the case and it fits.", plan_precondition: dry.value.plan_precondition, also_starts: alsoStarts, agent, ...(assignmentPreview ? { assignment: assignmentPreview } : {}), review: reviewAsked ? { reviewable } : null } }, headers);
+      return out({ ok: true, preview: { draft_id: draftId, case_id: target.case_id, case_title: caseTitleNow, step_name: item.name, step_id: handoffStepId(draftId), check: landed ? "This step is already in the case from an earlier try. Sending it again starts it and adds nothing twice." : "The case keeper checked this step against the case and it fits.", plan_precondition: dry.value.plan_precondition, also_starts: alsoStarts, agent, ...(assignmentPreview ? { assignment: assignmentPreview } : {}), review: reviewAsked ? { reviewable } : null } }, headers);
     }
     const pre = body.plan_precondition;
     if (typeof pre !== "object" || pre === null || typeof (pre as { ref?: unknown }).ref !== "string" || typeof (pre as { expected_digest?: unknown }).expected_digest !== "string") {
@@ -3856,7 +3863,7 @@ export async function createApplication(
       if (gate.state === "refused") return fail(403, "refused", refusalWords(gate.refusal));
     }
     const sentId = await requestIdFor(store, caller.tenant, handoffRequestId(draftId));
-    const sent = await addItem(caseKeeper, {
+    const sent = landed ? { kind: "ok" as const, value: { plan_item_id: handoffStepId(draftId) } } : await addItem(caseKeeper, {
       case_id: target.case_id,
       item,
       request_id: sentId,

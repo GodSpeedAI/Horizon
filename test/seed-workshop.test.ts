@@ -81,7 +81,7 @@ describe("seed: workshop agent", () => {
       capability: "workspace.proof.declare_contract",
       input: { workspaceId: "ws-from-workshop", specPath: "swe-seed-demo.toml", specSha256: new Bun.CryptoHasher("sha256").update(contract).digest("hex"), checkId: "readme-kept" },
     });
-    expect(r.lines.join("\n")).toContain("agent work is settled by the SWE_SEED contract swe-seed-demo.toml");
+    expect(r.lines.join("\n")).toContain("a coding agent's changes are settled by the SWE_SEED contract swe-seed-demo.toml");
 
     const kept = rig({ proof: { settlementActive: true, sweSeedConfigured: true, declared: {} } });
     await seedWorkshop(kept.ctx);
@@ -92,7 +92,7 @@ describe("seed: workshop agent", () => {
   test("without SEA-Forge, RealityTrace or SWE_SEED the seed says agent work is not settled", async () => {
     const r = rig();
     await seedWorkshop(r.ctx);
-    expect(r.lines.join("\n")).toContain("agent work is not settled: the workshop runs without SEA-Forge and RealityTrace");
+    expect(r.lines.join("\n")).toContain("a coding agent's changes are not settled: the workshop runs without SEA-Forge and RealityTrace");
     const noSeed = rig({ proof: { settlementActive: true, sweSeedConfigured: false } });
     await seedWorkshop(noSeed.ctx);
     expect(noSeed.lines.join("\n")).toContain("no SWE_SEED to take a proof from");

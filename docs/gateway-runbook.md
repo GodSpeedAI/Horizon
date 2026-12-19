@@ -68,7 +68,7 @@ sudo install -o root -g root -m 0755 "$(readlink -f "$(command -v realitytrace)"
 sha256sum /usr/local/lib/godspeed-horizon/bin/realitytrace
 ```
 
-On this machine it is `realitytrace 0.3.0`, sha256 `41466eb9539d9c63600a9ab6606a0795f04d12196d5aeff54ac48355215ba89e`. The
+Use the released `realitytrace 0.6.2` (x86_64 Linux), sha256 `dae7e3aaeadaaac1ab3316b2e7c20c4a93107f90afc951a71a9ea98a334fc80c`. The
 installer check reports it as `ok` once present. Upgrading RealityTrace means repeating the install and restarting the runtime.
 
 ## Steps
@@ -79,7 +79,7 @@ Set these once in your login shell. The variables expand before `sudo` runs, so 
 export STAGE="$HOME/.cache/godspeed/gateway-stage"
 export SEA_FORGE_BIN="<path to your sea-rs checkout>/target/release/sea-forge-server"
 export BUN="$HOME/.local/bin/bun"
-export RELAY="<path to the checksum-verified sea-forge 0.6.0 CLI>"
+export RELAY="<path to the checksum-verified sea-forge 0.8.0 CLI>"
 ```
 
 1. Stage the bundle, which is unprivileged:
