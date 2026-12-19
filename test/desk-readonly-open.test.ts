@@ -7,30 +7,12 @@ import { Database } from "bun:sqlite";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { startDeskApp, type DeskApp } from "./support/desk-app.ts";
+import { schemaVersion, toSchema3 } from "./support/older-store.ts";
 
 const apps: DeskApp[] = [];
 afterAll(async () => {
   for (const app of apps) await app.stop().catch(() => undefined);
 });
-
-const schemaVersion = (path: string): number => {
-  const db = new Database(path, { readonly: true });
-  try {
-    return (db.query("SELECT MAX(version) AS version FROM schema_versions").get() as { version: number }).version;
-  } finally {
-    db.close();
-  }
-};
-
-/** Turns a current store into one written before migration 4: its two lease columns are dropped and its version row removed. */
-const downgradeToVersion3 = (path: string): void => {
-  const db = new Database(path);
-  try {
-    db.exec("ALTER TABLE outbox DROP COLUMN lease_generation; ALTER TABLE outbox DROP COLUMN lease_owner; DELETE FROM schema_versions WHERE version = 4;");
-  } finally {
-    db.close();
-  }
-};
 
 /** Starts a desk and stops it, so its store and launch secret stay on disk for a read-only open. */
 const runAndStop = async (): Promise<string> => {
@@ -44,7 +26,7 @@ describe("a read-only open never writes", () => {
     const root = await runAndStop();
     const path = join(root, "d.sqlite");
     const secretPath = join(root, "launch.secret");
-    downgradeToVersion3(path);
+    toSchema3(path);
     const versionBefore = schemaVersion(path);
     const secretBefore = readFileSync(secretPath);
     expect(versionBefore).toBe(3);
