@@ -233,7 +233,6 @@ if (verdict.insecure) {
     } catch (error) {
       fail(error instanceof Error ? error.message : String(error), "pass --workshop the path of a Workbench checkout");
     }
-    console.log("ignite: this cell also governs the workshop; start it with `setup-env.ts --service workbench`");
   }
   const generated = JSON.stringify(
     {
@@ -262,6 +261,8 @@ if (verdict.insecure) {
     const side = sidecarName(serverYamlPath, new Date());
     writeFileSync(side, generated);
     console.log(`ignite: ${serverYamlPath} is authoritative and differs from this checkout's generated config; kept it.\n  wrote ${side}\n  ${plan.summary.replace(/\n/g, "\n  ")}`);
+    // The kept file decides which worlds SEA-Forge knows; without the workshop's, every workshop request is refused.
+    if (workshop !== null && !existingServerYaml!.includes(`"${workshop.base}"`)) fail("this cell's configuration does not include the workshop yet", `review ${side}, move it over ${serverYamlPath}, and start again`);
   }
 } else if (existingServerYaml === null) {
   fail(`no SEA-Forge configuration at ${serverYamlPath}`, "the gateway service account owns it; see the plan printed by scripts/install-sea-forge-gateway.sh");
@@ -275,6 +276,7 @@ const stopAll = () => {
 };
 process.on("SIGINT", stopAll);
 process.on("SIGTERM", stopAll);
+if (opt("workshop") !== undefined) console.log("ignite: this cell also governs the workshop; start it with `setup-env.ts --service workbench`");
 if (verdict.insecure) {
   if (existsSync(socket)) {
     const probe = spawnSync("sh", ["-c", `command -v ss >/dev/null && ss -xl | grep -qF "${socket}"`]);

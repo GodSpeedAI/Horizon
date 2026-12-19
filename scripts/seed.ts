@@ -324,6 +324,37 @@ async function approvedDemoTask(client: { invoke(capability: string, input: Json
   }
 }
 
+/** The SWE_SEED contract agent work in the demo workspace is judged by: the workspace still has its readme. */
+const DEMO_SPEC = "swe-seed-demo.toml";
+const DEMO_CONTRACT = `id = "horizon-demo"
+version = "1.0.0"
+run_id = "horizon-demo"
+target_type = "repository"
+target_path = "."
+purpose = "agent work leaves the demo workspace in order"
+eval_classes = ["ProcessCompliance"]
+pass_condition = "all required checks pass"
+outputs = []
+
+[[checks]]
+id = "readme-kept"
+eval_class = "ProcessCompliance"
+check_type = "command_check"
+rule = "test -s README.md"
+`;
+
+/** Declares the demo contract when the workshop settles agent work and the workspace has no proof yet. Says what happened. */
+async function declareDemoProof(client: { invoke(capability: string, input: Json): Promise<unknown> }, workspaceId: string, folder: string): Promise<string> {
+  const now = (await withTimeout(client.invoke("workspace.proof.current", { workspaceId }))) as { settlementActive?: unknown; sweSeedConfigured?: unknown; declared?: unknown } | null;
+  if (now?.settlementActive !== true) return "agent work is not settled: the workshop runs without SEA-Forge and RealityTrace";
+  if (now.declared) return "agent work is settled by the proof already declared";
+  if (now.sweSeedConfigured !== true) return "agent work is not settled: the workshop has no SWE_SEED to take a proof from";
+  if (!existsSync(join(folder, "README.md"))) writeFileSync(join(folder, "README.md"), "# Demo workspace\n\nThe seed made this folder. Agents given a step from Horizon work here.\n");
+  writeFileSync(join(folder, DEMO_SPEC), DEMO_CONTRACT);
+  await withTimeout(client.invoke("workspace.proof.declare_contract", { workspaceId, specPath: DEMO_SPEC, specSha256: createHash("sha256").update(DEMO_CONTRACT).digest("hex"), checkId: "readme-kept" }));
+  return `agent work is settled by the SWE_SEED contract ${DEMO_SPEC}`;
+}
+
 export async function seedWorkshop(ctx: Context): Promise<void> {
   const port = ctx.ports.workshop;
   if (port === undefined) return;
@@ -346,6 +377,7 @@ export async function seedWorkshop(ctx: Context): Promise<void> {
     if (after !== before) writeFileSync(port.configPath, after);
     ctx.io.out(`  workshop agent: ${after === before ? "already set up" : `set up "Horizon demo helper" with the workspace ${folder} and an approved demo task, and recorded them in horizon.toml`}`);
     if (after !== before) ctx.io.out("  workshop agent: restart the desk so it picks up the new settings.");
+    ctx.io.out(`  workshop proof: ${await declareDemoProof(access.client, workspaceId, folder).catch((error: unknown) => `not declared. ${wordsOf(error)}`)}.`);
     ctx.io.out("  workshop agent: an agent runs only once the workshop has a model chosen (workshop Settings > Models).");
   } catch (error) {
     if (error instanceof SeedRefused) throw error;

@@ -20,7 +20,7 @@ key_path = "/secret/workbench.key"
 timezone = "UTC"
 `;
 
-function rig(options: { connected?: boolean; fail?: Error } = {}) {
+function rig(options: { connected?: boolean; fail?: Error; proof?: { settlementActive: boolean; sweSeedConfigured: boolean; declared?: object } } = {}) {
   const root = mkdtempSync(join(tmpdir(), "horizon-seed-workshop-"));
   dirs.push(root);
   const configPath = join(root, "horizon.toml");
@@ -37,6 +37,7 @@ function rig(options: { connected?: boolean; fail?: Error } = {}) {
               if (options.fail) throw options.fail;
               if (capability === "task.create") return { taskId: "task-demo" } as never;
               if (capability === "task.criterion.approve" && calls.filter((c) => c.capability === capability).length === 1) throw new Error("unknown task task-demo");
+              if (capability === "workspace.proof.current") return (options.proof ?? { settlementActive: false, sweSeedConfigured: false }) as never;
               return (capability === "workspace.select" ? { ok: true, workspaceId: "ws-from-workshop" } : { ok: true }) as never;
             },
           },
@@ -52,7 +53,7 @@ describe("seed: workshop agent", () => {
   test("connected: makes the folder, the agent and an approved task, and writes the three lines; a second run makes no second task", async () => {
     const r = rig();
     await seedWorkshop(r.ctx);
-    expect(r.calls.map((c) => c.capability)).toEqual(["workspace.select", "expert.save", "task.create", "task.criterion.approve", "task.criterion.approve"]); // the first approval came before the task could be read
+    expect(r.calls.map((c) => c.capability)).toEqual(["workspace.select", "expert.save", "task.create", "task.criterion.approve", "task.criterion.approve", "workspace.proof.current"]); // the first approval came before the task could be read
     const folder = join(r.root, "workbench-demo-workspace", "demo-1");
     expect(existsSync(folder)).toBe(true);
     expect(r.calls[0]!.input).toEqual({ path: folder });
@@ -64,9 +65,37 @@ describe("seed: workshop agent", () => {
     r.lines.length = 0;
     r.calls.length = 0;
     await seedWorkshop(r.ctx);
-    expect(r.calls.map((c) => c.capability)).toEqual(["workspace.select", "expert.save"]);
+    expect(r.calls.map((c) => c.capability)).toEqual(["workspace.select", "expert.save", "workspace.proof.current"]);
     expect(r.toml()).toBe(once);
     expect(r.lines.join("\n")).toContain("already set up");
+  });
+
+  test("a workshop that settles agent work gets a SWE_SEED contract for the demo workspace, once", async () => {
+    const r = rig({ proof: { settlementActive: true, sweSeedConfigured: true } });
+    await seedWorkshop(r.ctx);
+    const folder = join(r.root, "workbench-demo-workspace", "demo-1");
+    const contract = readFileSync(join(folder, "swe-seed-demo.toml"), "utf8");
+    expect(contract).toContain('rule = "test -s README.md"');
+    expect(readFileSync(join(folder, "README.md"), "utf8")).not.toBe("");
+    expect(r.calls.at(-1)).toEqual({
+      capability: "workspace.proof.declare_contract",
+      input: { workspaceId: "ws-from-workshop", specPath: "swe-seed-demo.toml", specSha256: new Bun.CryptoHasher("sha256").update(contract).digest("hex"), checkId: "readme-kept" },
+    });
+    expect(r.lines.join("\n")).toContain("agent work is settled by the SWE_SEED contract swe-seed-demo.toml");
+
+    const kept = rig({ proof: { settlementActive: true, sweSeedConfigured: true, declared: {} } });
+    await seedWorkshop(kept.ctx);
+    expect(kept.calls.map((c) => c.capability)).not.toContain("workspace.proof.declare_contract");
+    expect(kept.lines.join("\n")).toContain("the proof already declared");
+  });
+
+  test("without SEA-Forge, RealityTrace or SWE_SEED the seed says agent work is not settled", async () => {
+    const r = rig();
+    await seedWorkshop(r.ctx);
+    expect(r.lines.join("\n")).toContain("agent work is not settled: the workshop runs without SEA-Forge and RealityTrace");
+    const noSeed = rig({ proof: { settlementActive: true, sweSeedConfigured: false } });
+    await seedWorkshop(noSeed.ctx);
+    expect(noSeed.lines.join("\n")).toContain("no SWE_SEED to take a proof from");
   });
 
   test("status lists the part as present, missing or skipped", async () => {
