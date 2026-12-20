@@ -26,6 +26,8 @@ export interface OperatorTerminal extends AttachedTerminal {
 export interface OperatorTerminalEvents {
   /** A terminal attached. `show` writes to that terminal only. */
   readonly attached: (show: (line: string) => void) => void;
+  /** The terminal left or was replaced. What it showed is out of reach now. */
+  readonly left: () => void;
   /** The person typed a line on it. */
   readonly typed: (line: string, show: (line: string) => void) => Promise<void>;
 }
@@ -62,9 +64,14 @@ export async function openOperatorTerminal(path: string, events: OperatorTermina
     };
     socket.on("error", () => socket.destroy());
     socket.on("close", () => {
-      if (current === socket) current = null;
+      if (current !== socket) return;
+      current = null;
+      events.left();
     });
-    current?.end("Another terminal was attached, so this one is closed.\n");
+    if (current !== null) {
+      current.end("Another terminal was attached, so this one is closed.\n");
+      events.left();
+    }
     current = socket;
     let pending = "";
     let turn: Promise<void> = Promise.resolve();
@@ -79,7 +86,8 @@ export async function openOperatorTerminal(path: string, events: OperatorTermina
         return;
       }
       for (const line of lines) {
-        turn = turn.then(() => events.typed(line.trim(), show)).catch(() => show("Horizon could not read that. Nothing was confirmed."));
+        // Asked again here: the terminal may have been replaced while an earlier line was being read.
+        turn = turn.then(() => (current === socket ? events.typed(line.trim(), show) : undefined)).catch(() => show("Horizon could not read that. Nothing was confirmed."));
       }
     });
     events.attached(show);

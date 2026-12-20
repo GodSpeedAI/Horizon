@@ -37,7 +37,7 @@ async function attach(path: string): Promise<Person> {
       if (found !== null) return found;
       await Bun.sleep(10);
     }
-    throw new Error(`the terminal never showed ${pattern}`);
+    throw new Error(`the terminal never showed ${pattern}, only:\n${text}`);
   };
   return { socket, seen: () => text, waitFor, closed };
 }
@@ -46,11 +46,18 @@ describe("the socket", () => {
   let dir: string;
   let terminal: OperatorTerminal | null = null;
   const typed: string[] = [];
-  const events = { attached: (show: (line: string) => void) => show("hello"), typed: async (line: string) => void typed.push(line) };
+  const left: string[] = [];
+  let hold: Promise<void> = Promise.resolve();
+  const events = { attached: (show: (line: string) => void) => show("hello"), left: () => void left.push("left"), typed: async (line: string) => {
+    typed.push(line);
+    await hold;
+  } };
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), "hz-term-"));
     chmodSync(dir, 0o700);
     typed.length = 0;
+    left.length = 0;
+    hold = Promise.resolve();
   });
   afterEach(() => {
     terminal?.stop();
@@ -105,6 +112,22 @@ describe("the socket", () => {
     second.socket.write("x".repeat(1000));
     await second.closed;
     expect(typed).toEqual([]);
+  });
+  test("a line queued on a replaced terminal is not read", async () => {
+    const path = join(dir, "t.sock");
+    terminal = await openOperatorTerminal(path, events);
+    const first = await attach(path);
+    await first.waitFor(/hello/);
+    let release = () => {};
+    hold = new Promise<void>((resolve) => (release = resolve));
+    first.socket.write("one\ntwo\n");
+    for (let i = 0; i < 100 && typed.length === 0; i += 1) await Bun.sleep(10);
+    const second = await attach(path);
+    await second.waitFor(/hello/);
+    release();
+    await Bun.sleep(30);
+    expect(typed).toEqual(["one"]);
+    expect(left).toEqual(["left"]);
   });
   test("text from a case cannot redraw the terminal", () => {
     expect(terminalText("a\u001b[2Jb\r\nc\u202ed")).toBe("a [2Jb c d");
@@ -171,7 +194,7 @@ describe("marking a step done from the desk", () => {
     const response = await app.post("/desk/decide", { card_id: shown.id, choice: "accept", preview_code: shown.preview.code, records: shown.preview.records, reason });
     return { status: response.status, body: (await response.json()) as Record<string, any> };
   };
-  const CODE = /Waiting for you: mark done: operator sign-off[^\n]*Code: (\d{6})/;
+  const CODE = /Waiting for you: mark done: "operator sign-off: Release" \(step signoff of case case_20261220T100000Z_000107\) with the reason "checked it"\. [^\n]*Code: (\d{6})/;
 
   test("needs the code for exactly this step, version and reason, and then happens once", async () => {
     const shown = await card();
@@ -183,12 +206,19 @@ describe("marking a step done from the desk", () => {
     expect(alone.body.message).toContain("Run horizon-terminal");
     expect(completed).toHaveLength(0);
 
+    // A terminal that leaves takes its code with it: the next press asks with a new one.
+    const gone = await attach(join(dir, "t.sock"));
+    await gone.waitFor(/pairing code/);
+    expect((await press(shown, "checked it")).status).toBe(409);
+    const [, lost] = await gone.waitFor(CODE);
     const person = await attach(join(dir, "t.sock"));
+    await gone.closed;
     await person.waitFor(/pairing code: \w{4}-\w{4}/);
     const asked = await press(shown, "checked it");
     expect(asked.status).toBe(409);
     expect(asked.body.code).toBe("awaiting_local_confirmation");
     const [, code] = await person.waitFor(CODE);
+    expect(code).not.toBe(lost);
     expect(JSON.stringify(asked.body)).not.toContain(code!);
     expect(completed).toHaveLength(0);
 

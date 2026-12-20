@@ -2498,7 +2498,7 @@ export async function createApplication(
     }
     if (input.source === "desk") {
       // The code confirms this step, this version of the case and this reason. If any of them changes, a new code is needed.
-      const waiting = await confirmationGate(store, { tenant: caller.tenant, operator: caller.actor.id, operationId: "case.task.complete", params: { card_id: card.id, choice, preview_code: card.preview.code, records: card.preview.records, reason }, what: terminalText(`mark done: ${card.title}`), now }, confirmationTerminal());
+      const waiting = await confirmationGate(store, { tenant: caller.tenant, operator: caller.actor.id, operationId: "case.task.complete", params: { card_id: card.id, choice, preview_code: card.preview.code, records: card.preview.records, reason }, what: terminalText(`mark done: "${card.title}" (step ${itemId} of case ${caseId}) with the reason "${reason}"`, 500), now: clock() }, confirmationTerminal());
       if (!waiting.ok) return { kind: "awaiting_confirmation", waiting };
     }
     if (input.source === "device" && !reconcile) {
@@ -2518,6 +2518,9 @@ export async function createApplication(
     }
     await audit(result.kind);
     if (result.kind === "stale") return failed(409, "stale", `The case keeper refused this: ${result.words}`);
+    if (input.source === "desk" && result.kind === "unreachable" && result.maybe_written) {
+      return failed(502, result.kind, "The case keeper did not answer, so the step may or may not be marked done. If its card is gone, it was done and your reason is kept. If the card still waits, press the button again and confirm with a new code. It is never applied twice.", detailsOf(result));
+    }
     return failed(result.kind === "refused" ? 409 : 502, result.kind, result.words, detailsOf(result));
   }
 
@@ -4859,6 +4862,12 @@ export async function createApplication(
         attached: (show) => {
           show("This is the Horizon terminal. Leave it open while you use the desk. Press Ctrl+C to leave.");
           show(pairingLine(shownCode(renewPairingCode())));
+        },
+        left: () => {
+          // Nobody can read these codes any more, so the next press of the button asks with a new one.
+          const unread = [...shownOnTerminal];
+          shownOnTerminal.clear();
+          for (const id of unread) void abandonPending(runtime.runtime.store, id, clock(), "its terminal left").catch(() => undefined);
         },
         typed: async (line, show) => {
           if (line !== "") show(await confirmTyped(line));
