@@ -1,28 +1,28 @@
 # Current status
 
-**Status revision:** 74
+**Status revision:** 75
 
-**Stage:** The gateway package carries the built desk
+**Stage:** Cognate 0.28.6, and the gateway is reinstalled
 
-**Summary:** The composed workspace is merged (#104). The gateway package never contained dist/desk, so an installed gateway answered /desk/app.js with "not built yet". Staging now builds the desk and puts it in the hashed runtime tree, so a package can have neither a missing nor an old one.
+**Summary:** Every Cognate pin moves from 0.28.5 to 0.28.6, whose one fix concerns the containment provider that Horizon does not use. The owner reinstalled the gateway on 2026-12-20 from Horizon ebf314b with SEA-Forge 0.8.3 and RealityTrace 0.6.2. The installed gateway stays on Cognate 0.28.5 until its next package.
 
 **Verified:**
 
-- The stage test checks that both desk files are in the manifest, are the bytes just built and contain the workspace
-- Gateway setup and installer tests pass
+- bun run verify on 0.28.6: 2052 tests pass, 0 fail, 16 skipped; desk builds
+- The reinstall script passed every check, and both services run without restarts or errors in their logs
 
 **Limits:**
 
-- Gateway: the owner has not applied a package from this branch. Stage eeeba1842d... of revision 66 is superseded: do not apply it. The next stage is built from the merged main with SEA-Forge 0.8.3.
-- Gateway safeguards that still hold: expected ledger-trust fingerprint 98d523b70f539fd0a1f099e880cb5aa3ed47e8aea41b57bfb5bf134f4c867177. STOP if the printed fingerprint differs (key rotated), and keep the live server.yaml key_id sea-forge-gateway-v1 authoritative. Take the server, relay and bun digests from the new stage, not from revision 66.
+- The installed gateway runs Cognate 0.28.5, not 0.28.6. No reinstall is needed for this change.
+- Any later gateway package must keep the ledger-trust fingerprint 98d523b70f539fd0a1f099e880cb5aa3ed47e8aea41b57bfb5bf134f4c867177 and the live server.yaml key_id sea-forge-gateway-v1. STOP if the printed fingerprint differs.
 - The desk cannot mark a step done; a paired phone with a passkey can (#107).
 
-**Next:** Stage the gateway from main with the released SEA-Forge 0.8.3 and give the owner one reinstall command.
+**Next:** Owner decision on #107: whether the desk may mark a step done.
 
 **Evidence:**
 
-- scripts/gateway-setup.ts
-- test/gateway-setup.test.ts
+- package.json
+- bun.lock
 
 **Spec:** HORIZON-001 and frozen host contracts, no normative revision
 
