@@ -30,8 +30,8 @@ export const DEFAULT_SOCKET_GROUP = `${PRODUCT}-sock`;
 export const UNIT_GATEWAY = `${PRODUCT}-sea-forge.service`;
 export const UNIT_RUNTIME = `${PRODUCT}-horizon.service`;
 export const TMPFILES_GATEWAY = `${PRODUCT}-sea-forge.conf`;
-/** Top-level entries of the repository that the deployed runtime tree needs. */
-export const RUNTIME_ENTRIES = ["src", "contracts", "domain", "config", "package.json", "bun.lock", "tsconfig.json", "node_modules"];
+/** Entries of the repository that the deployed runtime tree needs. `dist/desk` is the built desk; `stage` builds it first. */
+export const RUNTIME_ENTRIES = ["src", "contracts", "domain", "config", "dist/desk", "package.json", "bun.lock", "tsconfig.json", "node_modules"];
 const WORLD_REF_RE = /^world:[a-z0-9-]+@sha256:[0-9a-f]{64}$/;
 
 export type Environment = "production" | "development";
@@ -684,10 +684,15 @@ export function stageRuntime(repo: string, dest: string, entries: string[] = RUN
       continue;
     }
     if (statSync(from).isDirectory()) {
-      assertPlainName("directory path", entry);
-      result.dirs.push(entry);
-      mkdirSync(join(dest, entry), { mode: 0o755, recursive: true });
-      chmodSync(join(dest, entry), 0o755);
+      // An entry below the top level brings its parent directories.
+      const parts = entry.split("/");
+      for (const dir of parts.map((_, i) => parts.slice(0, i + 1).join("/"))) {
+        if (result.dirs.includes(dir)) continue;
+        assertPlainName("directory path", dir);
+        result.dirs.push(dir);
+        mkdirSync(join(dest, dir), { mode: 0o755, recursive: true });
+        chmodSync(join(dest, dir), 0o755);
+      }
       copyTree(repo, dest, entry, result);
     } else {
       copyFileSync(from, join(dest, entry));
@@ -844,6 +849,8 @@ async function stage(args: string[]): Promise<number> {
   writeFileSync(join(stageDir, "config", "server.yaml.in"), renderServerYaml(serverConfig(layout, files, UID_PLACEHOLDER)));
   writeFileSync(join(stageDir, "config", "policy.yaml"), renderPolicyYaml(await navigationCommitId()));
   writeFileSync(join(stageDir, "plan.tsv"), renderPlanTsv(buildPlan(layout)));
+  // Built now, so a package never carries an old desk. It is not in the repository, and the installed runtime cannot build it.
+  await (await import("./build-desk.ts")).buildDesk(join(repo, "dist", "desk"));
   const { result, manifest, symlinkManifest } = stageRuntime(repo, join(stageDir, "runtime"));
   writeFileSync(join(stageDir, "runtime-manifest.sha256"), manifest);
   writeFileSync(join(stageDir, "runtime-symlinks.tsv"), symlinkManifest);

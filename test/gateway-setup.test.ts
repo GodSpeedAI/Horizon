@@ -442,9 +442,8 @@ describe("unit files", () => {
     expect(rt).toContain(`Environment=HORIZON_CONFIG=${layout.runtimeTree}/config/horizon.toml\n`);
   });
 
-  test("RUNTIME_ENTRIES stages every resource directory the resource root names that exists", () => {
-    for (const dir of ["contracts", "domain", "config"]) {
-      expect(existsSync(join(import.meta.dir, "..", dir))).toBe(true);
+  test("RUNTIME_ENTRIES stages every resource directory the resource root names", () => {
+    for (const dir of ["contracts", "domain", "config", "dist/desk"]) {
       expect(RUNTIME_ENTRIES).toContain(dir);
     }
   });
@@ -565,6 +564,13 @@ describe("installer (shell) against a temporary root", () => {
   test("the staged runtime tree and unit files contain no excluded names and carry the world ref", () => {
     expect(existsSync(join(stage, "runtime", ".git"))).toBe(false);
     expect(existsSync(join(stage, "runtime", ".agents"))).toBe(false);
+    // The built desk is in the package, from this source: the installed runtime serves these two files and cannot build them.
+    const manifest = readFileSync(join(stage, "runtime-manifest.sha256"), "utf8");
+    for (const name of ["app.js", "app.css"]) {
+      expect(manifest).toContain(`  dist/desk/${name}\n`);
+      expect(readFileSync(join(stage, "runtime/dist/desk", name)).equals(readFileSync(join(repoRoot, "dist/desk", name)))).toBe(true);
+    }
+    expect(readFileSync(join(stage, "runtime/dist/desk/app.js"), "utf8")).toContain("Freeform");
     const unit = readFileSync(join(stage, "units", UNIT_RUNTIME), "utf8");
     expect(unit).not.toContain(userInfo().username);
     expect(unit).toMatch(/Environment=COGNATE_WORLD_REF=world:horizon@sha256:[0-9a-f]{64}\n/);
