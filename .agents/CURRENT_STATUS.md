@@ -1,15 +1,15 @@
 # Current status
 
-**Status revision:** 72
+**Status revision:** 73
 
 **Stage:** Composed workspace on published Cognate 0.28.5, in review (#104)
 
-**Summary:** The desk's Freeform and Flow canvas, Files explorer and source excerpts use the published SDK; the staging script is no longer needed by builds or CI. Hand-offs of one draft now take turns, and a retry after a failed start goes ahead only if the case is still as that try left it. A desk that has just been created waits up to 2 s for its short record migration, so the first command no longer finds it updating. With SEA-Forge down, the phone and the desk say so at once (Cognate 0.28.5) instead of standing still for 5 to 15 s.
+**Summary:** The desk's Freeform and Flow canvas, Files explorer and source excerpts use the published SDK; the staging script is no longer needed by builds or CI. Hand-offs of one draft now take turns, and a retry after a failed start goes ahead only if the case is still as it was when the step had been added, before that start; after a crash it asks the person to look again. A desk that has just been created waits up to 2 s for its short record migration, so the first command no longer finds it updating. With SEA-Forge down, the phone and the desk say so at once (Cognate 0.28.5) instead of standing still for 5 to 15 s. A late save never brings a sent draft back.
 
 **Verified:**
 
 - Frozen clean install, typecheck and desk build pass on Cognate 0.28.5
-- Hand-off, remote session, migration, single-writer and sequential CLI tests pass; the hand-off tests passed 30 times in a row
+- Hand-off, evaluated delegation, remote session, migration, single-writer and sequential CLI tests pass
 - On 0.28.4 the phone's escalation test failed 8 of 8 runs and a fresh MCP start printed a migration error 12 of 12 times; both are gone
 
 **Limits:**

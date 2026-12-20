@@ -3882,15 +3882,19 @@ export async function createApplication(
     }
     const pin = `${(pre as { ref: string }).ref} ${(pre as { expected_digest: string }).expected_digest}`;
     const versionOf = (digest: { readonly ref: string; readonly expected_digest: string } | null): string | null => (digest === null ? null : `${digest.ref} ${digest.expected_digest}`);
-    if (landed && (earlier?.pin !== pin || earlier.left !== null)) {
-      // A new start, and the start itself carries no version. So the case must still be as the person saw it, or, when the same
-      // confirmation is pressed again after it failed, as that send left it. Pressed again otherwise, the same requests replay.
+    // The same confirmation after its case was started: the same requests are sent again, and only replay.
+    const replays = landed && earlier?.pin === pin && earlier.started;
+    let left: string | null = null;
+    if (landed && !replays) {
+      // This is a new start, and the start itself carries no version. So the case must still be as the person saw it, or, for
+      // the same confirmation, as it was when its step had been added.
       const now = await caseDigest(caseKeeper, target.case_id);
       if (now.kind !== "ok") return fail(now.kind === "refused" || now.kind === "stale" ? 409 : 502, now.kind, now.kind === "stale" ? REFUSED_OLD : now.words, detailsOf(now));
       const version = versionOf(now.value.digest);
       if (version === null || (version !== pin && !(earlier?.pin === pin && earlier.left === version))) return fail(409, "preview_out_of_date", STALE_HANDOFF_WORDS);
+      left = version;
     }
-    const asked: SentHandoff = { text, caseId: target.case_id, review: reviewAsked ? reviewStepId : null, pin, left: null };
+    const asked: SentHandoff = { text, caseId: target.case_id, review: reviewAsked ? reviewStepId : null, pin, left, started: replays };
     const remember = (record: SentHandoff | null): Promise<void> => rememberSentHandoff(store, caller.tenant, caller.actor.id, draftId, record);
     await remember(asked);
     const sentId = await requestIdFor(store, caller.tenant, handoffRequestId(draftId));
@@ -3907,15 +3911,15 @@ export async function createApplication(
       await remember(null);
     }
     if (sent.kind === "stale") return fail(409, "preview_out_of_date", STALE_HANDOFF_WORDS);
-    if (sent.kind !== "ok") {
-      if (sent.kind !== "refused") await remember({ ...asked, left: "" }); // it can have landed
-      return fail(sent.kind === "refused" ? 409 : 502, sent.kind, sent.words, detailsOf(sent));
+    if (sent.kind !== "ok") return fail(sent.kind === "refused" ? 409 : 502, sent.kind, sent.words, detailsOf(sent));
+    if (!landed) {
+      const added = await caseDigest(caseKeeper, target.case_id);
+      await remember({ ...asked, left: added.kind === "ok" ? versionOf(added.value.digest) : null });
     }
     // A step that was added stays waiting until the case is advanced. If starting fails, the step is still there.
     const started = await startCase(target.case_id, `advance:${sentId}`);
-    if (!started.ok) {
-      const left = await caseDigest(caseKeeper, target.case_id);
-      await remember({ ...asked, left: (left.kind === "ok" ? versionOf(left.value.digest) : null) ?? "" });
+    if (started.ok) await remember({ ...asked, started: true });
+    else {
       // Retryable, before any assignment: the draft is kept (no rotation below) and the same
       // send resumes on Confirm — the add replays under the same request id, so no second step
       // is added, then the advance and the assignment run as normal. The guidance never points

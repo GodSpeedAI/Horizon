@@ -25,6 +25,7 @@ let connected = true;
 let hangNextAdd = false;
 let landsAnyway = false;
 let advanceFails = false;
+let changesMeanwhile = false;
 let caseVersion = "";
 const advances: Record<string, unknown>[] = [];
 
@@ -92,6 +93,7 @@ beforeAll(async () => {
       }
       case "case_advance":
         advances.push(r);
+        if (changesMeanwhile) caseVersion = "changed by someone else";
         return advanceFails ? { json: { ok: false, error_class: "advance_failed", error: "the case keeper could not start it" } } : { json: { ok: true } };
       case "case_get_overview":
         return { json: { case_id: CASE, case_state: "active", digest: { ref: `case:${CASE}`, expected_digest: digestOf([...plan, caseVersion]) } } };
@@ -120,6 +122,7 @@ const reset = (): void => {
   hangNextAdd = false;
   landsAnyway = false;
   advanceFails = false;
+  changesMeanwhile = false;
   caseVersion = "";
   advances.length = 0;
 };
@@ -134,6 +137,27 @@ const send = async (body: Record<string, unknown>) => {
 };
 
 describe("Hand off", () => {
+  test("a save that meets a sent draft's replacement does not bring the sent draft back", async () => {
+    const store = createMemoryStore();
+    const { draftId } = await currentDraft(store, "t", "o");
+    let reads = 0;
+    let next = "";
+    const late = new Proxy(store, {
+      get(target, key) {
+        const value = Reflect.get(target, key, target);
+        if (key !== "getRecord") return typeof value === "function" ? value.bind(target) : value;
+        return async (...args: Parameters<typeof store.getRecord>) => {
+          // The draft is sent, and replaced, between the save's look at it and its write.
+          if (++reads === 2) next = (await nextDraft(store, "t", "o", draftId)).draftId;
+          return store.getRecord(...args);
+        };
+      },
+    });
+    expect(await saveDraft(late, "t", "o", { draftId, text: "late words", mode: "write" })).toBe(false);
+    expect((await currentDraft(store, "t", "o")).draftId).toBe(next);
+    expect(next).not.toBe(draftId);
+  });
+
   test("the catalog row is lifted at the P3 maximum: it runs, is not enforced, and names what is still missing", () => {
     const manifest = loadOperationManifest();
     const row = manifest.manifest.live_enforcement.rows.find((r) => r.id === "handoff.send") as Record<string, unknown>;
@@ -369,6 +393,19 @@ describe("Hand off", () => {
     expect(sent.status).toBe(200);
     expect(adds).toHaveLength(1);
     expect(advances).toHaveLength(2);
+  });
+
+  test("a change that arrives while the start fails is not taken for what the person saw", async () => {
+    reset();
+    advanceFails = true;
+    changesMeanwhile = true;
+    const { draftId } = await draft();
+    const p = await preview(draftId, "Fix the checkout total");
+    const body = { draft_id: draftId, text: "Fix the checkout total", plan_precondition: p.body.preview.plan_precondition };
+    expect((await send(body)).body.outcome).toBe("not_started");
+    advanceFails = false;
+    expect((await send(body)).body.outcome).toBe("preview_out_of_date");
+    expect(advances).toHaveLength(1);
   });
 
   test("two sends of one draft with different words at once: one is kept and the other is told to look again", async () => {

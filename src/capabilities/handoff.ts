@@ -47,13 +47,15 @@ function read(row: { readonly value: Record<string, unknown> } | null): Draft | 
   };
 }
 
-async function put(store: DurableStore, tenant: string, operator: string, draft: Draft): Promise<void> {
+/** Writes the draft over the one with the id `over` (null: over none). False, and nothing written, when another draft is there. */
+async function put(store: DurableStore, tenant: string, operator: string, draft: Draft, over: string | null): Promise<boolean> {
   // Quick writes can collide on the version; a retry reads the newer version and writes over it.
   for (let attempt = 1; ; attempt += 1) {
     const current = await store.getRecord(UI_STATE_COLLECTION, draftKey(tenant, operator));
+    if ((read(current as never)?.draftId ?? null) !== over) return false;
     try {
       await store.commit({ appends: [], records: [{ collection: UI_STATE_COLLECTION, id: draftKey(tenant, operator), expectedVersion: current?.version ?? 0, value: { ...draft } }] });
-      return;
+      return true;
     } catch (error) {
       if (attempt === 5 || !(error instanceof RecordConflictError)) throw error;
     }
@@ -80,7 +82,7 @@ export async function currentDraft(store: DurableStore, tenant: string, operator
     }
   }
   const fresh: Draft = { draftId: randomUUID(), text: "", mode: "write", traceparent: mintTraceparent() };
-  await put(store, tenant, operator, fresh);
+  if (await put(store, tenant, operator, fresh, null)) return fresh;
   return (read((await store.getRecord(UI_STATE_COLLECTION, draftKey(tenant, operator))) as never)) ?? fresh;
 }
 
@@ -88,8 +90,7 @@ export async function currentDraft(store: DurableStore, tenant: string, operator
 export async function saveDraft(store: DurableStore, tenant: string, operator: string, input: { readonly draftId: string; readonly text: string; readonly mode: DraftMode }): Promise<boolean> {
   const current = await currentDraft(store, tenant, operator);
   if (current.draftId !== input.draftId) return false;
-  await put(store, tenant, operator, { draftId: current.draftId, text: input.text.slice(0, DRAFT_TEXT_MAX), mode: input.mode, ...(current.traceparent === undefined ? {} : { traceparent: current.traceparent }) });
-  return true;
+  return put(store, tenant, operator, { draftId: current.draftId, text: input.text.slice(0, DRAFT_TEXT_MAX), mode: input.mode, ...(current.traceparent === undefined ? {} : { traceparent: current.traceparent }) }, input.draftId);
 }
 
 const sentTraceKey = (tenant: string, operator: string, draftId: string): string => `sent-trace:${tenant}:${operator}:${draftId}`;
@@ -119,8 +120,10 @@ export interface SentHandoff {
   readonly review: string | null;
   /** The version the person looked at. */
   readonly pin: string;
-  /** The version the case was left at by a send that failed ("" when that is not known); null while none has. */
+  /** The version of the case once the step was in it, before it was started; null when that was not seen. */
   readonly left: string | null;
+  /** Whether the case was started with the step in it. */
+  readonly started: boolean;
 }
 const sentHandoffKey = (tenant: string, operator: string, draftId: string): string => `sent-handoff:${tenant}:${operator}:${draftId}`;
 
@@ -137,7 +140,7 @@ export async function rememberSentHandoff(store: DurableStore, tenant: string, o
 export async function sentHandoff(store: DurableStore, tenant: string, operator: string, draftId: string): Promise<SentHandoff | undefined> {
   const value = ((await store.getRecord(UI_STATE_COLLECTION, sentHandoffKey(tenant, operator, draftId))) as { readonly value?: Record<string, unknown> } | null)?.value;
   if (typeof value?.text !== "string" || typeof value.caseId !== "string" || typeof value.pin !== "string") return undefined;
-  return { text: value.text, caseId: value.caseId, review: typeof value.review === "string" ? value.review : null, pin: value.pin, left: typeof value.left === "string" ? value.left : null };
+  return { text: value.text, caseId: value.caseId, review: typeof value.review === "string" ? value.review : null, pin: value.pin, left: typeof value.left === "string" ? value.left : null, started: value.started === true };
 }
 
 /** Starts a new draft (a new id, and so a new traceparent) only if the draft that was just sent is still the current one. */
@@ -145,8 +148,7 @@ export async function nextDraft(store: DurableStore, tenant: string, operator: s
   const current = await currentDraft(store, tenant, operator);
   if (current.draftId !== sentDraftId) return current;
   const fresh: Draft = { draftId: randomUUID(), text: "", mode: "write", traceparent: mintTraceparent() };
-  await put(store, tenant, operator, fresh);
-  return fresh;
+  return (await put(store, tenant, operator, fresh, sentDraftId)) ? fresh : currentDraft(store, tenant, operator);
 }
 
 export const handoffRequestId = (draftId: string): string => `handoff:${draftId}`;

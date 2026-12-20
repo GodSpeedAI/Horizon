@@ -771,6 +771,8 @@ describe("#226 HTTP evaluated send: POST /desk/handoff assign:true admits, verif
           replies.set(requestId, reply);
           return { json: reply };
         }
+        case "case_get_overview":
+          return { json: { case_id: CASE, case_state: "active", digest: { ref: `case:${CASE}`, expected_digest: plan.join(",") } } };
         case "case_advance":
           return advanceFails ? { json: { ok: false, error_class: "advance_failed", error: "the case keeper could not start it" } } : { json: { ok: true } };
         case "assignment_delegate_admit":
