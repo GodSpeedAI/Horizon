@@ -850,7 +850,8 @@ async function stage(args: string[]): Promise<number> {
   writeFileSync(join(stageDir, "config", "policy.yaml"), renderPolicyYaml(await navigationCommitId()));
   writeFileSync(join(stageDir, "plan.tsv"), renderPlanTsv(buildPlan(layout)));
   // Built now, so a package never carries an old desk. It is not in the repository, and the installed runtime cannot build it.
-  await (await import("./build-desk.ts")).buildDesk(join(repo, "dist", "desk"));
+  // The builder of that repository builds its own sources.
+  await (await import(join(repo, "scripts", "build-desk.ts"))).buildDesk();
   const { result, manifest, symlinkManifest } = stageRuntime(repo, join(stageDir, "runtime"));
   writeFileSync(join(stageDir, "runtime-manifest.sha256"), manifest);
   writeFileSync(join(stageDir, "runtime-symlinks.tsv"), symlinkManifest);
