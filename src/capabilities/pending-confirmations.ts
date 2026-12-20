@@ -74,6 +74,8 @@ export interface CodeOutput {
   readonly instruction?: (pendingId: string) => string;
   /** Told which operation's code the terminal just showed. */
   readonly shown?: (pendingId: string) => void;
+  /** Whether the person can still read that code. Without it: yes, until it expires. */
+  readonly readable?: (pendingId: string) => boolean;
 }
 
 /** What a reserved operation asks for, and who asks. `what` is the operation in the person's words, shown beside the code. */
@@ -301,7 +303,13 @@ export async function gate(
       const moved = await transition(store, descriptor.pending_id, head, "applied", "confirmed", "consumed by the operation", input.now);
       if (moved) return { ok: true, pending_id: descriptor.pending_id };
     }
-    if (head.state === "pending" && waiting === null) waiting = descriptor;
+    if (head.state !== "pending") continue;
+    if (output.readable?.(descriptor.pending_id) === false) {
+      // Its terminal is gone, so nobody can type this code. It ends here and a new one is shown below.
+      await transition(store, descriptor.pending_id, head, "expired", "pending", "its terminal left", input.now);
+      continue;
+    }
+    waiting ??= descriptor;
   }
   if (waiting !== null) {
     return { ok: false, code: "awaiting_local_confirmation", pending_id: waiting.pending_id, expires_at: waiting.expires_at };

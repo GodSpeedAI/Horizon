@@ -8,7 +8,7 @@
 
 **Verified:**
 
-- bun run verify: 2061 tests pass, 0 fail, 16 skipped; desk builds
+- bun run verify: 2062 tests pass, 0 fail, 16 skipped; desk builds
 - Horizon under systemd with no terminal: pairing is refused with instructions, horizon-terminal shows a code, the code pairs once, and no code is in the log or any file
 
 **Limits:**

@@ -7,8 +7,9 @@ import { chmodSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs
 import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createMemoryStore } from "@godspeedai/cognate-store-memory";
 import type { ApprovalAuthority } from "../src/adapters/sea-forge-config.ts";
-import { setConfirmationCodeSink } from "../src/capabilities/pending-confirmations.ts";
+import { gate, setConfirmationCodeSink } from "../src/capabilities/pending-confirmations.ts";
 import { createDeskPairing } from "../src/desk/pairing.ts";
 import { openOperatorTerminal, terminalText, type OperatorTerminal } from "../src/desk/operator-terminal.ts";
 import { startDeskApp, type DeskApp } from "./support/desk-app.ts";
@@ -246,4 +247,22 @@ describe("marking a step done from the desk", () => {
     expect(completed).toHaveLength(1);
     person.socket.destroy();
   });
+});
+
+test("a code whose terminal left while it was being saved is replaced on the next press", async () => {
+  const store = createMemoryStore();
+  setConfirmationCodeSink(null);
+  const visible = new Set<string>();
+  const ask = (leaves: boolean) =>
+    gate(store, { tenant: "t", operator: "o", operationId: "case.task.complete", params: { step: "s" }, now: new Date("2026-12-20T10:00:00Z") }, {
+      // The code is shown before its record is saved. Here the terminal leaves in between.
+      terminal: () => true,
+      shown: (id) => void (leaves ? visible.clear() : visible.add(id)),
+      readable: (id) => visible.has(id),
+    });
+  const lost = await ask(true);
+  const next = await ask(false);
+  expect(next.pending_id).not.toBe(lost.pending_id);
+  expect((await ask(false)).pending_id).toBe(next.pending_id);
+  setConfirmationCodeSink(() => undefined);
 });

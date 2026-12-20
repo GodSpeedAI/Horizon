@@ -2380,13 +2380,13 @@ export async function createApplication(
 
   /** The terminal of a Horizon that runs as a service, once its socket is open. Null everywhere else. */
   let operatorTerminal: OperatorTerminal | null = null;
-  /** The operations whose codes the attached terminal showed and that may still wait for one. */
+  /** The operations whose codes are on the attached terminal's screen and may still wait. Empty once it leaves. */
   const shownOnTerminal = new Set<string>();
   /** Where a confirmation code goes: the attached terminal when there is one, otherwise the terminal Horizon was started on. */
   const confirmationTerminal = (): CodeOutput => {
     const attached = operatorTerminal;
     if (attached === null || !attached.attached()) return terminalOutput();
-    return { terminal: attached.terminal, instruction: () => "Type the code here to confirm", shown: (id) => void shownOnTerminal.add(id) };
+    return { terminal: attached.terminal, instruction: () => "Type the code here to confirm", shown: (id) => void shownOnTerminal.add(id), readable: (id) => shownOnTerminal.has(id) };
   };
   const confirmationPlace = (): ConfirmationPlace => (operatorTerminal === null ? "command" : operatorTerminal.attached() ? "attached" : "service");
   /** A code typed on the attached terminal confirms the one waiting operation it belongs to. */
@@ -4863,12 +4863,8 @@ export async function createApplication(
           show("This is the Horizon terminal. Leave it open while you use the desk. Press Ctrl+C to leave.");
           show(pairingLine(shownCode(renewPairingCode())));
         },
-        left: () => {
-          // Nobody can read these codes any more, so the next press of the button asks with a new one.
-          const unread = [...shownOnTerminal];
-          shownOnTerminal.clear();
-          for (const id of unread) void abandonPending(runtime.runtime.store, id, clock(), "its terminal left").catch(() => undefined);
-        },
+        // Nobody can read these codes any more, so the next press of the button asks with a new one.
+        left: () => shownOnTerminal.clear(),
         typed: async (line, show) => {
           if (line !== "") show(await confirmTyped(line));
         },
