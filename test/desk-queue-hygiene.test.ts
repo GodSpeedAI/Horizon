@@ -135,9 +135,8 @@ describe("step acceptance looks up its card outside the queue", () => {
     expect(put).toMatchObject({ ok: true });
     expect(Date.now() - started).toBeLessThan(1_000);
     const response = await accepted;
-    // The decision itself is refused at this freeze (R5-01); what this test proves is that the
-    // slow card lookup happened outside the queue, so the panel command above ran meanwhile.
-    expect(response.status).toBe(403);
+    // What this test proves is that the slow card lookup happened outside the queue, so the panel command above ran meanwhile.
+    expect(response.status).toBe(200);
   });
 
   test("a lookup that saw a wait, then the wait was stopped before the decision ran, is refused as stale", async () => {

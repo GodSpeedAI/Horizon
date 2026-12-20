@@ -135,7 +135,7 @@ import { buildExport, chooseStandIns, writeExport } from "./exports/export.ts";
 import { resourcePath } from "./runtime/resource-root.ts";
 import { AppFrameStore, frameResponse } from "./ui/apps/frame.ts";
 import { clearedSessionCookie, createDeskPairing, NOT_PAIRED_WORDS, PAIR_FIRST_WORDS, PairingNeedsTerminal, printPairingCode } from "./desk/pairing.ts";
-import { abandon as abandonPending, applyConfirmed, gate as confirmationGate, openAwaitingProof, stateOf as pendingStateOf, type ConsumeResult } from "./capabilities/pending-confirmations.ts";
+import { abandon as abandonPending, applyConfirmed, confirm as confirmWaiting, gate as confirmationGate, openAwaitingProof, stateOf as pendingStateOf, type CodeOutput, type ConsumeResult } from "./capabilities/pending-confirmations.ts";
 import {
   addDeviceDecideRequest,
   DEVICE_DECIDE_TARGETS,
@@ -145,7 +145,8 @@ import {
 } from "./capabilities/remote-decide-records.ts";
 import { runConfirm, type ConfirmIO, type ConfirmOutcome } from "./capabilities/confirm-command.ts";
 import { AUTHORITY_DECISION_INTERFACE, interfacePublicationStatus } from "./contracts/identity/interface-status.ts";
-import { terminalOutput as confirmationTerminal } from "./desk/pairing.ts";
+import { pairingLine, SERVICE_TERMINAL_WORDS, terminalOutput } from "./desk/pairing.ts";
+import { openOperatorTerminal, terminalText, type OperatorTerminal } from "./desk/operator-terminal.ts";
 import { DEFAULT_AGENT_KEY_ID, DEFAULT_AGENT_NAME, ownerOfKey, readRegistry } from "./desk/agent-keys.ts";
 import { checkWithdraw, questionFingerprint } from "./capabilities/question-rules.ts";
 import { notRecordedWarnings } from "./capabilities/reconciliation.ts";
@@ -385,6 +386,8 @@ export interface HorizonApplication {
   startServer(port?: number, options?: StartServerOptions): HttpServer;
   /** Stage 0B: the local terminal side of a waiting reserved operation (`horizon confirm --pending <id>`). */
   confirmPending(pendingId: string, io: ConfirmIO): Promise<ConfirmOutcome>;
+  /** For a Horizon that runs as a service: opens the socket a terminal attaches to (`horizon-terminal`), so codes have somewhere to go. */
+  openOperatorTerminal(path: string): Promise<void>;
   /** Resolves when the saved records are migrated. Until then every change is refused with words saying so (design v3, step 4). */
   readonly migrated: Promise<void>;
   close(): Promise<void>;
@@ -2161,7 +2164,9 @@ export async function createApplication(
     const holds = await activeHolds(runtime.runtime.store, caller.tenant);
     const human = await humanSteps();
     const proposedLessons = await listLessons(runtime.runtime.store, caller.tenant, "proposed");
-    const built = buildDecide({ inbox, moves, caseApprovals, holds, humanSteps: human.steps, extraNotices: human.notices, lessons: proposedLessons });
+    const all = buildDecide({ inbox, moves, caseApprovals, holds, humanSteps: human.steps, extraNotices: human.notices, lessons: proposedLessons });
+    // What the route would refuse is said on the card, before anyone opens a preview or types a reason.
+    const built = { ...all, cards: all.cards.map((card) => (card.blocked === null && deskRefuses(card) ? { ...card, blocked: NOT_FROM_DESK_WORDS } : card)) };
     // Accepting a step is blocked while an answer the operator gave an agent about it has had no reply.
     const stepOf = new Map<string, string>();
     for (const card of built.cards) {
@@ -2179,6 +2184,16 @@ export async function createApplication(
         return step !== null && acceptanceBlocked(answers, step) ? { ...card, blocked: card.blocked ?? WAITING_WORDS, preview: { ...card.preview, accept: null } } : card;
       }),
     };
+  }
+
+  /** Whether the catalog refuses every decision on this card at the desk. A catalog that cannot be read is answered by the route. */
+  function deskRefuses(card: DecisionCardData): boolean {
+    try {
+      const operations = (["accept", "reject"] as const).flatMap((choice) => resolveDispatchedOperation(identityCatalogOf(), "POST /desk/decide", choice, deskCardKind(card)) ?? []);
+      return operations.length > 0 && operations.every((operation) => frozenRefusal(identityCatalogOf(), operation, { route: "POST /desk/decide" }) !== null);
+    } catch {
+      return false;
+    }
   }
 
   /** Every human step that is running and not settled, in every open case at the case keeper. Each one waits for a person. */
@@ -2354,11 +2369,34 @@ export async function createApplication(
       return { card: lookedCard, response: await deskDecideCore(request, looked) };
     });
     if (card === undefined || (response.status === 400 && !response.ok)) return response;
-    const done = (await response.clone().json().catch(() => null)) as { ok?: boolean; message?: string; receipt?: string | null } | null;
+    const done = (await response.clone().json().catch(() => null)) as { ok?: boolean; code?: string; message?: string; receipt?: string | null } | null;
+    // Waiting for the code is not a decision yet, so it leaves no row that reads like a refused one.
+    if (done?.code === "awaiting_local_confirmation") return response;
     const verb = sent.choice === "hold" ? "Held" : sent.choice === "release" ? "Released" : sent.choice === "reject" ? "Rejected" : card.kind === "human_step" ? "Marked done" : "Accepted";
     const human = /^human:([^:]+):(.+)$/.exec(card.id);
     const recorded = await logRow({ source: "you", kind: "decision", words: `${verb}: ${card.title}`, outcome: done?.message ?? "", status: done?.ok === true ? "done" : "refused", refs: { ...(human ? { case_id: human[1]!, step_id: human[2]! } : {}), ...(typeof done?.receipt === "string" ? { intent_id: done.receipt } : {}) } });
     return withRecorded(response, recorded);
+  }
+
+  /** The terminal of a Horizon that runs as a service, once its socket is open. Null everywhere else. */
+  let operatorTerminal: OperatorTerminal | null = null;
+  /** The operations whose codes the attached terminal showed and that may still wait for one. */
+  const shownOnTerminal = new Set<string>();
+  /** Where a confirmation code goes: the attached terminal when there is one, otherwise the terminal Horizon was started on. */
+  const confirmationTerminal = (): CodeOutput => {
+    const attached = operatorTerminal;
+    if (attached === null || !attached.attached()) return terminalOutput();
+    return { terminal: attached.terminal, instruction: () => "Type the code here to confirm", shown: (id) => void shownOnTerminal.add(id) };
+  };
+  const confirmationPlace = (): ConfirmationPlace => (operatorTerminal === null ? "command" : operatorTerminal.attached() ? "attached" : "service");
+  /** A code typed on the attached terminal confirms the one waiting operation it belongs to. */
+  async function confirmTyped(code: string): Promise<string> {
+    for (const pendingId of shownOnTerminal) {
+      const result = await confirmWaiting(runtime.runtime.store, { tenant: caller.tenant, pendingId, typedCode: code, now: clock() });
+      if (result.ok || result.code !== "wrong_code") shownOnTerminal.delete(pendingId);
+      if (result.ok) return "Confirmed. Press the button on the desk again to apply it.";
+    }
+    return "That code matches nothing that is waiting. Nothing was confirmed.";
   }
 
   /**
@@ -2457,6 +2495,11 @@ export async function createApplication(
       if (pinned === undefined || fresh.value.digest === null || fresh.value.digest.ref !== pinned.ref || fresh.value.digest.expected_digest !== pinned.expected_digest) {
         return failed(409, "preview_out_of_date", "Preview out of date. This case changed after you looked at it. Nothing was done. Look at the new preview and decide again.");
       }
+    }
+    if (input.source === "desk") {
+      // The code confirms this step, this version of the case and this reason. If any of them changes, a new code is needed.
+      const waiting = await confirmationGate(store, { tenant: caller.tenant, operator: caller.actor.id, operationId: "case.task.complete", params: { card_id: card.id, choice, preview_code: card.preview.code, records: card.preview.records, reason }, what: terminalText(`mark done: ${card.title}`), now }, confirmationTerminal());
+      if (!waiting.ok) return { kind: "awaiting_confirmation", waiting };
     }
     if (input.source === "device" && !reconcile) {
       const consumed = input.pendingId !== undefined && (await applyConfirmed(store, input.pendingId, now, "device decide consumed its user-verified pending record"));
@@ -2801,7 +2844,7 @@ export async function createApplication(
       // The shared decide executor (#141 S4): the desk consumes the terminal-code confirmation
       // inside it; the phone path consumes its UV-confirmed pending record there instead.
       const effect = await executeDecideEffect({ card, operation, choice, reason, sentRecords, previewCode, source: "desk", now });
-      if (effect.kind === "awaiting_confirmation") return awaitingDeskConfirmation(effect.waiting);
+      if (effect.kind === "awaiting_confirmation") return awaitingDeskConfirmation(effect.waiting, confirmationPlace());
       if (effect.kind === "failed") return fail(effect.status, effect.outcome, effect.message, effect.details ?? null);
       return Response.json({ ok: true, message: effect.message }, { headers: { "cache-control": "no-store" } });
     }
@@ -2885,8 +2928,10 @@ export async function createApplication(
   }
 
   /** The desk page holds no secret. A browser pairs with the code the terminal printed at start; the session cookie it gets then goes with every write. */
-  const { code: pairingCode, pairing, refuseWithoutTerminal } = createDeskPairing(clock);
+  const { code: pairingCode, pairing, refuseWithoutTerminal, renew: renewPairingCode } = createDeskPairing(clock);
   let pairingPrinted = false;
+  /** The pairing code had no terminal to be shown on when the server started. */
+  let pairingUnseen = false;
   const appFrames = new AppFrameStore();
   const DESK_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Horizon desk</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/desk/app.css"></head><body><div id="root"></div><noscript>The desk needs JavaScript to show live updates. Turn it on for this page.</noscript><script type="module" src="/desk/app.js"></script></body></html>`;
   const SETUP_GUIDE_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Horizon setup guide</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:46rem;margin:1rem auto;padding:0 1rem}code{overflow-wrap:anywhere}</style></head><body><p><a href="/desk">Back to the desk</a></p><h1>Setup guide</h1><h2>Start Horizon with the case keeper and record keeper</h2><p>Start the whole set with <code>bun run ignite</code> (see docs/IGNITION.md).</p><h2>Record what agent work costs</h2><ol><li>Install the agent tap with the record keeper: <code>te-agents install --with-realitytrace</code></li><li>Enroll each repository you want measured: <code>te-agents rt enroll &lt;repo&gt;</code></li><li>Point Horizon at the record keeper and the tap's store: set <code>HORIZON_ECONOMICS_REALITYTRACE_BIN</code> (and, if the tap does not use the default location, <code>HORIZON_ECONOMICS_DATA_HOME</code> and <code>HORIZON_ECONOMICS_STATE_HOME</code>), or add an <code>[economics]</code> table with <code>realitytrace_bin</code> to the Horizon config.</li></ol></body></html>`;
@@ -3458,7 +3503,7 @@ export async function createApplication(
     if (panelOperation !== null && classify(identityCatalogOf(), panelOperation).class === "P2") {
       const { request_id: _requestId, ...operationParams } = body;
       const waiting = await confirmationGate(store, { tenant: caller.tenant, operator: caller.actor.id, operationId: panelOperation, params: operationParams, now: clock() }, confirmationTerminal());
-      if (!waiting.ok) return awaitingDeskConfirmation(waiting);
+      if (!waiting.ok) return awaitingDeskConfirmation(waiting, confirmationPlace());
     }
     const requestKeep = (response: { readonly ok: true; readonly message: string }): CommitRecord[] => (typeof requestId === "string" ? [requestRecord(deskScopeOf(caller.tenant, caller.actor.id), requestId, fingerprint, response)] : []);
     if (body.op === "human.stop_waiting") {
@@ -4569,7 +4614,7 @@ export async function createApplication(
             // Stage 0B: a label is a reserved human write. It runs only after an exact local confirmation.
             const labelParams = { session: String(form.get("session") ?? ""), event: String(form.get("event") ?? ""), record_seq: String(form.get("record_seq") ?? ""), verdict: String(form.get("verdict") ?? ""), first_failure: String(form.get("first_failure") ?? "") };
             const labelWaiting = await confirmationGate(runtime.runtime.store, { tenant: caller.tenant, operator: caller.actor.id, operationId: "workspace.label", params: labelParams, now: clock() }, confirmationTerminal());
-            if (!labelWaiting.ok) return awaitingLocalConfirmation(request, labelWaiting, back ? `/desk/compare?${back}` : "/desk/compare");
+            if (!labelWaiting.ok) return awaitingLocalConfirmation(request, labelWaiting, back ? `/desk/compare?${back}` : "/desk/compare", confirmationPlace());
             try {
               await putLabel(runtime.runtime.store, {
                 tenant: caller.tenant,
@@ -4803,14 +4848,28 @@ export async function createApplication(
             throw error;
           }
           refuseWithoutTerminal();
+          pairingUnseen = true;
         }
         pairingPrinted = true;
       }
       return server;
     },
+    openOperatorTerminal: async (path) => {
+      operatorTerminal = await openOperatorTerminal(path, {
+        attached: (show) => {
+          show("This is the Horizon terminal. Leave it open while you use the desk. Press Ctrl+C to leave.");
+          show(pairingLine(shownCode(renewPairingCode())));
+        },
+        typed: async (line, show) => {
+          if (line !== "") show(await confirmTyped(line));
+        },
+      });
+      if (pairingUnseen && !operatorTerminal.attached()) refuseWithoutTerminal(SERVICE_TERMINAL_WORDS);
+    },
     migrated: answersMigrated,
     async close() {
       closing = true;
+      operatorTerminal?.stop();
       await conflictsListed;
       if (remote.listening) await remote.stop();
       for (const timer of windowTimers.values()) clearTimeout(timer);
@@ -4829,14 +4888,26 @@ function remoteRailOf(status: RemoteStatus): { readonly state: string; readonly 
   return { state: status.state, label: `Remote: ${label}` };
 }
 
+const NOT_FROM_DESK_WORDS = "This cannot be decided from the desk yet. You can hold it.";
+
+/** Where a person confirms: with the `horizon confirm` command, on the attached terminal, or on one they still have to attach. */
+type ConfirmationPlace = "command" | "attached" | "service";
+function confirmationWords(pending: string | null, place: ConfirmationPlace): string {
+  if (pending === null) {
+    return place === "service"
+      ? "Horizon has no terminal to confirm on, so nothing was changed. Run horizon-terminal on the machine Horizon runs on, then try again."
+      : "Horizon has no terminal to confirm on, so nothing was changed.";
+  }
+  return place === "command"
+    ? `Confirm this on the Horizon terminal with: horizon confirm --pending ${pending}. Then press the button again. Nothing was changed yet.`
+    : "Confirm this on the Horizon terminal: type the code it shows. Then press the button again. Nothing was changed yet.";
+}
+
 /** A `return` field is a query string for our own compare page, never a URL: no open redirect. */
 /** The desk's JSON answer while a reserved change waits for the local terminal. Nothing was written. */
-function awaitingDeskConfirmation(waiting: Extract<ConsumeResult, { ok: false }>): Response {
+function awaitingDeskConfirmation(waiting: Extract<ConsumeResult, { ok: false }>, place: ConfirmationPlace): Response {
   const pending = waiting.code === "awaiting_local_confirmation" ? waiting.pending_id : null;
-  const message =
-    pending !== null
-      ? `Confirm this on the Horizon terminal with: horizon confirm --pending ${pending}. Nothing was changed yet.`
-      : "Horizon has no terminal to confirm on, so nothing was changed.";
+  const message = confirmationWords(pending, place);
   return Response.json({ ok: false, code: waiting.code, pending_id: pending, message }, { status: 409, headers: { "cache-control": "no-store" } });
 }
 
@@ -4844,12 +4915,9 @@ function awaitingDeskConfirmation(waiting: Extract<ConsumeResult, { ok: false }>
  * The answer a reserved route gives while its operation waits for the local terminal (Stage 0B).
  * Nothing was written: the route returns this instead of performing its write.
  */
-function awaitingLocalConfirmation(request: Request, waiting: Extract<ConsumeResult, { ok: false }>, target: string): Response {
+function awaitingLocalConfirmation(request: Request, waiting: Extract<ConsumeResult, { ok: false }>, target: string, place: ConfirmationPlace): Response {
   const pending = waiting.code === "awaiting_local_confirmation" ? waiting.pending_id : null;
-  const message =
-    pending !== null
-      ? `Confirm this on the Horizon terminal with: horizon confirm --pending ${pending}. Nothing was changed yet.`
-      : "Horizon has no terminal to confirm on, so nothing was changed.";
+  const message = confirmationWords(pending, place);
   if ((request.headers.get("accept") ?? "").includes("application/json")) {
     return Response.json({ ok: false, code: waiting.code, pending_id: pending, message }, { status: 409 });
   }

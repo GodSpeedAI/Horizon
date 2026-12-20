@@ -491,7 +491,7 @@ These exceptions do not create authority to perform any other operation, and the
 | `device.lesson.decide` | `device_credential` | durable_principal_binding | Stage 0B — Stage 3 for the production path |
 | `device.case.task.complete` | `device_credential` | durable_principal_binding | Stage 0B — Stage 3 for the production path |
 | `case.task.decide` | `human_session` | durable_principal_binding, evidence_A3_UV, pending_record, separation_of_duty_check | Stage 0B — Stage 3 for the production path |
-| `case.task.complete` | `human_session` | durable_principal_binding, evidence_A3_UV, pending_record | Stage 0B — Stage 3 for the production path |
+| `case.task.complete` | `human_session` | durable_principal_binding, evidence_A3_UV | Stage 0B — Stage 3 for the production path |
 | `horizon.settlement.observe` | `human_session` | durable_principal_binding, evidence_A3_UV, pending_record | Stage 0B — Stage 3 for the production path |
 | `device.settlement.observe` | `device_credential` | durable_principal_binding, evidence_A3_UV, pending_record | Stage 0B — Stage 3 for the production path |
 | `device.settlement.rule` | `device_credential` | durable_principal_binding, evidence_A3_UV, pending_record | Stage 0B — Stage 3 for the production path |

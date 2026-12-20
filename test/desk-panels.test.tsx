@@ -202,10 +202,10 @@ describe("acceptance through the application", () => {
     expect((await app.application.applyAgentOp({ tool: "answer.route", panel_id: "release", ask_id: "q1", routed_as: "step signoff_release: release approved" } as never)).ok).toBe(true);
     expect((await cardNow()).blocked).toBeNull();
     expect((await app.state()).panels.waiting).toEqual([]);
-    // The accept is still refused: the row is refused at this freeze whatever the card shows.
+    // Nothing waits any more, so the same accept goes through, once.
     const ok = await accept();
-    expect(ok.status).toBe(403);
-    expect(completed).toHaveLength(0);
+    expect(ok.status).toBe(200);
+    expect(completed).toHaveLength(1);
   });
 
   test("the person can stop waiting for an agent that will not reply", async () => {

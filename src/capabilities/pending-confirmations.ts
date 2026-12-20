@@ -70,6 +70,20 @@ const newCode = (): string => String(randomInt(0, 10 ** CODE_DIGITS)).padStart(C
 /** Where the code goes. Without a terminal nothing is written and the request is refused. */
 export interface CodeOutput {
   readonly terminal: (line: string) => boolean;
+  /** How to confirm on this terminal. Without it: the `horizon confirm` command. */
+  readonly instruction?: (pendingId: string) => string;
+  /** Told which operation's code the terminal just showed. */
+  readonly shown?: (pendingId: string) => void;
+}
+
+/** What a reserved operation asks for, and who asks. `what` is the operation in the person's words, shown beside the code. */
+export interface GateInput {
+  readonly tenant: string;
+  readonly operator: string;
+  readonly operationId: string;
+  readonly params: Readonly<Record<string, unknown>>;
+  readonly what?: string;
+  readonly now: Date;
 }
 
 /** Test seam, the same shape as the pairing seam: receives the code instead of the terminal. */
@@ -149,12 +163,15 @@ export type SummonResult =
  */
 export async function summon(
   store: DurableStore,
-  input: { readonly tenant: string; readonly operator: string; readonly operationId: string; readonly params: Readonly<Record<string, unknown>>; readonly now: Date },
+  input: GateInput,
   output: CodeOutput,
 ): Promise<SummonResult> {
   return summonAnnounced(store, input, (pendingId, code) => {
     if (codeSink === null) {
-      return output.terminal(`Confirm ${input.operationId} in Horizon with: horizon confirm --pending ${pendingId}. Code: ${code}. It works once and expires in two minutes.`);
+      const how = output.instruction?.(pendingId) ?? `Confirm with: horizon confirm --pending ${pendingId}`;
+      const shown = output.terminal(`Waiting for you: ${input.what ?? input.operationId}. ${how}. Code: ${code}. It works once and expires in two minutes.`);
+      if (shown) output.shown?.(pendingId);
+      return shown;
     }
     codeSink(pendingId, code);
     return true;
@@ -268,7 +285,7 @@ export type ConsumeResult =
  */
 export async function gate(
   store: DurableStore,
-  input: { readonly tenant: string; readonly operator: string; readonly operationId: string; readonly params: Readonly<Record<string, unknown>>; readonly now: Date },
+  input: GateInput,
   output: CodeOutput,
 ): Promise<ConsumeResult> {
   const digest = operationDigest(input.operationId, input.params);
