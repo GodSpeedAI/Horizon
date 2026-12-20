@@ -227,7 +227,7 @@ function humanStepCard(step: HumanStepInput): DecisionCardData {
   const body: Omit<PreviewBody, "hold"> = {
     touches: [`The step "${step.name}" in the case "${step.case_title}"`],
     who: "You. This step is waiting for a person, and only a person can mark it done.",
-    stops_if: "The case changes after you looked at it. Then nothing is sent and you are told so.",
+    stops_if: "The case is no longer the one shown here when Horizon checks it, right before sending. Then nothing is sent and you are told so.",
     limits: "This one step only.",
     accept: records.length === 0
       ? null

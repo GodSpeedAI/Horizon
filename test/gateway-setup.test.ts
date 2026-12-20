@@ -34,6 +34,7 @@ import {
   STAGE_MARKER,
   stageRuntime,
   statusRecord,
+  terminalCommandFile,
   unitFiles,
   validateLayout,
   worldIdentity,
@@ -347,6 +348,14 @@ describe("unit files", () => {
     expect(rt).not.toContain("KillMode=");
   });
 
+  test("the runtime's terminal socket sits in a folder only its own account can open, and the command attaches through sudo", () => {
+    const rt = units[UNIT_RUNTIME]!;
+    expect(rt).toContain(`RuntimeDirectory=${FAKE.HORIZON_RUNTIME_ACCOUNT}\nRuntimeDirectoryMode=0700\n`);
+    expect(rt).toContain(`Environment=HORIZON_TERMINAL_SOCKET=/run/${FAKE.HORIZON_RUNTIME_ACCOUNT}/terminal.sock\n`);
+    const command = terminalCommandFile(layout);
+    expect(command).toContain(`exec sudo -u ${FAKE.HORIZON_RUNTIME_ACCOUNT} -- ${layout.bunPath} ${layout.runtimeTree}/src/terminal.ts /run/${FAKE.HORIZON_RUNTIME_ACCOUNT}/terminal.sock\n`);
+  });
+
   test("the gateway unit runs as the configured account with the hardening set", () => {
     expect(gw).toContain(`User=${FAKE.HORIZON_GATEWAY_ACCOUNT}`);
     expect(gw).toContain("NoNewPrivileges=yes");
@@ -610,6 +619,8 @@ describe("installer (shell) against a temporary root", () => {
     mkdirSync(copy, { recursive: true });
     for (const f of ["plan.tsv", "runtime-manifest.sha256", "runtime-symlinks.tsv", "status.json"]) writeFileSync(join(copy, f), readFileSync(join(stage, f)));
     mkdirSync(join(copy, "units"));
+    mkdirSync(join(copy, "bin"));
+    for (const f of readdirSync(join(stage, "bin"))) writeFileSync(join(copy, "bin", f), readFileSync(join(stage, "bin", f)));
     mkdirSync(join(copy, "tmpfiles"));
     for (const f of readdirSync(join(stage, "tmpfiles"))) writeFileSync(join(copy, "tmpfiles", f), readFileSync(join(stage, "tmpfiles", f)));
     for (const f of readdirSync(join(stage, "units"))) writeFileSync(join(copy, "units", f), readFileSync(join(stage, "units", f)));

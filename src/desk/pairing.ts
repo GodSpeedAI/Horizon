@@ -1,5 +1,6 @@
 /**
- * Pairing for the desk. When Horizon starts it makes one pairing code and shows it on the terminal. A browser that
+ * Pairing for the desk. When Horizon starts, and when a terminal is attached to a Horizon that runs as a service
+ * (`operator-terminal.ts`), it makes one pairing code and shows it on that terminal. A browser that
  * enters the code gets a session cookie; every later write from the desk must carry that cookie. Only a keyed hash of the
  * code is kept in memory, and the code is never written to a file. Anyone who can read that terminal can pair.
  */
@@ -18,7 +19,7 @@ const CODE_LENGTH = 8;
 
 export const WRONG_CODE_WORDS = "That code does not match. Check the terminal and try again.";
 export const LOCKED_WORDS = "Too many tries. Wait a minute and try again.";
-export const SPENT_CODE_WORDS = "That pairing code has expired or was already used. Restart Horizon to get a new code from the terminal.";
+export const SPENT_CODE_WORDS = "That pairing code has expired or was already used. To get a new one, restart Horizon, or run horizon-terminal again if it runs as a service.";
 export const PAIR_FIRST_WORDS = "Pair this browser first.";
 export const NOT_PAIRED_WORDS = "This browser is not paired with the desk, so nothing was changed. Enter the pairing code from the terminal.";
 
@@ -66,18 +67,20 @@ const normalize = (typed: string): string => typed.replace(/[\s-]/g, "").toUpper
 export function createDeskPairing(now: () => Date): {
   readonly code: string;
   readonly pairing: DeskPairing;
-  /** Called when the code has no terminal to be shown on. Every pairing attempt is then refused with NO_TERMINAL_WORDS. */
-  readonly refuseWithoutTerminal: () => void;
+  /** Called when the code has no terminal to be shown on. Every pairing attempt is then refused with these words. */
+  readonly refuseWithoutTerminal: (words?: string) => void;
+  /** A new code for a terminal that was just attached. The code before it stops working. Sessions and the wrong-code lock stay. */
+  readonly renew: () => string;
 } {
   const code = makeCode();
   const key = randomBytes(32);
   const keyed = (value: string): Buffer => createHmac("sha256", key).update(value).digest();
-  const codeMac = keyed(normalize(code));
-  const issuedAt = now().getTime();
+  let codeMac = keyed(normalize(code));
+  let issuedAt = now().getTime();
   let spent = false;
   let wrong = 0;
   let lockedUntil = 0;
-  let noTerminal = false;
+  let noTerminal: string | null = null;
   /** Each live session: when it expires, and when it was paired (for the changes that need a recent pairing). */
   const sessions = new Map<string, { readonly expires: number; readonly pairedAt: number }>();
   const sessionKey = (token: string): string => createHash("sha256").update(token).digest("hex");
@@ -97,12 +100,20 @@ export function createDeskPairing(now: () => Date): {
 
   return {
     code,
-    refuseWithoutTerminal: () => {
-      noTerminal = true;
+    refuseWithoutTerminal: (words = NO_TERMINAL_WORDS) => {
+      noTerminal = words;
+    },
+    renew: () => {
+      const next = makeCode();
+      codeMac = keyed(normalize(next));
+      issuedAt = now().getTime();
+      spent = false;
+      noTerminal = null;
+      return next;
     },
     pairing: {
       pair(typed) {
-        if (noTerminal) return { ok: false, status: 403, words: NO_TERMINAL_WORDS };
+        if (noTerminal !== null) return { ok: false, status: 403, words: noTerminal };
         const at = now().getTime();
         if (at < lockedUntil) return { ok: false, status: 429, words: LOCKED_WORDS };
         if (spent || at - issuedAt >= PAIRING_LIFETIME_MS) return { ok: false, status: 403, words: SPENT_CODE_WORDS };
@@ -143,6 +154,7 @@ export function receivePairingCodesForTests(sink: ((origin: string, code: string
 }
 
 /** The words for a start with no terminal to show the code on. Plain, and they never include the code. */
+export const SERVICE_TERMINAL_WORDS = "Run horizon-terminal on the machine Horizon runs on to see a pairing code, then enter it here.";
 export const NO_TERMINAL_WORDS = "Horizon has no terminal to show the pairing code on, so this browser cannot be paired and nothing was changed. Run Horizon from an interactive terminal.";
 
 /** Raised when there is no controlling terminal (/dev/tty) for the pairing code. The code is then not shown anywhere. */

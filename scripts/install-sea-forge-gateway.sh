@@ -56,7 +56,7 @@
 #   config    server.yaml and policy.yaml are rendered once, root:socket 0640, inside the gateway root. server.yaml
 #             takes the runtime account's uid from `id -u` (the runtime account is created earlier in the plan).
 #             An existing file is never overwritten: a differing render is written beside it as *.generated-<UTC>.
-#   generated status.json, and the two systemd units into the unit directory, plus the tmpfiles.d entry that recreates the socket directory at boot; a differing old file is kept as a sidecar
+#   generated status.json, and the two systemd units into the unit directory, plus the tmpfiles.d entry that recreates the socket directory at boot, and the horizon-terminal command; a differing old file is kept as a sidecar
 #   socket    checked only; the server creates the socket
 #   ledger-signing dir  gateway-owned 0700 under the gateway root: holds the signing key the gateway loads or
 #             creates at startup (#190 D5). The generated server.yaml carries the matching ledger_signing block;
@@ -182,7 +182,7 @@ BINARY_SRC="$BINARY"
 BUN_SRC="$BUN_BINARY"
 RELAY_SRC="$RELAY_BINARY"
 STAGED=1
-for f in plan.tsv runtime-manifest.sha256 runtime-symlinks.tsv status.json units/godspeed-sea-forge.service units/godspeed-horizon.service tmpfiles/godspeed-sea-forge.conf runtime; do
+for f in plan.tsv runtime-manifest.sha256 runtime-symlinks.tsv status.json units/godspeed-sea-forge.service units/godspeed-horizon.service tmpfiles/godspeed-sea-forge.conf bin/horizon-terminal runtime; do
   [ -e "$STAGE/$f" ] || STAGED=0
 done
 if [ "$STAGED" = 0 ]; then
@@ -351,6 +351,7 @@ PLAN_TABLE=(
   $'generated\troot\troot\t0644\tunits/godspeed-sea-forge.service\t/etc/systemd/system/godspeed-sea-forge.service'
   $'generated\troot\troot\t0644\tunits/godspeed-horizon.service\t/etc/systemd/system/godspeed-horizon.service'
   $'generated\troot\troot\t0644\ttmpfiles/godspeed-sea-forge.conf\t/etc/tmpfiles.d/godspeed-sea-forge.conf'
+  $'generated\troot\troot\t0755\tbin/horizon-terminal\t/usr/local/bin/horizon-terminal'
   $'socket\t/run/godspeed-sea-forge/sea-forge.sock'
 )
 # Test seam (non-root, test mode, never with --authorize-privileged): INSTALLER_TEST_PLAN_TABLE=FILE replaces the table with

@@ -1740,20 +1740,19 @@ live_enforcement:
     - id: case.task.complete
       caller_path: human_session
       enforced_today: false
-      refused_today: true
-      refusal_reason: >-
-        P2 and the row writes through the case keeper, which is outside this
-        application: the pending record and the person's evidence do not exist at this
-        freeze, so the row is refused before any target effect and the refusal is
-        audited.
-      target_effect: none
-      refusal_audit: appends_refusal_audit
+      refused_today: false
       enforced_by: >-
-        The paired desk session cookie, and the dispatch rule: the card kind is resolved by the
-        server, and the case version the person saw is pinned in the request.
-      missing: [durable_principal_binding, evidence_A3_UV, pending_record]
+        The paired desk session cookie, the dispatch rule (the card kind is resolved by the
+        server) and an exact local confirmation: a one-time code shown on the Horizon terminal
+        confirms this step, this version of the case and this reason, and is used once. The case
+        version is read again before the code is used, and a changed case is refused.
+      missing: [durable_principal_binding, evidence_A3_UV]
       required_stage: "Stage 0B"
       production_stage: "Stage 3"
+      note: >-
+        Lifted (owner ruling 2026-12-20, Horizon #107): this row was refused in Stage 0B. It now
+        runs behind the same local confirmation as lesson.decide. Case approvals and the
+        settlement rows stay refused.
     - id: horizon.settlement.observe
       caller_path: human_session
       enforced_today: false

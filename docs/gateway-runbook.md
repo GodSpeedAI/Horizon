@@ -186,6 +186,19 @@ export RELAY="<path to the checksum-verified sea-forge 0.8.0 CLI>"
    Expect `Device or resource busy`, and the file must still be in place afterwards. A plain
    `sudo -u godspeed-sea-forge mv` does not test this, because it runs outside the service's namespace.
 
+## Opening the desk
+
+The service has no terminal, and codes are never written to a file or a log. To see them, run this in your own terminal:
+
+```bash
+horizon-terminal
+```
+
+It asks for your sudo password, because only the runtime account may open its socket (`/run/godspeed-horizon/terminal.sock`,
+in a 0700 folder that systemd creates). It shows a new pairing code to type at `http://127.0.0.1:4319/desk`. Leave it open while
+you use the desk: an action that needs your confirmation shows a code there, and you confirm by typing it back in the same
+terminal. Then press the button on the desk again. One terminal can be attached at a time.
+
 ## Expected check results after a complete apply
 
 - All accounts, group memberships, and root-owned directories are `ok`.

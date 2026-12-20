@@ -47,6 +47,7 @@ const PLAN_ROWS = [
       "generated\troot\troot\t0644\tunits/godspeed-sea-forge.service\t/etc/systemd/system/godspeed-sea-forge.service",
       "generated\troot\troot\t0644\tunits/godspeed-horizon.service\t/etc/systemd/system/godspeed-horizon.service",
       "generated\troot\troot\t0644\ttmpfiles/godspeed-sea-forge.conf\t/etc/tmpfiles.d/godspeed-sea-forge.conf",
+      "generated\troot\troot\t0755\tbin/horizon-terminal\t/usr/local/bin/horizon-terminal",
       "socket\t/run/godspeed-sea-forge/sea-forge.sock",
 ];
 
@@ -65,6 +66,8 @@ function makeStage(): string {
   mkdirSync(join(stage, "units"), { recursive: true });
   mkdirSync(join(stage, "config"), { recursive: true });
   mkdirSync(join(stage, "tmpfiles"), { recursive: true });
+  mkdirSync(join(stage, "bin"), { recursive: true });
+  writeFileSync(join(stage, "bin", "horizon-terminal"), "#!/bin/sh\n");
   const { manifest, symlinkManifest } = stageRuntime(repo, join(stage, "runtime"), ["src", "node_modules", "domain"]);
   writeFileSync(join(stage, "runtime-manifest.sha256"), manifest);
   writeFileSync(join(stage, "runtime-symlinks.tsv"), symlinkManifest);

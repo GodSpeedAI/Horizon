@@ -148,6 +148,13 @@ if (command === "frame") {
   console.log(`horizon: workspace ${new URL("workspace", server.url).href}`);
   console.log(`horizon: world ${application.world.worldRef}`);
   console.log(`horizon: cognate ${application.world.cognateWorldRef}`);
+  const terminalSocket = process.env.HORIZON_TERMINAL_SOCKET?.trim();
+  if (terminalSocket) {
+    // Without it the desk still serves and pairing is refused, so a bad folder is reported and does not stop the service.
+    await application.openOperatorTerminal(terminalSocket).catch((error: unknown) => {
+      console.error(`horizon: no terminal can be attached, so no browser can be paired: ${error instanceof Error ? error.message : String(error)}`);
+    });
+  }
   console.log(`horizon: semantics ${application.world.objectCount} objects / ${application.world.relationCount} relations`);
 
   let closing = false;
