@@ -25,6 +25,7 @@ let connected = true;
 let hangNextAdd = false;
 let landsAnyway = false;
 let advanceFails = false;
+let caseVersion = "";
 const advances: Record<string, unknown>[] = [];
 
 const digestOf = (ids: string[]): string => `sha256:${ids.join(",")}`;
@@ -93,7 +94,7 @@ beforeAll(async () => {
         advances.push(r);
         return advanceFails ? { json: { ok: false, error_class: "advance_failed", error: "the case keeper could not start it" } } : { json: { ok: true } };
       case "case_get_overview":
-        return { json: { case_id: CASE, case_state: "active", digest: { ref: `case:${CASE}`, expected_digest: digestOf(plan) } } };
+        return { json: { case_id: CASE, case_state: "active", digest: { ref: `case:${CASE}`, expected_digest: digestOf([...plan, caseVersion]) } } };
       case "case_get_horizon":
         return { json: { case_id: CASE, case_state: "active", items: plan.map((id) => ({ plan_item_id: id, name: names.get(id) ?? `Step ${id}`, item_kind: "human_task", execution: "pending", settlement: "unsettled" })) } };
       default:
@@ -119,6 +120,7 @@ const reset = (): void => {
   hangNextAdd = false;
   landsAnyway = false;
   advanceFails = false;
+  caseVersion = "";
   advances.length = 0;
 };
 const draft = async (): Promise<{ draftId: string; agent: { offered: boolean } }> => app.get("/desk/draft");
@@ -226,7 +228,7 @@ describe("Hand off", () => {
     const body = { draft_id: draftId, text: "Fix the checkout total", plan_precondition: p.body.preview.plan_precondition };
     const before = (await app.refusals()).filter((r) => r.operation === "handoff.send").length;
     const [a, b, c] = await Promise.all([send(body), send(body), send(body)]);
-    expect([a.status, b.status, c.status]).toEqual([200, 200, 200]);
+    expect([a, b, c].map((r) => [r.status, r.status === 200 ? "" : r.body.message])).toEqual([[200, ""], [200, ""], [200, ""]]);
     // Three attempts under one draft request id: the keeper applies the step once and replays
     // the rest, and no attempt appends a catalog refusal audit.
     expect((await app.refusals()).filter((r) => r.operation === "handoff.send")).toHaveLength(before);
@@ -348,6 +350,37 @@ describe("Hand off", () => {
     expect(assignCalls).toBe(1);
     // Only the completed retry rotates the draft.
     expect((await draft()).draftId).not.toBe(draftId);
+  });
+
+  test("a retry after a failed start looks again when the case changed since, and starts nothing until then", async () => {
+    reset();
+    advanceFails = true;
+    const { draftId } = await draft();
+    const p = await preview(draftId, "Fix the checkout total");
+    const body = { draft_id: draftId, text: "Fix the checkout total", plan_precondition: p.body.preview.plan_precondition };
+    expect((await send(body)).body.outcome).toBe("not_started");
+    advanceFails = false;
+    caseVersion = "changed"; // the same steps still wait, but the case is not as it was
+    const stale = await send(body);
+    expect([stale.status, stale.body.outcome]).toEqual([409, "preview_out_of_date"]);
+    expect(advances).toHaveLength(1);
+    const again = await preview(draftId, "Fix the checkout total");
+    const sent = await send({ ...body, plan_precondition: again.body.preview.plan_precondition });
+    expect(sent.status).toBe(200);
+    expect(adds).toHaveLength(1);
+    expect(advances).toHaveLength(2);
+  });
+
+  test("two sends of one draft with different words at once: one is kept and the other is told to look again", async () => {
+    reset();
+    const { draftId } = await draft();
+    const p = await preview(draftId, "Fix the checkout total");
+    const pre = p.body.preview.plan_precondition;
+    const sent = await Promise.all(["Fix the checkout total", "Call the supplier"].map((text) => send({ draft_id: draftId, text, plan_precondition: pre })));
+    expect(sent.map((r) => r.status).sort()).toEqual([200, 409]);
+    const kept = sent[0]!.status === 200 ? "Fix the checkout total" : "Call the supplier";
+    expect((await send({ draft_id: draftId, text: kept, plan_precondition: pre })).status).toBe(200);
+    expect(adds).toHaveLength(1);
   });
 
   test("a plain send does not depend on agent work being connected", async () => {

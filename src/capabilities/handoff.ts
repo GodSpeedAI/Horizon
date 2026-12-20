@@ -4,7 +4,7 @@
  * the request number `handoff:<draftId>` and the step's own id, so sending the same draft again can never add a second step.
  */
 import { randomBytes, randomUUID } from "node:crypto";
-import type { DurableStore } from "@godspeedai/cognate-events";
+import { RecordConflictError, type DurableStore } from "@godspeedai/cognate-events";
 import { UI_STATE_COLLECTION } from "./workspace-records.ts";
 
 export const DRAFT_TEXT_MAX = 2_000;
@@ -48,14 +48,14 @@ function read(row: { readonly value: Record<string, unknown> } | null): Draft | 
 }
 
 async function put(store: DurableStore, tenant: string, operator: string, draft: Draft): Promise<void> {
-  // Two quick writes can collide on the version; one retry reads the newer version and writes over it.
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  // Quick writes can collide on the version; a retry reads the newer version and writes over it.
+  for (let attempt = 1; ; attempt += 1) {
     const current = await store.getRecord(UI_STATE_COLLECTION, draftKey(tenant, operator));
     try {
       await store.commit({ appends: [], records: [{ collection: UI_STATE_COLLECTION, id: draftKey(tenant, operator), expectedVersion: current?.version ?? 0, value: { ...draft } }] });
       return;
     } catch (error) {
-      if (attempt === 1) throw error;
+      if (attempt === 5 || !(error instanceof RecordConflictError)) throw error;
     }
   }
 }
@@ -119,6 +119,8 @@ export interface SentHandoff {
   readonly review: string | null;
   /** The version the person looked at. */
   readonly pin: string;
+  /** The version the case was left at by a send that failed ("" when that is not known); null while none has. */
+  readonly left: string | null;
 }
 const sentHandoffKey = (tenant: string, operator: string, draftId: string): string => `sent-handoff:${tenant}:${operator}:${draftId}`;
 
@@ -135,7 +137,7 @@ export async function rememberSentHandoff(store: DurableStore, tenant: string, o
 export async function sentHandoff(store: DurableStore, tenant: string, operator: string, draftId: string): Promise<SentHandoff | undefined> {
   const value = ((await store.getRecord(UI_STATE_COLLECTION, sentHandoffKey(tenant, operator, draftId))) as { readonly value?: Record<string, unknown> } | null)?.value;
   if (typeof value?.text !== "string" || typeof value.caseId !== "string" || typeof value.pin !== "string") return undefined;
-  return { text: value.text, caseId: value.caseId, review: typeof value.review === "string" ? value.review : null, pin: value.pin };
+  return { text: value.text, caseId: value.caseId, review: typeof value.review === "string" ? value.review : null, pin: value.pin, left: typeof value.left === "string" ? value.left : null };
 }
 
 /** Starts a new draft (a new id, and so a new traceparent) only if the draft that was just sent is still the current one. */

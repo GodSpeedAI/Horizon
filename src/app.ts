@@ -2984,6 +2984,7 @@ export async function createApplication(
       }
     },
     (error: unknown) => {
+      if (closing) return; // the store closed under it; the next start goes on from the marker
       migrationState = "failed";
       // The board was never read after the migrations, so it is shown as words, not as an empty board.
       boardRefused = PANEL_LOAD_WORDS;
@@ -3712,6 +3713,7 @@ export async function createApplication(
       : r));
   }
 
+  const handoffTurns = new Map<string, Promise<void>>();
   /** Hand off (stage 4): `POST /desk/handoff/preview` shows the step that would be added; `POST /desk/handoff` adds it. */
   async function deskHandoff(request: Request, phase: "preview" | "send", page: PageAgent | null = null): Promise<Response> {
     let sent: Record<string, unknown> = {};
@@ -3725,7 +3727,13 @@ export async function createApplication(
     const draftId = typeof sent.draft_id === "string" ? sent.draft_id : "";
     const source: RowSource = page ? "page-agent" : "you";
     const named = page?.name === undefined ? {} : { agent_name: page.name };
-    const response = await deskHandoffCore(request, phase, true);
+    // One at a time for one draft: its records say what was asked and how that ended, and the next request goes by them. This
+    // desk is the only writer of its store, so a turn here is enough.
+    const turn = (handoffTurns.get(draftId) ?? Promise.resolve()).then(() => deskHandoffCore(request, phase, true));
+    const ended = turn.then(() => undefined, () => undefined);
+    handoffTurns.set(draftId, ended);
+    void ended.then(() => handoffTurns.get(draftId) === ended && handoffTurns.delete(draftId));
+    const response = await turn;
     // An agent may leave at most 20 suggestions waiting on one case; asking again about the same draft changes the same row.
     if (page && phase === "preview" && response.ok) {
       const made = (await response.clone().json().catch(() => null)) as Record<string, any> | null;
@@ -3873,14 +3881,18 @@ export async function createApplication(
       if (gate.state === "refused") return fail(403, "refused", refusalWords(gate.refusal));
     }
     const pin = `${(pre as { ref: string }).ref} ${(pre as { expected_digest: string }).expected_digest}`;
-    if (landed && earlier?.pin !== pin) {
-      // Not the same press again, so the person looked at the case since: it must still be as they saw it.
+    const versionOf = (digest: { readonly ref: string; readonly expected_digest: string } | null): string | null => (digest === null ? null : `${digest.ref} ${digest.expected_digest}`);
+    if (landed && (earlier?.pin !== pin || earlier.left !== null)) {
+      // A new start, and the start itself carries no version. So the case must still be as the person saw it, or, when the same
+      // confirmation is pressed again after it failed, as that send left it. Pressed again otherwise, the same requests replay.
       const now = await caseDigest(caseKeeper, target.case_id);
       if (now.kind !== "ok") return fail(now.kind === "refused" || now.kind === "stale" ? 409 : 502, now.kind, now.kind === "stale" ? REFUSED_OLD : now.words, detailsOf(now));
-      if (now.value.digest === null || `${now.value.digest.ref} ${now.value.digest.expected_digest}` !== pin) return fail(409, "preview_out_of_date", STALE_HANDOFF_WORDS);
+      const version = versionOf(now.value.digest);
+      if (version === null || (version !== pin && !(earlier?.pin === pin && earlier.left === version))) return fail(409, "preview_out_of_date", STALE_HANDOFF_WORDS);
     }
+    const asked: SentHandoff = { text, caseId: target.case_id, review: reviewAsked ? reviewStepId : null, pin, left: null };
     const remember = (record: SentHandoff | null): Promise<void> => rememberSentHandoff(store, caller.tenant, caller.actor.id, draftId, record);
-    await remember({ text, caseId: target.case_id, review: reviewAsked ? reviewStepId : null, pin });
+    await remember(asked);
     const sentId = await requestIdFor(store, caller.tenant, handoffRequestId(draftId));
     const sent = landed ? { kind: "ok" as const, value: { plan_item_id: handoffStepId(draftId) } } : await addItem(caseKeeper, {
       case_id: target.case_id,
@@ -3895,10 +3907,15 @@ export async function createApplication(
       await remember(null);
     }
     if (sent.kind === "stale") return fail(409, "preview_out_of_date", STALE_HANDOFF_WORDS);
-    if (sent.kind !== "ok") return fail(sent.kind === "refused" ? 409 : 502, sent.kind, sent.words, detailsOf(sent));
+    if (sent.kind !== "ok") {
+      if (sent.kind !== "refused") await remember({ ...asked, left: "" }); // it can have landed
+      return fail(sent.kind === "refused" ? 409 : 502, sent.kind, sent.words, detailsOf(sent));
+    }
     // A step that was added stays waiting until the case is advanced. If starting fails, the step is still there.
     const started = await startCase(target.case_id, `advance:${sentId}`);
     if (!started.ok) {
+      const left = await caseDigest(caseKeeper, target.case_id);
+      await remember({ ...asked, left: (left.kind === "ok" ? versionOf(left.value.digest) : null) ?? "" });
       // Retryable, before any assignment: the draft is kept (no rotation below) and the same
       // send resumes on Confirm — the add replays under the same request id, so no second step
       // is added, then the advance and the assignment run as normal. The guidance never points
@@ -4189,6 +4206,14 @@ export async function createApplication(
     },
   });
 
+  // A saved store takes a few milliseconds to migrate, and until then every change is refused. The desk is handed out after
+  // that, so the first change is not turned away and a short command does not close the store under it. A store that needs
+  // longer is served meanwhile, and says why it refuses.
+  if (options.migrationHold === undefined) {
+    let late: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([answersMigrated, new Promise<void>((resolve) => (late = setTimeout(resolve, 2_000)))]);
+    clearTimeout(late);
+  }
   return {
     loaded,
     world,
