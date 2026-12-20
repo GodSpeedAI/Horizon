@@ -2,7 +2,7 @@
  * `bun run scripts/setup-env.ts <name> [--service workbench|horizon|connector]`
  * Prints `KEY=VALUE` lines for `eval "$(...)"` (values are shell-quoted).
  */
-import { SETUP_NAMES, SETUP_SERVICES, argValue, setupEnv, type SetupName, type SetupService } from "../src/config/setup.ts";
+import { SETUP_NAMES, SETUP_SERVICES, argValue, setupEnv, WORKSHOP_GOVERNANCE_KEYS, type SetupName, type SetupService } from "../src/config/setup.ts";
 
 const shellQuote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
 
@@ -17,7 +17,10 @@ export function run(args: readonly string[], env: Record<string, string | undefi
     err(`setup-env: --service must be ${SETUP_SERVICES.join(" | ")}`);
     return 2;
   }
-  for (const [key, value] of Object.entries(setupEnv(name as SetupName, service as SetupService | undefined, env))) {
+  const settings = setupEnv(name as SetupName, service as SetupService | undefined, env);
+  const stale = service === undefined || service === "workbench" ? WORKSHOP_GOVERNANCE_KEYS.filter((key) => !(key in settings)) : [];
+  if (stale.length > 0) out(`unset ${stale.join(" ")}`);
+  for (const [key, value] of Object.entries(settings)) {
     out(`${key}=${shellQuote(value)}`);
   }
   return 0;

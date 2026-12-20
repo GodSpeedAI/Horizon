@@ -4,7 +4,7 @@
  * the request number `handoff:<draftId>` and the step's own id, so sending the same draft again can never add a second step.
  */
 import { randomBytes, randomUUID } from "node:crypto";
-import type { DurableStore } from "@godspeedai/cognate-events";
+import { RecordConflictError, type DurableStore } from "@godspeedai/cognate-events";
 import { UI_STATE_COLLECTION } from "./workspace-records.ts";
 
 export const DRAFT_TEXT_MAX = 2_000;
@@ -47,15 +47,17 @@ function read(row: { readonly value: Record<string, unknown> } | null): Draft | 
   };
 }
 
-async function put(store: DurableStore, tenant: string, operator: string, draft: Draft): Promise<void> {
-  // Two quick writes can collide on the version; one retry reads the newer version and writes over it.
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+/** Writes the draft over the one with the id `over` (null: over none). False, and nothing written, when another draft is there. */
+async function put(store: DurableStore, tenant: string, operator: string, draft: Draft, over: string | null): Promise<boolean> {
+  // Quick writes can collide on the version; a retry reads the newer version and writes over it.
+  for (let attempt = 1; ; attempt += 1) {
     const current = await store.getRecord(UI_STATE_COLLECTION, draftKey(tenant, operator));
+    if ((read(current as never)?.draftId ?? null) !== over) return false;
     try {
       await store.commit({ appends: [], records: [{ collection: UI_STATE_COLLECTION, id: draftKey(tenant, operator), expectedVersion: current?.version ?? 0, value: { ...draft } }] });
-      return;
+      return true;
     } catch (error) {
-      if (attempt === 1) throw error;
+      if (attempt === 5 || !(error instanceof RecordConflictError)) throw error;
     }
   }
 }
@@ -80,7 +82,7 @@ export async function currentDraft(store: DurableStore, tenant: string, operator
     }
   }
   const fresh: Draft = { draftId: randomUUID(), text: "", mode: "write", traceparent: mintTraceparent() };
-  await put(store, tenant, operator, fresh);
+  if (await put(store, tenant, operator, fresh, null)) return fresh;
   return (read((await store.getRecord(UI_STATE_COLLECTION, draftKey(tenant, operator))) as never)) ?? fresh;
 }
 
@@ -88,8 +90,7 @@ export async function currentDraft(store: DurableStore, tenant: string, operator
 export async function saveDraft(store: DurableStore, tenant: string, operator: string, input: { readonly draftId: string; readonly text: string; readonly mode: DraftMode }): Promise<boolean> {
   const current = await currentDraft(store, tenant, operator);
   if (current.draftId !== input.draftId) return false;
-  await put(store, tenant, operator, { draftId: current.draftId, text: input.text.slice(0, DRAFT_TEXT_MAX), mode: input.mode, ...(current.traceparent === undefined ? {} : { traceparent: current.traceparent }) });
-  return true;
+  return put(store, tenant, operator, { draftId: current.draftId, text: input.text.slice(0, DRAFT_TEXT_MAX), mode: input.mode, ...(current.traceparent === undefined ? {} : { traceparent: current.traceparent }) }, input.draftId);
 }
 
 const sentTraceKey = (tenant: string, operator: string, draftId: string): string => `sent-trace:${tenant}:${operator}:${draftId}`;
@@ -111,13 +112,43 @@ export async function sentTraceparent(store: DurableStore, tenant: string, opera
   return typeof value === "string" && value !== "" ? value : undefined;
 }
 
+/** What one send of a draft asked for. */
+export interface SentHandoff {
+  readonly text: string;
+  readonly caseId: string;
+  /** The finished step a review checks; null when it is not a review. */
+  readonly review: string | null;
+  /** The version the person looked at. */
+  readonly pin: string;
+  /** The version of the case once the step was in it, before it was started; null when that was not seen. */
+  readonly left: string | null;
+  /** Whether the case was started with the step in it. */
+  readonly started: boolean;
+}
+const sentHandoffKey = (tenant: string, operator: string, draftId: string): string => `sent-handoff:${tenant}:${operator}:${draftId}`;
+
+/**
+ * Keeps what a draft asked for, before it is asked, until the case keeper refuses it (`null`). Its step can be in the
+ * case although no answer came, so until then the draft's id stands for this request and for no other.
+ */
+export async function rememberSentHandoff(store: DurableStore, tenant: string, operator: string, draftId: string, sent: SentHandoff | null): Promise<void> {
+  const key = sentHandoffKey(tenant, operator, draftId);
+  const current = await store.getRecord(UI_STATE_COLLECTION, key);
+  await store.commit({ appends: [], records: [{ collection: UI_STATE_COLLECTION, id: key, expectedVersion: current?.version ?? 0, value: { ...(sent ?? {}) } }] });
+}
+
+export async function sentHandoff(store: DurableStore, tenant: string, operator: string, draftId: string): Promise<SentHandoff | undefined> {
+  const value = ((await store.getRecord(UI_STATE_COLLECTION, sentHandoffKey(tenant, operator, draftId))) as { readonly value?: Record<string, unknown> } | null)?.value;
+  if (typeof value?.text !== "string" || typeof value.caseId !== "string" || typeof value.pin !== "string") return undefined;
+  return { text: value.text, caseId: value.caseId, review: typeof value.review === "string" ? value.review : null, pin: value.pin, left: typeof value.left === "string" ? value.left : null, started: value.started === true };
+}
+
 /** Starts a new draft (a new id, and so a new traceparent) only if the draft that was just sent is still the current one. */
 export async function nextDraft(store: DurableStore, tenant: string, operator: string, sentDraftId: string): Promise<Draft> {
   const current = await currentDraft(store, tenant, operator);
   if (current.draftId !== sentDraftId) return current;
   const fresh: Draft = { draftId: randomUUID(), text: "", mode: "write", traceparent: mintTraceparent() };
-  await put(store, tenant, operator, fresh);
-  return fresh;
+  return (await put(store, tenant, operator, fresh, sentDraftId)) ? fresh : currentDraft(store, tenant, operator);
 }
 
 export const handoffRequestId = (draftId: string): string => `handoff:${draftId}`;
@@ -137,7 +168,8 @@ export function handoffItem(draftId: string, text: string, review = false): Reco
     plan_item_id: handoffStepId(draftId),
     name: stepNameOf(text),
     item_kind: "human_task",
-    settlement_criteria: { required_artifacts: [], required_declarations: [] },
+    // The case keeper refuses a step that says nothing about how it is judged. A handed-off step is judged by a person.
+    settlement_criteria: { required_artifacts: [], required_declarations: [], require_approval: true },
     markers: { required: false, review },
   };
 }

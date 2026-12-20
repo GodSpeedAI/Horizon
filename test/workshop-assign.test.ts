@@ -34,6 +34,15 @@ describe("assigning a step to a workshop agent", () => {
     expect(assignmentId("a", "b")).toBe("assign:a:b");
   });
 
+  test("the approved task the work answers to is named, and left out when there is none", async () => {
+    const w = fakeWorkshop();
+    await assign(w.access, { ...request, taskId: "task-1" });
+    expect(w.calls[0]!.input.taskId).toBe("task-1");
+    const plain = fakeWorkshop();
+    await assign(plain.access, request);
+    expect("taskId" in plain.calls[0]!.input).toBe(false);
+  });
+
   test("one assignment per step", async () => {
     const w = fakeWorkshop();
     const first = await assign(w.access, request);

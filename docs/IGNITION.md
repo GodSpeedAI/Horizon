@@ -81,21 +81,21 @@ Download the release and its checksums into an empty directory, verify them, and
 
 ```bash
 mkdir -p ~/.local/bin /tmp/sea-forge-release && cd /tmp/sea-forge-release
-gh release download v0.2.0 --repo GodSpeedAI/SEA-Forge \
+gh release download v0.8.0 --repo GodSpeedAI/SEA-Forge \
   -p 'sea-forge-*-x86_64-unknown-linux-gnu.tar.gz' -p SHA256SUMS
-sha256sum -c SHA256SUMS
-tar -xzf sea-forge-0.2.0-x86_64-unknown-linux-gnu.tar.gz
-install -m 755 sea-forge-0.2.0-x86_64-unknown-linux-gnu/sea-forge* ~/.local/bin/
+sha256sum --ignore-missing -c SHA256SUMS
+tar -xzf sea-forge-0.8.0-x86_64-unknown-linux-gnu.tar.gz
+install -m 755 sea-forge-0.8.0-x86_64-unknown-linux-gnu/sea-forge* ~/.local/bin/
 cd ~
 ```
 
-Releases after v0.2.0 also carry a signed build provenance attestation. For those releases, verify it with `gh attestation verify <tarball> --repo GodSpeedAI/SEA-Forge` as well.
+The release also carries a signed build provenance attestation. Verify it with `gh attestation verify <tarball> --repo GodSpeedAI/SEA-Forge` as well.
 
 **Check:**
 
 ```bash
-sha256sum -c /tmp/sea-forge-release/SHA256SUMS   # ...tar.gz: OK
-sea-forge --version                              # sea-forge 0.2.0
+(cd /tmp/sea-forge-release && sha256sum --ignore-missing -c SHA256SUMS)   # ...tar.gz: OK
+sea-forge --version                              # sea-forge 0.8.0
 command -v sea-forge-server                      # ~/.local/bin/sea-forge-server
 ```
 
@@ -104,12 +104,16 @@ If `command -v` prints nothing, add `~/.local/bin` to your PATH (`export PATH="$
 ## Step 5. Install RealityTrace (the observer)
 
 ```bash
-cargo install realitytrace --version 0.3.0 --locked
+mkdir -p /tmp/realitytrace-release && cd /tmp/realitytrace-release
+gh release download realitytrace-v0.6.2 --repo GodSpeedAI/RealityTrace \
+  -p 'realitytrace-*-x86_64-unknown-linux-gnu.tar.gz' -p SHA256SUMS
+sha256sum --ignore-missing -c SHA256SUMS
+tar -xzf realitytrace-0.6.2-x86_64-unknown-linux-gnu.tar.gz
+install -m 755 realitytrace-0.6.2-x86_64-unknown-linux-gnu/realitytrace ~/.local/bin/
+cd ~
 ```
 
-This compiles for several minutes.
-
-**Check:** `realitytrace --version` prints `realitytrace 0.3.0`.
+**Check:** `realitytrace --version` prints `realitytrace 0.6.2`.
 
 ## Step 6. Get Horizon and its dependencies
 
@@ -155,6 +159,7 @@ Options:
 
 - `bun run ignite --approve-commits`: on the first run, writes a policy where every commit waits for your approval. Use it to see escalation end to end.
 - `bun run ignite --cell DIR`: uses a different cell, for example a throwaway one for experiments.
+- `bun run ignite --unisolated-development --cell "$HOME/.horizon/setups/testing/cell" --workshop DIR`: also governs the Workbench checkout at `DIR` from the cell of your `testing` setup, so both products share one authority, ledger and record keeper. It needs `domainforge` on your PATH, and works only in development mode. Start the Workbench with the settings `bun run scripts/setup-env.ts testing --service workbench` prints: it reads them from that same cell.
 
 ## Step 8. Your first governed move
 
@@ -223,7 +228,6 @@ To start over, stop ignite and delete the cell: `rm -rf ~/.local/share/horizon/c
 | `ignite: dependencies are not installed` | `just setup` was not run. | Run `just setup` in the Horizon checkout. |
 | `ignite: sea-forge-server exited with code 1` | SEA-Forge refused its configuration. | Read the log path ignite printed; SEA-Forge's message names the fix. |
 | `sea-forge-server: ... GLIBC_2.39 not found` | The OS is older than Ubuntu 24.04. | Use Ubuntu 24.04+ (or WSL2 with it), or build SEA-Forge from source with Rust 1.99. |
-| `cargo install realitytrace` fails at `libsqlite3-sys` | SQLite headers are missing. | `sudo apt-get install -y pkg-config libsqlite3-dev`, then retry. |
 | `a SEA-Forge server is already listening` | Another ignite is running on this cell. | Stop it, or use `--cell` with another directory. |
 | The browser can't reach 127.0.0.1:4319 | The cockpit isn't running, or the port is taken. | Check the ignite terminal; `ss -ltnp | grep 4319` shows what holds the port. |
 | A POST returns `403` | The request came from another site or host name. | Use http://127.0.0.1:4319 or http://localhost:4319 directly. The cockpit refuses cross-site requests by design. |

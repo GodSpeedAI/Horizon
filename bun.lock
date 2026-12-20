@@ -5,23 +5,23 @@
     "": {
       "name": "horizon",
       "dependencies": {
-        "@godspeedai/cognate-cli": "0.24.0",
-        "@godspeedai/cognate-client": "0.24.0",
-        "@godspeedai/cognate-domainforge": "0.24.0",
-        "@godspeedai/cognate-events": "0.24.0",
-        "@godspeedai/cognate-identity": "0.24.0",
-        "@godspeedai/cognate-kernel-api": "0.24.0",
-        "@godspeedai/cognate-profile-harness": "0.24.0",
-        "@godspeedai/cognate-projections": "0.24.0",
-        "@godspeedai/cognate-protocol-connect": "0.24.0",
-        "@godspeedai/cognate-protocol-connect-bun": "0.24.0",
-        "@godspeedai/cognate-provider-local": "0.24.0",
-        "@godspeedai/cognate-react": "0.24.0",
-        "@godspeedai/cognate-realitytrace": "0.24.0",
-        "@godspeedai/cognate-runtime-api": "0.24.0",
-        "@godspeedai/cognate-runtime-bun": "0.24.0",
-        "@godspeedai/cognate-store-sqlite": "0.24.0",
-        "@godspeedai/cognate-ui-astryx": "0.24.0",
+        "@godspeedai/cognate-cli": "0.28.5",
+        "@godspeedai/cognate-client": "0.28.5",
+        "@godspeedai/cognate-domainforge": "0.28.5",
+        "@godspeedai/cognate-events": "0.28.5",
+        "@godspeedai/cognate-identity": "0.28.5",
+        "@godspeedai/cognate-kernel-api": "0.28.5",
+        "@godspeedai/cognate-profile-harness": "0.28.5",
+        "@godspeedai/cognate-projections": "0.28.5",
+        "@godspeedai/cognate-protocol-connect": "0.28.5",
+        "@godspeedai/cognate-protocol-connect-bun": "0.28.5",
+        "@godspeedai/cognate-provider-local": "0.28.5",
+        "@godspeedai/cognate-react": "0.28.5",
+        "@godspeedai/cognate-realitytrace": "0.28.5",
+        "@godspeedai/cognate-runtime-api": "0.28.5",
+        "@godspeedai/cognate-runtime-bun": "0.28.5",
+        "@godspeedai/cognate-store-sqlite": "0.28.5",
+        "@godspeedai/cognate-ui-astryx": "0.28.5",
         "@mcp-b/webmcp-polyfill": "6.2.0",
         "@opentui/core": "0.5.12",
         "@opentui/react": "0.5.12",
@@ -40,34 +40,36 @@
     },
   },
   "overrides": {
-    "@godspeedai/cognate-ag-ui": "0.24.0",
-    "@godspeedai/cognate-artifacts": "0.24.0",
-    "@godspeedai/cognate-capabilities": "0.24.0",
-    "@godspeedai/cognate-cli": "0.24.0",
-    "@godspeedai/cognate-client": "0.24.0",
-    "@godspeedai/cognate-cognitive-api": "0.24.0",
-    "@godspeedai/cognate-continuations": "0.24.0",
-    "@godspeedai/cognate-domainforge": "0.24.0",
-    "@godspeedai/cognate-events": "0.24.0",
-    "@godspeedai/cognate-kernel-api": "0.24.0",
-    "@godspeedai/cognate-kernel-cordis": "0.24.0",
-    "@godspeedai/cognate-profile": "0.24.0",
-    "@godspeedai/cognate-profile-copilot": "0.24.0",
-    "@godspeedai/cognate-profile-harness": "0.24.0",
-    "@godspeedai/cognate-projections": "0.24.0",
-    "@godspeedai/cognate-proto": "0.24.0",
-    "@godspeedai/cognate-protocol-connect": "0.24.0",
-    "@godspeedai/cognate-protocol-connect-bun": "0.24.0",
-    "@godspeedai/cognate-provider-local": "0.24.0",
-    "@godspeedai/cognate-provider-openai-compatible": "0.24.0",
-    "@godspeedai/cognate-react": "0.24.0",
-    "@godspeedai/cognate-realitytrace": "0.24.0",
-    "@godspeedai/cognate-runtime-api": "0.24.0",
-    "@godspeedai/cognate-runtime-bun": "0.24.0",
-    "@godspeedai/cognate-store-memory": "0.24.0",
-    "@godspeedai/cognate-store-postgres": "0.24.0",
-    "@godspeedai/cognate-store-sqlite": "0.24.0",
-    "@godspeedai/cognate-ui-astryx": "0.24.0",
+    "@astryxdesign/core": "0.7.28",
+    "@astryxdesign/theme-neutral": "0.7.28",
+    "@godspeedai/cognate-ag-ui": "0.28.5",
+    "@godspeedai/cognate-artifacts": "0.28.5",
+    "@godspeedai/cognate-capabilities": "0.28.5",
+    "@godspeedai/cognate-cli": "0.28.5",
+    "@godspeedai/cognate-client": "0.28.5",
+    "@godspeedai/cognate-cognitive-api": "0.28.5",
+    "@godspeedai/cognate-continuations": "0.28.5",
+    "@godspeedai/cognate-domainforge": "0.28.5",
+    "@godspeedai/cognate-events": "0.28.5",
+    "@godspeedai/cognate-kernel-api": "0.28.5",
+    "@godspeedai/cognate-kernel-cordis": "0.28.5",
+    "@godspeedai/cognate-profile": "0.28.5",
+    "@godspeedai/cognate-profile-copilot": "0.28.5",
+    "@godspeedai/cognate-profile-harness": "0.28.5",
+    "@godspeedai/cognate-projections": "0.28.5",
+    "@godspeedai/cognate-proto": "0.28.5",
+    "@godspeedai/cognate-protocol-connect": "0.28.5",
+    "@godspeedai/cognate-protocol-connect-bun": "0.28.5",
+    "@godspeedai/cognate-provider-local": "0.28.5",
+    "@godspeedai/cognate-provider-openai-compatible": "0.28.5",
+    "@godspeedai/cognate-react": "0.28.5",
+    "@godspeedai/cognate-realitytrace": "0.28.5",
+    "@godspeedai/cognate-runtime-api": "0.28.5",
+    "@godspeedai/cognate-runtime-bun": "0.28.5",
+    "@godspeedai/cognate-store-memory": "0.28.5",
+    "@godspeedai/cognate-store-postgres": "0.28.5",
+    "@godspeedai/cognate-store-sqlite": "0.28.5",
+    "@godspeedai/cognate-ui-astryx": "0.28.5",
   },
   "packages": {
     "@ag-ui/core": ["@ag-ui/core@1.0.0", "", { "peerDependencies": { "zod": "^3.25.18 || ^4.0.0" }, "optionalPeers": ["zod"] }, "sha512-yCRhsQvb4+lmGMrDsi4TOJxqKpm/kb3H64wwL+Z90jNVrkhy17RErfzsNgybfbjNKLM0nenEDYDVJsZHJJSigQ=="],
@@ -76,9 +78,9 @@
 
     "@ag-ui/proto": ["@ag-ui/proto@1.0.0", "", { "dependencies": { "@ag-ui/core": "1.0.0", "@bufbuild/protobuf": "^2.2.5", "@protobuf-ts/protoc": "^2.11.1", "zod": "^3.25.76" } }, "sha512-RXEdjD3RfZ/8fUEX+ZqN5SrZAxrOZ9oQt0FlEhN4Ie/YEOKDVv0u1g83fOhGxWJTTVAmYSM/xf+ijwixsmz2RA=="],
 
-    "@astryxdesign/core": ["@astryxdesign/core@0.6.3", "", { "dependencies": { "intl-messageformat": "^11.2.9" }, "peerDependencies": { "@stylexjs/stylex": "^0.19.0", "react": ">=19.0.0", "react-dom": ">=19.0.0" } }, "sha512-ieaZZn0wjP8saWkfSXFgzvrA0UfXWeOBsvuvsbtJ0789LdYacTJS83UXsROcvPLONUIOO/Iy1Ar5+70xvcVpgg=="],
+    "@astryxdesign/core": ["@astryxdesign/core@0.7.28", "", { "dependencies": { "intl-messageformat": "^11.2.9" }, "peerDependencies": { "@stylexjs/stylex": "^0.19.0", "react": ">=19.0.0", "react-dom": ">=19.0.0" } }, "sha512-K7623fsEdGlmVf3OT/4ydAyEmVZVMHp6+tqyorApKkz/X5qduJUJwk90tl9Utmidv6gXLUfc9D2rsaF2Uoh3xg=="],
 
-    "@astryxdesign/theme-neutral": ["@astryxdesign/theme-neutral@0.6.3", "", { "dependencies": { "lucide-react": "^1.18.0" }, "peerDependencies": { "@astryxdesign/core": "0.6.3", "react": ">=19" } }, "sha512-6l2u3qVcs5TkN4YUMUrSlMdmRmzt+/nB1pJqZopn3/nylVZcxSql+wzeD7T1VyinM+wHAokoaRD6xmCa2abNDg=="],
+    "@astryxdesign/theme-neutral": ["@astryxdesign/theme-neutral@0.7.28", "", { "dependencies": { "lucide-react": "^1.66.0" }, "peerDependencies": { "@astryxdesign/core": "0.7.28", "react": ">=19" } }, "sha512-X8RSoKCD560bQxvIz8YAPaCqsRMxzgRcRML/4zWBBaGFJhXrP+s+TdMIFtVy7fYpAo55B3YHG2APIyRjf/y2+w=="],
 
     "@bufbuild/protobuf": ["@bufbuild/protobuf@2.15.0", "", {}, "sha512-DAheWUkVr/SJTWCc+lg9dhY0eN4SaWlf4+bG1KzHeXbnqt0AfB/NX0Z+VunGlM1ki1B4zVvye27MpKh/svySUA=="],
 
@@ -92,63 +94,63 @@
 
     "@formatjs/icu-skeleton-parser": ["@formatjs/icu-skeleton-parser@2.1.11", "", {}, "sha512-j8cUmOJzVgkHuS0QiQ6ga76UIoLOFSAMWhs7aZJztH3aAdCOAE6vpC8KVvFB4cU10ON0y2/5oOVmPJ43s2lTwA=="],
 
-    "@godspeedai/cognate-ag-ui": ["@godspeedai/cognate-ag-ui@0.24.0", "", { "dependencies": { "@ag-ui/core": "1.0.0", "@ag-ui/encoder": "1.0.0", "@godspeedai/cognate-client": "^0.24.0", "@godspeedai/cognate-events": "^0.24.0", "@godspeedai/cognate-runtime-api": "^0.24.0" } }, "sha512-pzezbS3w3TMigQDC9JW5mgYqhTZ/+0lR/McnZFuGEb0PtdnRbPNDm8PqVugiGFeEuMPi+bbNPQKFHKfAu++QyA=="],
+    "@godspeedai/cognate-ag-ui": ["@godspeedai/cognate-ag-ui@0.28.5", "", { "dependencies": { "@ag-ui/core": "1.0.0", "@ag-ui/encoder": "1.0.0", "@godspeedai/cognate-client": "^0.28.5", "@godspeedai/cognate-events": "^0.28.5", "@godspeedai/cognate-runtime-api": "^0.28.5" } }, "sha512-xKrqmHsgloMaT5IKXShoRvWMDCJopa+7DlLP2ZnMvAI18rdsBcaRxxIGNK/j+gDWD7P0eZKnmoDFzhNub2dAaQ=="],
 
-    "@godspeedai/cognate-artifacts": ["@godspeedai/cognate-artifacts@0.24.0", "", { "dependencies": { "@godspeedai/cognate-events": "^0.24.0", "@godspeedai/cognate-kernel-api": "^0.24.0" } }, "sha512-VssHRlyREADZDcqYsdI2ocVNizrWoP36ZHx7RBWHVnHWWb8S61wsHzlEr1A6QUeIrhO0VQpFDLxTnBBqsMIvwg=="],
+    "@godspeedai/cognate-artifacts": ["@godspeedai/cognate-artifacts@0.28.5", "", { "dependencies": { "@godspeedai/cognate-events": "^0.28.5", "@godspeedai/cognate-kernel-api": "^0.28.5" } }, "sha512-XY06wjxBfCf/c8jsx6aa2JRsQ+QNERZrTrUDCtoQxtv799DtQAF08xy9nxX1ANnmaAa8kq19vTf5kCMrYEGtFA=="],
 
-    "@godspeedai/cognate-capabilities": ["@godspeedai/cognate-capabilities@0.24.0", "", { "dependencies": { "@godspeedai/cognate-events": "^0.24.0", "@godspeedai/cognate-kernel-api": "^0.24.0", "@godspeedai/cognate-projections": "^0.24.0" } }, "sha512-klDcyAP5ucqIL9y8NZVB+P/fLgYktBNiR+rrDd3XS6nFllt3R+MTXKRO+NPsSOdbu/78TsQYFKv1+DNKCozDEA=="],
+    "@godspeedai/cognate-capabilities": ["@godspeedai/cognate-capabilities@0.28.5", "", { "dependencies": { "@godspeedai/cognate-events": "^0.28.5", "@godspeedai/cognate-kernel-api": "^0.28.5", "@godspeedai/cognate-projections": "^0.28.5" } }, "sha512-iittdbfUUEZ4jwBLofghdtmHHi/wWK0sw7I8UG2UgsHLNRPvm+vlOQHFbIIJ02UfIgLA470rnZ6akOM20zYhpw=="],
 
-    "@godspeedai/cognate-cli": ["@godspeedai/cognate-cli@0.24.0", "", { "dependencies": { "@godspeedai/cognate-client": "^0.24.0", "@godspeedai/cognate-domainforge": "^0.24.0", "@godspeedai/cognate-profile-copilot": "^0.24.0", "@godspeedai/cognate-profile-harness": "^0.24.0", "@godspeedai/cognate-protocol-connect": "^0.24.0", "@godspeedai/cognate-protocol-connect-bun": "^0.24.0", "@godspeedai/cognate-provider-local": "^0.24.0", "@godspeedai/cognate-react": "^0.24.0", "@godspeedai/cognate-runtime-api": "^0.24.0", "@godspeedai/cognate-ui-astryx": "^0.24.0", "react": "19.3.0", "react-dom": "19.3.0" }, "bin": { "cognate": "src/bin.ts" } }, "sha512-3/r4SiD7pm2cWl+urmMIT4eJji7eCigEpUPyHcXnZCP6SGZAaNU5xeJHzm51j5gQLwtey3OxjysIJL5aVxV8Yw=="],
+    "@godspeedai/cognate-cli": ["@godspeedai/cognate-cli@0.28.5", "", { "dependencies": { "@godspeedai/cognate-client": "^0.28.5", "@godspeedai/cognate-domainforge": "^0.28.5", "@godspeedai/cognate-profile-copilot": "^0.28.5", "@godspeedai/cognate-profile-harness": "^0.28.5", "@godspeedai/cognate-protocol-connect": "^0.28.5", "@godspeedai/cognate-protocol-connect-bun": "^0.28.5", "@godspeedai/cognate-provider-local": "^0.28.5", "@godspeedai/cognate-react": "^0.28.5", "@godspeedai/cognate-runtime-api": "^0.28.5", "@godspeedai/cognate-ui-astryx": "^0.28.5", "react": "19.3.0", "react-dom": "19.3.0" }, "bin": { "cognate": "src/bin.ts" } }, "sha512-/ONVLgmMG1qRoRrpzMTiAgLLcmrVbRDrS0AvJ6WZXAxAY90rIKfDjIHKPa8ax/ZMMl3AOO1KgpvHfZFfrU0apA=="],
 
-    "@godspeedai/cognate-client": ["@godspeedai/cognate-client@0.24.0", "", { "dependencies": { "@godspeedai/cognate-events": "^0.24.0", "@godspeedai/cognate-runtime-api": "^0.24.0" } }, "sha512-aj32waqpjPu3u8DT3NqTBNcVl1x4mUnJDPGyOSy2muH+jaCkFjGXmGFrQ2yVZBMabAiK+OxTu8SRFNmbwowrmw=="],
+    "@godspeedai/cognate-client": ["@godspeedai/cognate-client@0.28.5", "", { "dependencies": { "@godspeedai/cognate-events": "^0.28.5", "@godspeedai/cognate-runtime-api": "^0.28.5" } }, "sha512-/5r/AXuDrus63C8xF0NSILRf/4q4PSr1zO0FdU/a/16mFtsbfYkecgOj+tFp2OIY9NtXxfpCSXx2iHQ5uRiZDw=="],
 
-    "@godspeedai/cognate-cognitive-api": ["@godspeedai/cognate-cognitive-api@0.24.0", "", { "dependencies": { "@godspeedai/cognate-events": "^0.24.0", "@godspeedai/cognate-kernel-api": "^0.24.0", "@godspeedai/cognate-projections": "^0.24.0" } }, "sha512-1dKYxTM5xuPiZFixJIrl2vV40iEhof1inzty0x1bcNZBtt5HVscqzwBXJy9BUP1s8NQDfmOLV8qN0NcJGUXZSA=="],
+    "@godspeedai/cognate-cognitive-api": ["@godspeedai/cognate-cognitive-api@0.28.5", "", { "dependencies": { "@godspeedai/cognate-events": "^0.28.5", "@godspeedai/cognate-kernel-api": "^0.28.5", "@godspeedai/cognate-projections": "^0.28.5" } }, "sha512-4oEHCkawXxnNfmbud3j2RFVAZav3d0iuNNKGa6pj22r/PRkY9/J7/WtfjrN37GaOlXChVKUZtTKvb/noGAx1nw=="],
 
-    "@godspeedai/cognate-continuations": ["@godspeedai/cognate-continuations@0.24.0", "", { "dependencies": { "@godspeedai/cognate-events": "^0.24.0", "@godspeedai/cognate-kernel-api": "^0.24.0" } }, "sha512-B6ITLycj4Tg/KeDL7i7DqoyuUukX/I9NvmGGX9YklxtT7aInVzJR9NJhOBHcSEbpNheKBPQfxalx/BlTUffM1g=="],
+    "@godspeedai/cognate-continuations": ["@godspeedai/cognate-continuations@0.28.5", "", { "dependencies": { "@godspeedai/cognate-events": "^0.28.5", "@godspeedai/cognate-kernel-api": "^0.28.5" } }, "sha512-Cqt5vJWb3F6Rr7FfxrNJPuwmbRl/FVJzrA4r4RZpesShjJ66KH76hsha0uHiQAr2evuzuxoskIEBubnca7kZJQ=="],
 
-    "@godspeedai/cognate-domainforge": ["@godspeedai/cognate-domainforge@0.24.0", "", { "dependencies": { "@godspeedai/cognate-kernel-api": "^0.24.0", "@godspeedai/domainforge": "0.23.0" } }, "sha512-RudN7SZb1rPzlHQ2N3OeZHD6+lchKwQQkWboNgRC5DtPs/57k+pKtU8ut9IY4AqdTkKNARov3Xepf++hN8H8wA=="],
+    "@godspeedai/cognate-domainforge": ["@godspeedai/cognate-domainforge@0.28.5", "", { "dependencies": { "@godspeedai/cognate-kernel-api": "^0.28.5", "@godspeedai/domainforge": "0.23.0" } }, "sha512-rHc3uIbVvU4b57yIJV6A8w/FBE9qs3w6by6uQAh8mccfTk9A+aiXf4T18hLmp5OJVIgOhUxslfT66X3scHqnGQ=="],
 
-    "@godspeedai/cognate-events": ["@godspeedai/cognate-events@0.24.0", "", { "dependencies": { "@godspeedai/cognate-kernel-api": "^0.24.0" } }, "sha512-nTOZLm6CsHjNgt7cSUKmzUNQgY3/YKM7EJ6EzpP6NzsjbbjU160/ofjh3fOtwQbxXI6ErIKfdHbVSHfaZboE/w=="],
+    "@godspeedai/cognate-events": ["@godspeedai/cognate-events@0.28.5", "", { "dependencies": { "@godspeedai/cognate-kernel-api": "^0.28.5" } }, "sha512-gMF31USpMDHIzvRJXeogbTk7QhQZ5jx/NilhwHWL8s/d5WKBQqNRyrahtFtpU2b26uTYWBpuChpjALtq7kKqWw=="],
 
-    "@godspeedai/cognate-identity": ["@godspeedai/cognate-identity@0.24.0", "", { "dependencies": { "@godspeedai/cognate-events": "^0.24.0", "@godspeedai/cognate-runtime-api": "^0.24.0" } }, "sha512-r4FnUeJeKZCR6ah3yFp1OaXYWfMUFoNLHrm8/w50Db4jJxktpsETXlELA30YRYOljL6KtB50U6qiaNC08Y8CGA=="],
+    "@godspeedai/cognate-identity": ["@godspeedai/cognate-identity@0.28.5", "", { "dependencies": { "@godspeedai/cognate-events": "^0.28.5", "@godspeedai/cognate-runtime-api": "^0.28.5" } }, "sha512-uNGymDaAZM0pTMCQGWeu8nKPElY48+OwrWEiSp2Wt516sqV4NsV6Xix6QYBbxy18rpaT6hizh5wNYowTSDWTOw=="],
 
-    "@godspeedai/cognate-kernel-api": ["@godspeedai/cognate-kernel-api@0.24.0", "", {}, "sha512-k4JNrorrYVouTjdd5ictawY7jmOYPNLYql8TUsGAgptfLhR3qHHu6Rn3ZOUTu14mP21LquYJDdCh/JH0a/DTrA=="],
+    "@godspeedai/cognate-kernel-api": ["@godspeedai/cognate-kernel-api@0.28.5", "", {}, "sha512-PD2sUAbFEPacDxzL7ZLoAbr/bD14TzLCdcUOzF7PLBaAvvuoegoOcEtHRk5nNRc/LUARjz8HCZ/tMICewiRCsA=="],
 
-    "@godspeedai/cognate-kernel-cordis": ["@godspeedai/cognate-kernel-cordis@0.24.0", "", { "dependencies": { "@godspeedai/cognate-kernel-api": "^0.24.0", "cordis": "4.0.0-rc.10" } }, "sha512-YxXRbSlseJ3U1pwJENGu5/Fa+ij5mLRteFP7RVrof8lcWgLcvvKphuUVKquJStqIKH29BTrhgXsKMW9Khf6Fgw=="],
+    "@godspeedai/cognate-kernel-cordis": ["@godspeedai/cognate-kernel-cordis@0.28.5", "", { "dependencies": { "@godspeedai/cognate-kernel-api": "^0.28.5", "cordis": "4.0.0-rc.10" } }, "sha512-f/xSxiwbg+KYhkQP9REjh1x3FSr1tITjXO7iRKqVNnLP7tcM1dfhnjxKPppEUrYvYeLg+2NCHBDp995/7YYSQQ=="],
 
-    "@godspeedai/cognate-profile": ["@godspeedai/cognate-profile@0.24.0", "", { "dependencies": { "@godspeedai/cognate-kernel-api": "^0.24.0" } }, "sha512-qkW2anWMkNEtWrDz1KsMuxZJZPqNhOYeM8hEEPtmc+jE6C52TygfYJIrtc3i4MlLUNwkT/bTdYDgAoubCUt6mw=="],
+    "@godspeedai/cognate-profile": ["@godspeedai/cognate-profile@0.28.5", "", { "dependencies": { "@godspeedai/cognate-kernel-api": "^0.28.5" } }, "sha512-qfBj8FcpQxQSmLw3cJoQr8omFmos+S7BLFT8qnT+/GfW0LytzoimZKm98lfILeQ1Zy/FM4eC3hlEyavnmYnw1A=="],
 
-    "@godspeedai/cognate-profile-copilot": ["@godspeedai/cognate-profile-copilot@0.24.0", "", { "dependencies": { "@godspeedai/cognate-ag-ui": "^0.24.0", "@godspeedai/cognate-capabilities": "^0.24.0", "@godspeedai/cognate-client": "^0.24.0", "@godspeedai/cognate-events": "^0.24.0", "@godspeedai/cognate-kernel-api": "^0.24.0", "@godspeedai/cognate-profile": "^0.24.0", "@godspeedai/cognate-protocol-connect-bun": "^0.24.0", "@godspeedai/cognate-provider-openai-compatible": "^0.24.0", "@godspeedai/cognate-react": "^0.24.0", "@godspeedai/cognate-runtime-api": "^0.24.0", "@godspeedai/cognate-runtime-bun": "^0.24.0", "@godspeedai/cognate-ui-astryx": "^0.24.0" }, "peerDependencies": { "react": "19.3.0", "react-dom": "19.3.0" } }, "sha512-Fcu5ac6b/wTyPxbqyDro0VlvvN/wwwhjBPXBGy/rriKB/G4EOI1XSe7qnyyEXHORlc3esPLKiWDXhDV+5bntmQ=="],
+    "@godspeedai/cognate-profile-copilot": ["@godspeedai/cognate-profile-copilot@0.28.5", "", { "dependencies": { "@godspeedai/cognate-ag-ui": "^0.28.5", "@godspeedai/cognate-capabilities": "^0.28.5", "@godspeedai/cognate-client": "^0.28.5", "@godspeedai/cognate-events": "^0.28.5", "@godspeedai/cognate-kernel-api": "^0.28.5", "@godspeedai/cognate-profile": "^0.28.5", "@godspeedai/cognate-protocol-connect-bun": "^0.28.5", "@godspeedai/cognate-provider-openai-compatible": "^0.28.5", "@godspeedai/cognate-react": "^0.28.5", "@godspeedai/cognate-runtime-api": "^0.28.5", "@godspeedai/cognate-runtime-bun": "^0.28.5", "@godspeedai/cognate-ui-astryx": "^0.28.5" }, "peerDependencies": { "react": "19.3.0", "react-dom": "19.3.0" } }, "sha512-WN9a5Kr7Z8AIC0L2sCcdAhOCoueIP6ZLlPsNRAVIkY3DwOu8EPKU3FwkWrimn6jqYepZzkodbpMNtVN/8n/WyA=="],
 
-    "@godspeedai/cognate-profile-harness": ["@godspeedai/cognate-profile-harness@0.24.0", "", { "dependencies": { "@godspeedai/cognate-capabilities": "^0.24.0", "@godspeedai/cognate-events": "^0.24.0", "@godspeedai/cognate-kernel-api": "^0.24.0", "@godspeedai/cognate-profile": "^0.24.0", "@godspeedai/cognate-protocol-connect-bun": "^0.24.0", "@godspeedai/cognate-provider-openai-compatible": "^0.24.0", "@godspeedai/cognate-runtime-api": "^0.24.0", "@godspeedai/cognate-runtime-bun": "^0.24.0" } }, "sha512-lxLsZ4QvIS24n2eSIlbuExdrTMY8cKV1A6p1sUMaPcFXcm2H0oUWKOmrJ4A5P4xm+Iufayu6C3NgNMylS73H4Q=="],
+    "@godspeedai/cognate-profile-harness": ["@godspeedai/cognate-profile-harness@0.28.5", "", { "dependencies": { "@godspeedai/cognate-capabilities": "^0.28.5", "@godspeedai/cognate-events": "^0.28.5", "@godspeedai/cognate-kernel-api": "^0.28.5", "@godspeedai/cognate-profile": "^0.28.5", "@godspeedai/cognate-protocol-connect-bun": "^0.28.5", "@godspeedai/cognate-provider-openai-compatible": "^0.28.5", "@godspeedai/cognate-runtime-api": "^0.28.5", "@godspeedai/cognate-runtime-bun": "^0.28.5" } }, "sha512-F8jHoq+PONJtaD27hxnCF4v+2jguka2PyyUOdpQmhXZDwOXgDAUYpnBSEYwo1MW5XHdWF7cU+cjhOGwCY0NCWA=="],
 
-    "@godspeedai/cognate-projections": ["@godspeedai/cognate-projections@0.24.0", "", { "dependencies": { "@godspeedai/cognate-events": "^0.24.0" } }, "sha512-Jtm7Ws6cOAoLquifBFtFx/VEXIGB6ULO+PLQFgEqPFkZwflxajbzVFgB7yQcJNSpuExJA4+CTxgOAdS8pWF39A=="],
+    "@godspeedai/cognate-projections": ["@godspeedai/cognate-projections@0.28.5", "", { "dependencies": { "@godspeedai/cognate-events": "^0.28.5" } }, "sha512-3ArQoAZL9xciaC+kFHJYEMdeWxCkcItw9WVPkx2ex+mdRu2bDw6MEUOkfOWeqDsYn1Co/epIGAu53mPhrp84Ew=="],
 
-    "@godspeedai/cognate-proto": ["@godspeedai/cognate-proto@0.24.0", "", { "dependencies": { "@bufbuild/protobuf": "2.15.0" } }, "sha512-wK/Mi196ucJmKIbZD/0Ab/LpHGDqaV28P80j0ozTY6C0I8Ob1TuXNxoDPpFChBzr0/62hw3ODyIghdMh8v7j7A=="],
+    "@godspeedai/cognate-proto": ["@godspeedai/cognate-proto@0.28.5", "", { "dependencies": { "@bufbuild/protobuf": "2.15.0" } }, "sha512-E7ZiFACvKKrorLUObHJ3WqU5wmHZToXgHpXBtkRh76FGJO7rT5rpreIG3o6TJImZ4wnT7nXxJZd9GLH8HUI+HA=="],
 
-    "@godspeedai/cognate-protocol-connect": ["@godspeedai/cognate-protocol-connect@0.24.0", "", { "dependencies": { "@bufbuild/protobuf": "2.15.0", "@connectrpc/connect": "2.2.0", "@godspeedai/cognate-events": "^0.24.0", "@godspeedai/cognate-kernel-api": "^0.24.0", "@godspeedai/cognate-proto": "^0.24.0", "@godspeedai/cognate-runtime-api": "^0.24.0" } }, "sha512-ssyE+T9ccNmLES9jx17QW4PyjDXMP7OeoXHBPuwkW8+muCOkTxGigsSgdq7wa62Kas8HQchCqaKMuwKsjjDtFg=="],
+    "@godspeedai/cognate-protocol-connect": ["@godspeedai/cognate-protocol-connect@0.28.5", "", { "dependencies": { "@bufbuild/protobuf": "2.15.0", "@connectrpc/connect": "2.2.0", "@godspeedai/cognate-events": "^0.28.5", "@godspeedai/cognate-kernel-api": "^0.28.5", "@godspeedai/cognate-proto": "^0.28.5", "@godspeedai/cognate-runtime-api": "^0.28.5" } }, "sha512-GrCzPbjHCERdkJ/r5Z4Z2Z6rPkLFEJnPdJ/MLaKTmQHwdHDkHMSu8/xbp+e5si7GXqIukWjS83v+eyKw70rUIQ=="],
 
-    "@godspeedai/cognate-protocol-connect-bun": ["@godspeedai/cognate-protocol-connect-bun@0.24.0", "", { "dependencies": { "@connectrpc/connect": "2.2.0", "@connectrpc/connect-web": "2.2.0", "@godspeedai/cognate-protocol-connect": "^0.24.0", "@godspeedai/cognate-runtime-api": "^0.24.0" } }, "sha512-lxIIZjJIkO0XLGAkxVpQKtLboyac1so74XjvOrX8GMnC/IE0fs+KPGw/AwGJwKHcNhJTsWIpz7Jgq6L/jQsP2w=="],
+    "@godspeedai/cognate-protocol-connect-bun": ["@godspeedai/cognate-protocol-connect-bun@0.28.5", "", { "dependencies": { "@connectrpc/connect": "2.2.0", "@connectrpc/connect-web": "2.2.0", "@godspeedai/cognate-protocol-connect": "^0.28.5", "@godspeedai/cognate-runtime-api": "^0.28.5" } }, "sha512-ngt325HDcll+kmNFTCYhAI1kDWsm2A9o7df24TKr1AFpa4UQ5PQO7ajPbS3v0I7A2JrskyY6CsmFCDW+h3Gw8A=="],
 
-    "@godspeedai/cognate-provider-local": ["@godspeedai/cognate-provider-local@0.24.0", "", { "dependencies": { "@godspeedai/cognate-capabilities": "^0.24.0", "@godspeedai/cognate-events": "^0.24.0", "@godspeedai/cognate-kernel-api": "^0.24.0" } }, "sha512-JSoefI3v62kEbjNGuvW7zI6KrVKM+0oQ5a8AwTEWz7dGx+ijJ37KTERZeR7xqGCngyFmPYr2OBcqAZlShzokhg=="],
+    "@godspeedai/cognate-provider-local": ["@godspeedai/cognate-provider-local@0.28.5", "", { "dependencies": { "@godspeedai/cognate-capabilities": "^0.28.5", "@godspeedai/cognate-events": "^0.28.5", "@godspeedai/cognate-kernel-api": "^0.28.5" } }, "sha512-/Dh7wu8AY0t3pXeudSzZaUCyr3+CYlJ89MyQ2R2pyGHQu5yCWezWvHLvxw4A9mlcXZixnwg45eYPuMaAWGvrMQ=="],
 
-    "@godspeedai/cognate-provider-openai-compatible": ["@godspeedai/cognate-provider-openai-compatible@0.24.0", "", { "dependencies": { "@godspeedai/cognate-capabilities": "^0.24.0", "@godspeedai/cognate-events": "^0.24.0", "@godspeedai/cognate-kernel-api": "^0.24.0" } }, "sha512-4NYvEPJLIsOk8t9fqrSZmKqQ7sHa5KppsDGdHs105H5BeD4ZuQzlDUZP26SA4uGMQjZ5V2x2PJGZmlP3r2FMAg=="],
+    "@godspeedai/cognate-provider-openai-compatible": ["@godspeedai/cognate-provider-openai-compatible@0.28.5", "", { "dependencies": { "@godspeedai/cognate-capabilities": "^0.28.5", "@godspeedai/cognate-events": "^0.28.5", "@godspeedai/cognate-kernel-api": "^0.28.5" } }, "sha512-T2zoGXVfB1ra2+wltJxAISMlt0wVWCVkCQ7g3c03cCCT+sUq8qnT8Yek11g7cK8/TM/fhppA9Q29lswsWxNK/w=="],
 
-    "@godspeedai/cognate-react": ["@godspeedai/cognate-react@0.24.0", "", { "dependencies": { "@godspeedai/cognate-client": "^0.24.0", "@godspeedai/cognate-events": "^0.24.0", "@godspeedai/cognate-runtime-api": "^0.24.0" }, "peerDependencies": { "react": "19.3.0" } }, "sha512-yGhOs3PIiuPXEPHcwKvFyZFx7Piqv6S9/fhus/421L7ExjkOHgmpYg4mygUXsydP83yh0gGlJeePXAZghDGC1w=="],
+    "@godspeedai/cognate-react": ["@godspeedai/cognate-react@0.28.5", "", { "dependencies": { "@godspeedai/cognate-client": "^0.28.5", "@godspeedai/cognate-events": "^0.28.5", "@godspeedai/cognate-runtime-api": "^0.28.5" }, "peerDependencies": { "react": "19.3.0" } }, "sha512-mY3TlHmtpwt+OL+bFhsW6Vvfy+YvrDYMCBr8rboNuuRUNF18QV3Y6eFHsssN8z8/BCG2biMO6FdJJVgU2yoGwQ=="],
 
-    "@godspeedai/cognate-realitytrace": ["@godspeedai/cognate-realitytrace@0.24.0", "", { "dependencies": { "@godspeedai/cognate-events": "^0.24.0", "@godspeedai/cognate-kernel-api": "^0.24.0" } }, "sha512-5HPzoMwLwBWhnCxsQ/ceJW+ImGbJdAcfUm59zHgkpIfCqYq6FdoH8KkeM5C71qUzjNvHYNuz88w2xQuzILgYWg=="],
+    "@godspeedai/cognate-realitytrace": ["@godspeedai/cognate-realitytrace@0.28.5", "", { "dependencies": { "@godspeedai/cognate-events": "^0.28.5", "@godspeedai/cognate-kernel-api": "^0.28.5" } }, "sha512-r5iMhAURoYVxvEWzhHjwGgYcuinvpHgMz1x5F0a5TZo2Lwc31retjNxDPRg5h+oQ0uxtzHd/XbGXTMoYKr7liQ=="],
 
-    "@godspeedai/cognate-runtime-api": ["@godspeedai/cognate-runtime-api@0.24.0", "", { "dependencies": { "@godspeedai/cognate-events": "^0.24.0", "@godspeedai/cognate-kernel-api": "^0.24.0" } }, "sha512-dAzvXN0ak8TZIoNVPcUGjWNw0YMgWVbRcxM8glM2SvtMj+PiGI82l3EQFX4H2HRlPPpM1PQHEw7Ol4TQj7II9Q=="],
+    "@godspeedai/cognate-runtime-api": ["@godspeedai/cognate-runtime-api@0.28.5", "", { "dependencies": { "@godspeedai/cognate-events": "^0.28.5", "@godspeedai/cognate-kernel-api": "^0.28.5" } }, "sha512-KW6jKxEdOhLD30dua7z7/gydJIxm+uazgJGSUzdDnIBjJnN0y6kSU+92NZiGQxfnVX+akO2fYPGuKCRcpG0KMA=="],
 
-    "@godspeedai/cognate-runtime-bun": ["@godspeedai/cognate-runtime-bun@0.24.0", "", { "dependencies": { "@godspeedai/cognate-artifacts": "^0.24.0", "@godspeedai/cognate-capabilities": "^0.24.0", "@godspeedai/cognate-cognitive-api": "^0.24.0", "@godspeedai/cognate-continuations": "^0.24.0", "@godspeedai/cognate-events": "^0.24.0", "@godspeedai/cognate-kernel-api": "^0.24.0", "@godspeedai/cognate-kernel-cordis": "^0.24.0", "@godspeedai/cognate-projections": "^0.24.0", "@godspeedai/cognate-runtime-api": "^0.24.0", "@godspeedai/cognate-store-memory": "^0.24.0", "@godspeedai/cognate-store-postgres": "^0.24.0", "@godspeedai/cognate-store-sqlite": "^0.24.0" } }, "sha512-/yrpfTLFehMbTq87jpBpmIwr2qimfT3oxuQePatXq5pBzqLsk2Z8hUGqwjKGuPDAty/0pDEwVQpxAJkU6CVhkA=="],
+    "@godspeedai/cognate-runtime-bun": ["@godspeedai/cognate-runtime-bun@0.28.5", "", { "dependencies": { "@godspeedai/cognate-artifacts": "^0.28.5", "@godspeedai/cognate-capabilities": "^0.28.5", "@godspeedai/cognate-cognitive-api": "^0.28.5", "@godspeedai/cognate-continuations": "^0.28.5", "@godspeedai/cognate-events": "^0.28.5", "@godspeedai/cognate-kernel-api": "^0.28.5", "@godspeedai/cognate-kernel-cordis": "^0.28.5", "@godspeedai/cognate-projections": "^0.28.5", "@godspeedai/cognate-runtime-api": "^0.28.5", "@godspeedai/cognate-store-memory": "^0.28.5", "@godspeedai/cognate-store-postgres": "^0.28.5", "@godspeedai/cognate-store-sqlite": "^0.28.5" } }, "sha512-4iNCnJ1GGWh2pq2vHB5ezT9eGfICcRKA3V1OFpPlzk97BjvcJVpNMbRojuq8Hs/lVtmHhZyy7ik37rWavp3qkg=="],
 
-    "@godspeedai/cognate-store-memory": ["@godspeedai/cognate-store-memory@0.24.0", "", { "dependencies": { "@godspeedai/cognate-events": "^0.24.0" } }, "sha512-xy3zDZAw7r8sDQsqdNQvEJMvvF7iWfMCo5a5EUAwRtuxPbk3uFi8pP6Zqft0D7tc/U9FlANpTYPEtcD61zIReg=="],
+    "@godspeedai/cognate-store-memory": ["@godspeedai/cognate-store-memory@0.28.5", "", { "dependencies": { "@godspeedai/cognate-events": "^0.28.5" } }, "sha512-6x0LM+yd38Yk2yvqdgCJ0myRGXFr9cZSKGBZDaD/Y2JcM8PVZoiqluGpJaoumdVSReb6b3A/8//lcGnUwlZQXg=="],
 
-    "@godspeedai/cognate-store-postgres": ["@godspeedai/cognate-store-postgres@0.24.0", "", { "dependencies": { "@godspeedai/cognate-events": "^0.24.0", "postgres": "^3.4.9" } }, "sha512-5t0jr/yufh0xNFOEG/ZHf4P+LCBap9cbVGzpKEMqhlL/6SAPehBAs3Tt1XtybCLRmfmHlbwNPk7xkiTYTSjflA=="],
+    "@godspeedai/cognate-store-postgres": ["@godspeedai/cognate-store-postgres@0.28.5", "", { "dependencies": { "@godspeedai/cognate-events": "^0.28.5", "postgres": "^3.4.9" } }, "sha512-BeGclssHOIIdjCYPevl7C4NnOmosibBvyXAX76j4vagDYCB3KjypjwziqDZ/ebhSfW1uT55Ur39DjWe9LsNM5g=="],
 
-    "@godspeedai/cognate-store-sqlite": ["@godspeedai/cognate-store-sqlite@0.24.0", "", { "dependencies": { "@godspeedai/cognate-events": "^0.24.0" } }, "sha512-qyon311yB5cFtPGaqc6uppD2HpDMT5ltAaP7fDnqem4LIqrrGot73s0klVlid4SI/mnw0yh9oD2Vz+8PRrbrZw=="],
+    "@godspeedai/cognate-store-sqlite": ["@godspeedai/cognate-store-sqlite@0.28.5", "", { "dependencies": { "@godspeedai/cognate-events": "^0.28.5" } }, "sha512-vf5bSNAKtNdJcjcSb9ahAhP371aWpWc9xkRizvYfuCBkhzOlilSHnb5zOzpW/iL6hxClZUNHMp2uMv/ZGY1yBg=="],
 
-    "@godspeedai/cognate-ui-astryx": ["@godspeedai/cognate-ui-astryx@0.24.0", "", { "dependencies": { "@astryxdesign/core": "0.6.3", "@astryxdesign/theme-neutral": "0.6.3", "@godspeedai/cognate-client": "^0.24.0", "@godspeedai/cognate-events": "^0.24.0", "@godspeedai/cognate-kernel-api": "^0.24.0", "@godspeedai/cognate-react": "^0.24.0", "@godspeedai/cognate-runtime-api": "^0.24.0" }, "peerDependencies": { "react": "19.3.0", "react-dom": "19.3.0" } }, "sha512-3GGSa4qeGaQ/87acW6FnHATfPDlM9rtcfqJZR1XUnYLynNf3iSZyiBO/uMU00NSyEM98z4kgj5dAVSp7SrsOBQ=="],
+    "@godspeedai/cognate-ui-astryx": ["@godspeedai/cognate-ui-astryx@0.28.5", "", { "dependencies": { "@astryxdesign/core": "0.7.28", "@astryxdesign/theme-neutral": "0.7.28", "@godspeedai/cognate-client": "^0.28.5", "@godspeedai/cognate-events": "^0.28.5", "@godspeedai/cognate-kernel-api": "^0.28.5", "@godspeedai/cognate-react": "^0.28.5", "@godspeedai/cognate-runtime-api": "^0.28.5" }, "peerDependencies": { "react": "19.3.0", "react-dom": "19.3.0" } }, "sha512-RIIpEYBTshd67/UzCL0bUBqz7W+JvatTX8O+w/MvbvGbBzDCZQ3iUbSqSBV9k+XH/VZ3jo5kHqARFF+zSdS5Jg=="],
 
     "@godspeedai/domainforge": ["@godspeedai/domainforge@0.23.0", "", { "optionalDependencies": { "@godspeedai/domainforge-darwin-arm64": "0.23.0", "@godspeedai/domainforge-darwin-x64": "0.23.0", "@godspeedai/domainforge-linux-arm64-gnu": "0.23.0", "@godspeedai/domainforge-linux-x64-gnu": "0.23.0", "@godspeedai/domainforge-win32-x64-msvc": "0.23.0" } }, "sha512-PDlYlfKp1nsTgpjHx7p/FWoAL8bVvWBvpBUQdhs81Y2HtoYA+j14Ypm6YOOdOfDOwpjmHOtcChJz+3IPGYthJQ=="],
 

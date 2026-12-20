@@ -6,7 +6,7 @@
  * This is the one composer for every view: the conversation (the stored record of moves) is drawn by Conversation.tsx and shares this box.
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { conversationWaiting, type Action, type Mode, type UiState } from "./attention.ts";
+import { MODES, conversationWaiting, type Action, type Mode, type UiState } from "./attention.ts";
 import { NOT_CONNECTED, VIEWS, parseFind } from "./model.ts";
 import type { NoteIo } from "./NoteEditor.tsx";
 import { Words } from "./Words.tsx";
@@ -317,6 +317,8 @@ export function Composer({ ui, dispatch, io, request = null }: ComposerProps): R
     if (result.ok) {
       setPv(result.preview);
       setPvText(words);
+      // New words after a send that landed get a draft of their own.
+      if (result.preview.draft_id !== useDraft.draftId) setDraft({ ...useDraft, draftId: result.preview.draft_id });
       setAssign(assign && result.preview.agent.offered);
       if (!result.preview.review) setReviewStep("");
       notify("");
@@ -506,9 +508,10 @@ export function Composer({ ui, dispatch, io, request = null }: ComposerProps): R
         )}
         <div className="cv-box">
           <div className="cv-chips">
-            <button type="button" className="mode-tag cv-chip" data-mode={mode} aria-label={`Mode: ${MODE_LABEL[mode]}. Press to change.`} onClick={() => dispatch({ type: "cycle-mode" })}>
-              {MODE_LABEL[mode]} ▾
-            </button>
+            <select className="mode-tag cv-chip" data-mode={mode} aria-label="Composer mode" value={mode}
+              onChange={(event) => dispatch({ type: "mode", mode: event.target.value as Mode })}>
+              {MODES.map((choice) => <option key={choice} value={choice}>{MODE_LABEL[choice]}</option>)}
+            </select>
             {handoff && keeperCases.length > 1 ? (
               <label className="cv-chip">
                 <span aria-hidden="true">Case</span>

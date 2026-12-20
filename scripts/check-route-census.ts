@@ -23,6 +23,8 @@ import { loadOperationManifest } from "../src/contracts/identity/manifest.ts";
 const ROOT = path.resolve(import.meta.dir, "..");
 const APP = path.join(ROOT, "src/app.ts");
 const REMOTE = path.join(ROOT, "src/remote/server.ts");
+// The desk mounts this subtree by prefix alone, so its routes are read where they are answered.
+const FILES = path.join(ROOT, "src/desk/workspace-files.ts");
 
 /** One answered route, as the live source states it. */
 interface ServedRoute {
@@ -98,7 +100,7 @@ export function checkRouteCensus(): CensusResult {
   const gapRoutes = new Set(manifest.manifest.catalog_gaps.map((gap) => gap.route));
   const nonOperationRoutes = new Set(manifest.manifest.non_operation_routes.map((route) => route.route));
 
-  const served = [...servedRoutes(APP), ...servedRoutes(REMOTE)];
+  const served = [...servedRoutes(APP), ...servedRoutes(REMOTE), ...servedRoutes(FILES)];
   const answered = new Set<string>();
   for (const entry of served) {
     // A branch that does not constrain the method answers every method, and a method the

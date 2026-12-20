@@ -1,3 +1,5 @@
+import { serveNotebooks } from "@godspeedai/cognate-ui-astryx/notebooks";
+import { serveDeskFiles } from "./desk/workspace-files.ts";
 import { reconcilePending } from "./capabilities/pending-reconcile.ts";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -93,7 +95,7 @@ import {
 } from "./ui/workspace/model.ts";
 import { debuggerView, inspect, missingRetrieval } from "./ui/workspace/inspect.ts";
 import type { ContextKernelAdapter, ContextReferenceAnswer } from "./adapters/context-kernel.ts";
-import { CONTEXT_REFERENCE } from "./capabilities/context.ts";
+import { CONTEXT_REFERENCE, contextAdapterOf, contextLiveness } from "./capabilities/context.ts";
 import { fdeDebuggerValues } from "./adapters/fde-view.ts";
 import { fdePathsFromEnv, readFdeSources, type FdeSourcePaths } from "./adapters/fde-sources.ts";
 import { runDebugger, DEBUGGER_OPERATIONS, type DebuggerArguments, type DebuggerOperation, type DebuggerSources } from "./domain/debugger.ts";
@@ -115,7 +117,7 @@ import { acceptanceBlocked, AGREED_COLLECTION, agreedFingerprint, agreedFingerpr
 import { CATALOGUE, vocabulary } from "./ui/surface2/catalog.ts";
 import { ANSWER_NEEDS_REVISION, ANSWERED_CANNOT_CHANGE, NO_PANELS, UNNAMED_AGENT, checkAgentOp, moveQuestion, openPanelId, reduceAgent, reduceHuman, type AgentOp, type AskBlock, type HumanOp, type Panel, type Panels as PanelsBoard } from "./ui/desk/panels-model.ts";
 import { boardWrites, deskScopeOf, loadBoard, movedStoredQuestion, PANEL_LOAD_WORDS, PANEL_UNREADABLE_WORDS, readsBack, stateWrites, withStored, type CommitRecord } from "./capabilities/panel-records.ts";
-import { currentDraft, handoffItem, handoffRequestId, handoffStepId, nextDraft, rememberSentTrace, saveDraft, sentTraceparent, stepNameOf, validDraftId, DRAFT_TEXT_MAX } from "./capabilities/handoff.ts";
+import { currentDraft, handoffItem, handoffRequestId, handoffStepId, nextDraft, rememberSentHandoff, rememberSentTrace, saveDraft, sentHandoff, type SentHandoff, sentTraceparent, stepNameOf, validDraftId, DRAFT_TEXT_MAX } from "./capabilities/handoff.ts";
 import { readableTitle } from "./ui/desk/banned-words.ts";
 import { agentRowsOf, agentSearchOf, agentStateOf, WITHHELD_WORDS } from "./ui/desk/agent-view.ts";
 import { caseTitle, matches, partsOf, plainWords, sourcesOf, type CaseTemplateOption, type DeskCase, type DeskSettlement, type DecideState, type DecisionCardData, type PanelsData, type DeskState, type HomeState, type SearchResult } from "./ui/desk/model.ts";
@@ -727,6 +729,10 @@ export async function createApplication(
     settlementConfigured: governance.mode === "sea-forge" && realityTrace !== undefined,
     now: () => new Date(),
   };
+  // One adapter serves retrieval (through its capability) and the desk's status line.
+  const contextAdapter = options.contextAdapter ?? contextAdapterOf(loaded.config.context_kernel);
+  const library = contextLiveness(contextAdapter);
+  void library.refresh();
   // The runtime uses the store opened above (and locked, when writable) instead of opening its own.
   const runtime: HorizonRuntime = await createHorizonRuntime(loaded.config, world, {
     caller,
@@ -734,7 +740,7 @@ export async function createApplication(
     store: deskStore,
     components: [navigationIntentComponent(frames)],
     agents: [structuralObservationAgent(frames), navigationCommitAgent(() => runtime.runtime.store, { bindingFor, deps: obligationDeps })],
-    ...(options.contextAdapter === undefined ? {} : { contextAdapter: options.contextAdapter }),
+    ...(contextAdapter === null ? {} : { contextAdapter }),
     governance,
     // The observation commits with the governed invocation itself (the outbox), so it cannot be lost.
     ...(realityTrace ? { outboxFor: observationOutbox(NAVIGATION_INTENT_COMMIT.id) } : {}),
@@ -2079,7 +2085,7 @@ export async function createApplication(
     const keeperOpen = casesNow.find((c) => c.source === "case keeper" && (c.state === "Running" || c.state === "Waiting for your approval")) ?? null;
     const presenting = await presentingOn(store, caller.tenant, caller.actor.id);
     const workshop = loaded.config.workshop ? keyState(loaded.config.workshop, now) : ({ state: "missing", days_left: null } as const);
-    const health = partsOf({ rules: world.worldRef !== "", cases: status.governed, records: recordSources.length > 0 || status.realitytrace, workshop: { state: workshop.state, days_left: "days_left" in workshop ? workshop.days_left : null } });
+    const health = partsOf({ rules: world.worldRef !== "", cases: status.governed, records: recordSources.length > 0 || status.realitytrace, workshop: { state: workshop.state, days_left: "days_left" in workshop ? workshop.days_left : null }, library: library.connected() });
     const sources = sourcesOf({ cases: status.governed, agentWork: workshop.state === "ok" || workshop.state === "expiring", records: recordSources.length > 0 || status.realitytrace });
     const allMoves = await recentMoves();
     const moves = status.governed ? allMoves : [];
@@ -2098,6 +2104,7 @@ export async function createApplication(
         waiting: waitingCount(decide),
         parts: health.parts,
         keyWarning: health.keyWarning,
+        owner: JSON.stringify([caller.tenant, caller.actor.id]),
         presenting,
         reconciliation: await notRecordedWarnings(store, caller.tenant),
         rulebookWarning: obligationRt !== null && obligationRt.rulebookConnected() === false ? "Rulebook not connected for records: new records are made without a rulebook edition." : null,
@@ -2977,6 +2984,7 @@ export async function createApplication(
       }
     },
     (error: unknown) => {
+      if (closing) return; // the store closed under it; the next start goes on from the marker
       migrationState = "failed";
       // The board was never read after the migrations, so it is shown as words, not as an empty board.
       boardRefused = PANEL_LOAD_WORDS;
@@ -3705,6 +3713,7 @@ export async function createApplication(
       : r));
   }
 
+  const handoffTurns = new Map<string, Promise<void>>();
   /** Hand off (stage 4): `POST /desk/handoff/preview` shows the step that would be added; `POST /desk/handoff` adds it. */
   async function deskHandoff(request: Request, phase: "preview" | "send", page: PageAgent | null = null): Promise<Response> {
     let sent: Record<string, unknown> = {};
@@ -3718,7 +3727,13 @@ export async function createApplication(
     const draftId = typeof sent.draft_id === "string" ? sent.draft_id : "";
     const source: RowSource = page ? "page-agent" : "you";
     const named = page?.name === undefined ? {} : { agent_name: page.name };
-    const response = await deskHandoffCore(request, phase, true);
+    // One at a time for one draft: its records say what was asked and how that ended, and the next request goes by them. This
+    // desk is the only writer of its store, so a turn here is enough.
+    const turn = (handoffTurns.get(draftId) ?? Promise.resolve()).then(() => deskHandoffCore(request, phase, true));
+    const ended = turn.then(() => undefined, () => undefined);
+    handoffTurns.set(draftId, ended);
+    void ended.then(() => handoffTurns.get(draftId) === ended && handoffTurns.delete(draftId));
+    const response = await turn;
     // An agent may leave at most 20 suggestions waiting on one case; asking again about the same draft changes the same row.
     if (page && phase === "preview" && response.ok) {
       const made = (await response.clone().json().catch(() => null)) as Record<string, any> | null;
@@ -3735,7 +3750,7 @@ export async function createApplication(
     const outcomeWords = typeof body?.message === "string" ? body.message : "That did not work.";
     let recorded = true;
     if (phase === "preview") {
-      if (response.ok && body?.preview) recorded = await logRow({ source, ...named, kind: page ? "handoff-proposal" : "handoff", words, outcome: page ? "An agent suggests this. Nothing is sent until you confirm." : "Preview ready. Nothing is sent until you confirm.", status: "waiting", refs: { case_id: String(body.preview.case_id), step_id: String(body.preview.step_id), draft_id: draftId } });
+      if (response.ok && body?.preview) recorded = await logRow({ source, ...named, kind: page ? "handoff-proposal" : "handoff", words, outcome: page ? "An agent suggests this. Nothing is sent until you confirm." : "Preview ready. Nothing is sent until you confirm.", status: "waiting", refs: { case_id: String(body.preview.case_id), step_id: String(body.preview.step_id), draft_id: body.preview.draft_id } });
       else if (!page && words !== "" && response.status !== 400) await logRow({ source, kind: "handoff", words, outcome: outcomeWords, status: "refused", refs: { draft_id: draftId } });
     } else if (words !== "" && draftId !== "" && !(response.status === 400)) {
       const ok = response.ok;
@@ -3755,6 +3770,7 @@ export async function createApplication(
     return response.ok && body !== null ? presentedJson(recorded ? body : { ...body, recorded: false, recorded_words: NOT_RECORDED_WORDS }, { "cache-control": "no-store" }) : response;
   }
 
+  const STALE_HANDOFF_WORDS = "Preview out of date. This case changed after you looked at it. Nothing was sent. Look at the new preview and decide again.";
   async function deskHandoffCore(request: Request, phase: "preview" | "send", raw = false): Promise<Response> {
     const headers = { "cache-control": "no-store" };
     const out = (body: unknown, h: Record<string, string>): Promise<Response> | Response => (raw ? Response.json(body, { headers: h }) : presentedJson(body, h));
@@ -3768,9 +3784,10 @@ export async function createApplication(
     } catch {
       return fail(400, "unreadable", "That hand off could not be read. Nothing was sent.");
     }
-    const draftId = body.draft_id;
+    const sentDraftId = body.draft_id;
     const text = typeof body.text === "string" ? body.text : "";
-    if (!validDraftId(draftId)) return fail(400, "unreadable", "That hand off has no draft number. Nothing was sent.");
+    if (!validDraftId(sentDraftId)) return fail(400, "unreadable", "That hand off has no draft number. Nothing was sent.");
+    let draftId = sentDraftId;
     if (stepNameOf(text) === "") return fail(400, "empty", "Type what you want done first.");
     if (text.length > DRAFT_TEXT_MAX) return fail(400, "too_long", `That is too long for one step (limit ${DRAFT_TEXT_MAX} characters). Split it into smaller steps.`);
     const store = runtime.runtime.store;
@@ -3802,20 +3819,35 @@ export async function createApplication(
       if (reviewStepId === "" && phase === "send") return fail(400, "no_review_target", "Choose which finished work to review first. Nothing was sent.");
       if (reviewStepId !== "" && !reviewable.some((st) => st.step_id === reviewStepId)) return fail(409, "not_finished", "That step has no finished work to review. Nothing was sent.");
     }
-    const item = handoffItem(draftId, text, reviewAsked);
     const agent = deskAgent(reviewAsked);
     // The case keeper can only start a whole case, so sending starts every step that is waiting in it, not just this one.
     const waitingNow = await caseSteps(caseKeeper, target.case_id);
     if (waitingNow.kind !== "ok") return fail(waitingNow.kind === "refused" || waitingNow.kind === "stale" ? 409 : 502, waitingNow.kind, waitingNow.kind === "stale" ? REFUSED_OLD : waitingNow.words, detailsOf(waitingNow));
+    // An earlier send of this draft can have landed although its answer never came. The same request finishes that step;
+    // any other request is new work, and needs a draft of its own.
+    const earlier = await sentHandoff(store, caller.tenant, caller.actor.id, draftId);
+    const inCase = waitingNow.value.steps.some((st) => st.plan_item_id === handoffStepId(draftId));
+    const sameRequest =
+      earlier !== undefined && earlier.text === text && earlier.caseId === target.case_id &&
+      (reviewAsked ? earlier.review !== null && (earlier.review === reviewStepId || (phase === "preview" && reviewStepId === "")) : earlier.review === null);
+    if ((earlier !== undefined || inCase) && !sameRequest) {
+      // Only the draft the person is writing now is replaced; a page still showing an older one changes nothing.
+      if (phase === "send" || draft.draftId !== draftId) return fail(409, "preview_out_of_date", "Preview out of date. These words belong to a draft that was already sent. Nothing was sent or changed now. Reload the page and look at the preview again.");
+      draftId = (await nextDraft(store, caller.tenant, caller.actor.id, draftId)).draftId;
+    }
+    const landed = inCase && sameRequest;
+    const item = handoffItem(draftId, text, reviewAsked);
     const alsoStarts = waitingNow.value.steps.filter((st) => st.execution === "pending" && st.plan_item_id !== item.plan_item_id).map((st) => ({ step_id: st.plan_item_id, name: st.name }));
     if (phase === "send" && Array.isArray(body.also_starts) && !sameSet(body.also_starts, alsoStarts.map((st) => st.step_id))) {
       return fail(409, "preview_out_of_date", "Preview out of date. The steps waiting to start in this case changed after you looked at it. Nothing was sent. Look at the new preview and decide again.");
     }
     if (phase === "preview") {
       await saveDraft(store, caller.tenant, caller.actor.id, { draftId, text, mode: "handoff" });
-      const dry = await addItem(caseKeeper, { case_id: target.case_id, item, dry_run: true });
-      if (dry.kind !== "ok") return fail(dry.kind === "refused" ? 409 : dry.kind === "stale" ? 409 : 502, dry.kind, dry.kind === "stale" ? REFUSED_OLD : dry.words, detailsOf(dry));
-      if (dry.value.plan_precondition === null) return fail(502, "unreadable", "The case keeper did not give a version code for this case, so the hand off cannot be tied to what you see. Try again in a moment.");
+      // A new step is tied to the plan it makes. One that landed is already in the plan, so it is tied to the case as it is now.
+      const checked = landed ? await caseDigest(caseKeeper, target.case_id) : await addItem(caseKeeper, { case_id: target.case_id, item, dry_run: true });
+      if (checked.kind !== "ok") return fail(checked.kind === "refused" || checked.kind === "stale" ? 409 : 502, checked.kind, checked.kind === "stale" ? REFUSED_OLD : checked.words, detailsOf(checked));
+      const pin = "plan_precondition" in checked.value ? checked.value.plan_precondition : checked.value.digest;
+      if (pin === null) return fail(502, "unreadable", "The case keeper did not give a version code for this case, so the hand off cannot be tied to what you see. Try again in a moment.");
       // The approval an agent hand-off would be admitted under is shown before anything is sent
       // (#226 R6): the configured domain meaning, delegate principal and ceilings, operator-visible
       // in this preview exactly as the step itself is.
@@ -3829,7 +3861,7 @@ export async function createApplication(
               delegate_session_id: loaded.config.workshop?.delegate_session_id ?? "",
             }
           : null;
-      return out({ ok: true, preview: { draft_id: draftId, case_id: target.case_id, case_title: caseTitleNow, step_name: item.name, step_id: dry.value.plan_item_id, check: "The case keeper checked this step against the case and it fits.", plan_precondition: dry.value.plan_precondition, also_starts: alsoStarts, agent, ...(assignmentPreview ? { assignment: assignmentPreview } : {}), review: reviewAsked ? { reviewable } : null } }, headers);
+      return out({ ok: true, preview: { draft_id: draftId, case_id: target.case_id, case_title: caseTitleNow, step_name: item.name, step_id: handoffStepId(draftId), check: landed ? "This step is already in the case from an earlier try. Sending it again starts it and adds nothing twice." : "The case keeper checked this step against the case and it fits.", plan_precondition: pin, also_starts: alsoStarts, agent, ...(assignmentPreview ? { assignment: assignmentPreview } : {}), review: reviewAsked ? { reviewable } : null } }, headers);
     }
     const pre = body.plan_precondition;
     if (typeof pre !== "object" || pre === null || typeof (pre as { ref?: unknown }).ref !== "string" || typeof (pre as { expected_digest?: unknown }).expected_digest !== "string") {
@@ -3848,8 +3880,25 @@ export async function createApplication(
       if (gate.state === "unavailable") return fail(503, "unavailable", gate.message);
       if (gate.state === "refused") return fail(403, "refused", refusalWords(gate.refusal));
     }
+    const pin = `${(pre as { ref: string }).ref} ${(pre as { expected_digest: string }).expected_digest}`;
+    const versionOf = (digest: { readonly ref: string; readonly expected_digest: string } | null): string | null => (digest === null ? null : `${digest.ref} ${digest.expected_digest}`);
+    // The same confirmation after its case was started: the same requests are sent again, and only replay.
+    const replays = landed && earlier?.pin === pin && earlier.started;
+    let left: string | null = null;
+    if (landed && !replays) {
+      // This is a new start, and the start itself carries no version. So the case must still be as the person saw it, or, for
+      // the same confirmation, as it was when its step had been added.
+      const now = await caseDigest(caseKeeper, target.case_id);
+      if (now.kind !== "ok") return fail(now.kind === "refused" || now.kind === "stale" ? 409 : 502, now.kind, now.kind === "stale" ? REFUSED_OLD : now.words, detailsOf(now));
+      const version = versionOf(now.value.digest);
+      if (version === null || (version !== pin && !(earlier?.pin === pin && earlier.left === version))) return fail(409, "preview_out_of_date", STALE_HANDOFF_WORDS);
+      left = version;
+    }
+    const asked: SentHandoff = { text, caseId: target.case_id, review: reviewAsked ? reviewStepId : null, pin, left, started: replays };
+    const remember = (record: SentHandoff | null): Promise<void> => rememberSentHandoff(store, caller.tenant, caller.actor.id, draftId, record);
+    await remember(asked);
     const sentId = await requestIdFor(store, caller.tenant, handoffRequestId(draftId));
-    const sent = await addItem(caseKeeper, {
+    const sent = landed ? { kind: "ok" as const, value: { plan_item_id: handoffStepId(draftId) } } : await addItem(caseKeeper, {
       case_id: target.case_id,
       item,
       request_id: sentId,
@@ -3857,12 +3906,20 @@ export async function createApplication(
       preconditions: { records: [{ ref: (pre as { ref: string }).ref, expected_digest: (pre as { expected_digest: string }).expected_digest }] },
     });
     // A refusal is remembered by the case keeper under this id, so the next try gets a new one. A timeout keeps the id.
-    if (sent.kind === "stale" || sent.kind === "refused") await attemptRefused(store, caller.tenant, handoffRequestId(draftId), sentId);
-    if (sent.kind === "stale") return fail(409, "preview_out_of_date", "Preview out of date. This case changed after you looked at it. Nothing was sent. Look at the new preview and decide again.");
+    if (sent.kind === "stale" || sent.kind === "refused") {
+      await attemptRefused(store, caller.tenant, handoffRequestId(draftId), sentId);
+      await remember(null);
+    }
+    if (sent.kind === "stale") return fail(409, "preview_out_of_date", STALE_HANDOFF_WORDS);
     if (sent.kind !== "ok") return fail(sent.kind === "refused" ? 409 : 502, sent.kind, sent.words, detailsOf(sent));
+    if (!landed) {
+      const added = await caseDigest(caseKeeper, target.case_id);
+      await remember({ ...asked, left: added.kind === "ok" ? versionOf(added.value.digest) : null });
+    }
     // A step that was added stays waiting until the case is advanced. If starting fails, the step is still there.
     const started = await startCase(target.case_id, `advance:${sentId}`);
-    if (!started.ok) {
+    if (started.ok) await remember({ ...asked, started: true });
+    else {
       // Retryable, before any assignment: the draft is kept (no rotation below) and the same
       // send resumes on Confirm — the add replays under the same request id, so no second step
       // is added, then the advance and the assignment run as normal. The guidance never points
@@ -3951,7 +4008,7 @@ export async function createApplication(
       });
       const result = handoff.kind === "refused"
         ? { kind: "refused" as const, words: handoff.words }
-        : await assignToAgent(access, { caseId: target.case_id, stepId: sent.value.plan_item_id, expertId: loaded.config.workshop?.expert_id ?? "", workspaceId: loaded.config.workshop?.workspace_id ?? "", message: text, ...(reviewAsked ? { reviews: assignmentId(target.case_id, reviewStepId) } : {}), caseContext: handoff.caseContext, assertedBy: handoff.assertedBy, worldCorroboration: handoff.worldCorroboration, caseStepCorrelation: handoff.caseStepCorrelation, ...(traceparent === undefined ? {} : { traceparent }) });
+        : await assignToAgent(access, { caseId: target.case_id, stepId: sent.value.plan_item_id, expertId: loaded.config.workshop?.expert_id ?? "", workspaceId: loaded.config.workshop?.workspace_id ?? "", ...(loaded.config.workshop?.task_id ? { taskId: loaded.config.workshop.task_id } : {}), message: text, ...(reviewAsked ? { reviews: assignmentId(target.case_id, reviewStepId) } : {}), caseContext: handoff.caseContext, assertedBy: handoff.assertedBy, worldCorroboration: handoff.worldCorroboration, caseStepCorrelation: handoff.caseStepCorrelation, ...(traceparent === undefined ? {} : { traceparent }) });
       assigned = result.kind === "ok" ? { done: true, words: "Given to an agent." } : { done: false, words: result.words };
     }
     if (traceparent !== undefined) await rememberSentTrace(store, caller.tenant, caller.actor.id, draftId, traceparent);
@@ -3975,6 +4032,7 @@ export async function createApplication(
     const access = options.workshop?.() ?? workshopAccess(loaded.config.workshop, caller, clock());
     if (access.kind !== "ready") return { offered: false, words: access.words.replace(/^Agent work is not connected: /, "Agent work: Not connected. ") };
     if (options.workshop === undefined && (!loaded.config.workshop?.expert_id || !loaded.config.workshop?.workspace_id)) return { offered: false, words: "Agent work: Not connected. No agent is chosen for handed-off steps yet." };
+    if (options.workshop === undefined && !loaded.config.workshop?.task_id) return { offered: false, words: "Agent work: Not connected. No agreed task is chosen for agent steps (workshop.task_id)." };
     return { offered: true, words: "An agent can take this step." };
   }
 
@@ -4152,6 +4210,14 @@ export async function createApplication(
     },
   });
 
+  // A saved store takes a few milliseconds to migrate, and until then every change is refused. The desk is handed out after
+  // that, so the first change is not turned away and a short command does not close the store under it. A store that needs
+  // longer is served meanwhile, and says why it refuses.
+  if (options.migrationHold === undefined) {
+    let late: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([answersMigrated, new Promise<void>((resolve) => (late = setTimeout(resolve, 2_000)))]);
+    clearTimeout(late);
+  }
   return {
     loaded,
     world,
@@ -4330,6 +4396,24 @@ export async function createApplication(
           if (url.pathname === "/desk" && request.method === "GET") return deskPage();
           if (url.pathname === "/desk/app.js" && request.method === "GET") return deskAsset("app.js");
           if (url.pathname === "/desk/app.css" && request.method === "GET") return deskAsset("app.css");
+          if (url.pathname === "/desk/notebooks" && request.method === "GET") {
+            if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) {
+              return new Response(null, { status: 403 });
+            }
+            return serveNotebooks(request, runtime.runtime.store, { ...deskWho, scope: "desk:" + caller.tenant });
+          }
+          if (url.pathname === "/desk/notebooks" && request.method === "POST") {
+            if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) {
+              return new Response(null, { status: 403 });
+            }
+            return serveNotebooks(request, runtime.runtime.store, { ...deskWho, scope: "desk:" + caller.tenant });
+          }
+          if (url.pathname.startsWith("/desk/files/")) {
+            if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) {
+              return new Response(null, { status: 403 });
+            }
+            return serveDeskFiles(request, url);
+          }
           if (url.pathname === "/desk/state.json" && request.method === "GET") {
             const state = await deskState(url.searchParams);
             const headers = { "cache-control": "no-store", "x-content-type-options": "nosniff" };

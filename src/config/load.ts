@@ -251,6 +251,7 @@ function asWorkshop(value: unknown): WorkshopConfig | undefined {
     key_path: asString(doc.key_path, "workshop.key_path"),
     ...(doc.expert_id === undefined ? {} : { expert_id: asString(doc.expert_id, "workshop.expert_id") }),
     ...(doc.workspace_id === undefined ? {} : { workspace_id: asString(doc.workspace_id, "workshop.workspace_id") }),
+    ...(doc.task_id === undefined ? {} : { task_id: asString(doc.task_id, "workshop.task_id") }),
     ...(delegatePrincipal === undefined ? {} : { delegate_principal: delegatePrincipal }),
     ...(doc.delegate_session_id === undefined ? {} : { delegate_session_id: asString(doc.delegate_session_id, "workshop.delegate_session_id") }),
     ...(doc.delegate_task_id === undefined ? {} : { delegate_task_id: asString(doc.delegate_task_id, "workshop.delegate_task_id") }),

@@ -58,6 +58,9 @@ interface Binding {
 }
 
 const APP = "src/app.ts";
+const FILES = "src/desk/workspace-files.ts";
+// The notebook door is Cognate's: the desk hands it the request, so the fields are read from the pinned package.
+const NOTEBOOKS = "node_modules/@godspeedai/cognate-ui-astryx/src/notebooks.ts";
 const PANELS = "src/ui/desk/panels-model.ts";
 const NOTE = "src/domain/note.ts";
 const REMOTE = "src/remote/server.ts";
@@ -168,6 +171,22 @@ const BINDINGS: readonly Binding[] = [
   },
   // The desk's own writes.
   { operation: "horizon.note.save", reads: [{ file: NOTE, kind: "zod_fields", marker: "export const NoteInput = z" }] },
+  { operation: "horizon.notebook.read", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/notebooks" && request.method === "GET"' }] },
+  {
+    operation: "horizon.notebook.save",
+    reads: [{ file: NOTEBOOKS, kind: "function", marker: "export async function serveNotebooks", derived: { name: "name", raw: "raw", version: "version" } }],
+  },
+  // The Explorer's files: three reads and one change, in the subtree's own module.
+  {
+    operation: "horizon.files.read",
+    reads: ["roots", "list", "read"].map((route) => ({
+      file: FILES,
+      kind: "block_after" as const,
+      marker: `url.pathname === "/desk/files/${route}" && request.method === "GET"`,
+      values: ["searchParams"],
+    })),
+  },
+  { operation: "horizon.files.change", reads: [{ file: FILES, kind: "block_after", marker: 'url.pathname === "/desk/files/op" && request.method === "POST"', variables: ["body"] }] },
   { operation: "horizon.draft.save", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/draft" && request.method === "POST"', variables: ["parsed"] }] },
   { operation: "horizon.conversation.discard", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/conversation/discard" && request.method === "POST"', variables: ["asked"] }] },
   { operation: "horizon.case.open", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/case" && request.method === "POST"', values: ["form"] }] },
@@ -500,7 +519,8 @@ export function checkParamSchemaBinding(root: string = ROOT): BindingResult {
     schemas: Record<string, SchemaSpec>;
   };
   for (const file of new Set(BINDINGS.flatMap((binding) => binding.reads.map((read) => read.file)))) {
-    sources.set(file, readFileSync(path.join(root, file), "utf8"));
+    // A pinned package is the installed one, whichever tree the contract is read from.
+    sources.set(file, readFileSync(path.join(file === NOTEBOOKS ? ROOT : root, file), "utf8"));
   }
   for (const binding of BINDINGS) {
     const operation = manifest.byId.get(binding.operation);

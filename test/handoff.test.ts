@@ -15,6 +15,7 @@ const CASE = "case_20261107T061312Z_820737";
 let keeper: FakeKeeper;
 let app: DeskApp;
 let plan: string[] = [];
+const names = new Map<string, string>();
 const replies = new Map<string, unknown>();
 const adds: Record<string, unknown>[] = [];
 const assignments = new Map<string, string>();
@@ -22,7 +23,10 @@ const invokeOptions: ({ readonly traceparent?: string } | undefined)[] = [];
 let assignCalls = 0;
 let connected = true;
 let hangNextAdd = false;
+let landsAnyway = false;
 let advanceFails = false;
+let changesMeanwhile = false;
+let caseVersion = "";
 const advances: Record<string, unknown>[] = [];
 
 const digestOf = (ids: string[]): string => `sha256:${ids.join(",")}`;
@@ -59,12 +63,18 @@ beforeAll(async () => {
       case "case_list":
         return { json: { cases: [{ case_id: CASE, case_state: "active", summary: "Ship the checkout fix", created_at: "2026-11-07T06:13:12.793Z" }], unreadable: [] } };
       case "case_add_item": {
-        const item = r.item as { plan_item_id: string };
+        const item = r.item as { plan_item_id: string; name: string };
+        // Like the real case keeper: a step that is already in the plan cannot be added again, dry run or not.
+        if (plan.includes(item.plan_item_id) && !replies.has(String(r.request_id))) return { json: { ok: false, error_class: "plan_schema_error", error: "plan item IDs must be unique and canonical" } };
         if (r.dry_run === true) return { json: { ok: true, dry_run: true, outcome: "would_add", case_id: r.case_id, plan_item_id: item.plan_item_id, proposed_by: "operator_local", item, plan_precondition: { ref: `plan:${CASE}`, expected_digest: planDigest(r, item.plan_item_id) } } };
         const requestId = String(r.request_id);
         if (replies.has(requestId)) return { json: replies.get(requestId) };
         if (hangNextAdd) {
           hangNextAdd = false;
+          if (landsAnyway) {
+            plan = resulting(item.plan_item_id);
+            names.set(item.plan_item_id, item.name);
+          }
           return { hang: true };
         }
         const pre = (r.preconditions as { records: { expected_digest: string }[] } | undefined)?.records[0];
@@ -75,6 +85,7 @@ beforeAll(async () => {
           return { json: stale };
         }
         plan = resulting(item.plan_item_id);
+        names.set(item.plan_item_id, item.name);
         adds.push(r);
         const reply = { ok: true, case_id: r.case_id, plan_item_id: item.plan_item_id, proposed_by: "operator_local" };
         replies.set(requestId, reply);
@@ -82,9 +93,12 @@ beforeAll(async () => {
       }
       case "case_advance":
         advances.push(r);
+        if (changesMeanwhile) caseVersion = "changed by someone else";
         return advanceFails ? { json: { ok: false, error_class: "advance_failed", error: "the case keeper could not start it" } } : { json: { ok: true } };
+      case "case_get_overview":
+        return { json: { case_id: CASE, case_state: "active", digest: { ref: `case:${CASE}`, expected_digest: digestOf([...plan, caseVersion]) } } };
       case "case_get_horizon":
-        return { json: { case_id: CASE, case_state: "active", items: plan.map((id) => ({ plan_item_id: id, name: `Step ${id}`, item_kind: "human_task", execution: "pending", settlement: "unsettled" })) } };
+        return { json: { case_id: CASE, case_state: "active", items: plan.map((id) => ({ plan_item_id: id, name: names.get(id) ?? `Step ${id}`, item_kind: "human_task", execution: "pending", settlement: "unsettled" })) } };
       default:
         return { json: { ok: false, error_class: "unscripted_verb" } };
     }
@@ -104,8 +118,12 @@ const reset = (): void => {
   assignCalls = 0;
   invokeOptions.length = 0;
   connected = true;
+  names.clear();
   hangNextAdd = false;
+  landsAnyway = false;
   advanceFails = false;
+  changesMeanwhile = false;
+  caseVersion = "";
   advances.length = 0;
 };
 const draft = async (): Promise<{ draftId: string; agent: { offered: boolean } }> => app.get("/desk/draft");
@@ -119,6 +137,27 @@ const send = async (body: Record<string, unknown>) => {
 };
 
 describe("Hand off", () => {
+  test("a save that meets a sent draft's replacement does not bring the sent draft back", async () => {
+    const store = createMemoryStore();
+    const { draftId } = await currentDraft(store, "t", "o");
+    let reads = 0;
+    let next = "";
+    const late = new Proxy(store, {
+      get(target, key) {
+        const value = Reflect.get(target, key, target);
+        if (key !== "getRecord") return typeof value === "function" ? value.bind(target) : value;
+        return async (...args: Parameters<typeof store.getRecord>) => {
+          // The draft is sent, and replaced, between the save's look at it and its write.
+          if (++reads === 2) next = (await nextDraft(store, "t", "o", draftId)).draftId;
+          return store.getRecord(...args);
+        };
+      },
+    });
+    expect(await saveDraft(late, "t", "o", { draftId, text: "late words", mode: "write" })).toBe(false);
+    expect((await currentDraft(store, "t", "o")).draftId).toBe(next);
+    expect(next).not.toBe(draftId);
+  });
+
   test("the catalog row is lifted at the P3 maximum: it runs, is not enforced, and names what is still missing", () => {
     const manifest = loadOperationManifest();
     const row = manifest.manifest.live_enforcement.rows.find((r) => r.id === "handoff.send") as Record<string, unknown>;
@@ -213,7 +252,7 @@ describe("Hand off", () => {
     const body = { draft_id: draftId, text: "Fix the checkout total", plan_precondition: p.body.preview.plan_precondition };
     const before = (await app.refusals()).filter((r) => r.operation === "handoff.send").length;
     const [a, b, c] = await Promise.all([send(body), send(body), send(body)]);
-    expect([a.status, b.status, c.status]).toEqual([200, 200, 200]);
+    expect([a, b, c].map((r) => [r.status, r.status === 200 ? "" : r.body.message])).toEqual([[200, ""], [200, ""], [200, ""]]);
     // Three attempts under one draft request id: the keeper applies the step once and replays
     // the rest, and no attempt appends a catalog refusal audit.
     expect((await app.refusals()).filter((r) => r.operation === "handoff.send")).toHaveLength(before);
@@ -252,6 +291,46 @@ describe("Hand off", () => {
     expect((await app.refusals()).some((r) => r.operation === "run.start")).toBe(true);
   });
 
+  test("a step that landed although its answer never came is finished by the same words, and does not block other words", async () => {
+    reset();
+    const { draftId } = await draft();
+    const first = await preview(draftId, "Check the sign-in page");
+    hangNextAdd = landsAnyway = true;
+    const lost = await send({ draft_id: draftId, text: "Check the sign-in page", plan_precondition: first.body.preview.plan_precondition, assign: true });
+    expect(lost.status).toBe(502);
+    expect(plan).toHaveLength(1);
+
+    // Other words: a new step under a new draft, and the landed step is named among what else would start.
+    const other = await preview(draftId, "Call the supplier");
+    expect(other.status).toBe(200);
+    expect(other.body.preview.draft_id).not.toBe(draftId);
+    expect(other.body.preview.also_starts.map((o: any) => o.name)).toEqual(["Check the sign-in page"]);
+
+    // The page that still shows the old draft changes nothing about the new one.
+    const { draftId: current } = await draft();
+    expect((await preview(draftId, "Order paper")).status).toBe(409);
+    expect((await draft()).draftId).toBe(current);
+
+    // Words that differ only after the part shown as the step's name are other words too.
+    expect((await send({ draft_id: draftId, text: "Check the sign-in  page", plan_precondition: first.body.preview.plan_precondition })).status).toBe(409);
+    expect(advances).toHaveLength(0);
+
+    // The same words: the landed step is started and given to an agent, and nothing is added.
+    const again = await preview(draftId, "Check the sign-in page");
+    expect(again.body.preview).toMatchObject({ draft_id: draftId, step_id: plan[0], also_starts: [] });
+    expect(again.body.preview.check).toContain("already in the case");
+    // It is tied to the case as it was shown: a case that changed since is looked at again before anything starts.
+    const elsewhere = await send({ draft_id: draftId, text: "Check the sign-in page", plan_precondition: { ref: `case:${CASE}`, expected_digest: "sha256:older" }, assign: true });
+    expect([elsewhere.status, elsewhere.body.outcome]).toEqual([409, "preview_out_of_date"]);
+    expect(advances).toHaveLength(0);
+    const sent = await send({ draft_id: draftId, text: "Check the sign-in page", plan_precondition: again.body.preview.plan_precondition, assign: true });
+    expect(sent.status).toBe(200);
+    expect(sent.body.assigned.done).toBe(true);
+    expect(adds).toHaveLength(0);
+    expect(plan).toHaveLength(1);
+    expect(advances).toHaveLength(1);
+  });
+
   test("a hand off whose start fails is retryable: same draft kept, nothing assigned, and the retry adds no second step", async () => {
     reset();
     const receivedBefore = keeper.received.length;
@@ -279,8 +358,8 @@ describe("Hand off", () => {
     expect(partial.status).toBe("partial");
     expect(partial.refs).toMatchObject({ draft_id: draftId, step_id: plan[0] });
     expect(partial.stages.map((g: any) => [g.name, g.status])).toEqual([["Sent", "done"], ["Started", "refused"], ["Result seen", "unseen"]]);
-    // The keeper recovers: the same send resumes — the add replays under the same request id
-    // (one step applied), the case starts, and only now is the step given to the agent.
+    // The keeper recovers: the same send resumes — the step is already in the case, so it is
+    // not asked for again, the case starts, and only now is the step given to the agent.
     advanceFails = false;
     const retried = await send(body);
     expect(retried.status).toBe(200);
@@ -290,13 +369,55 @@ describe("Hand off", () => {
     expect(plan).toHaveLength(1);
     expect(adds).toHaveLength(1);
     const realAdds = keeper.received.slice(receivedBefore).filter((r) => r.verb === "case_add_item" && r.dry_run !== true);
-    expect(realAdds).toHaveLength(2);
-    expect(realAdds[0]!.request_id).toBe(realAdds[1]!.request_id);
-    expect(JSON.stringify(realAdds[0]!.item)).toBe(JSON.stringify(realAdds[1]!.item));
+    expect(realAdds).toHaveLength(1);
     expect(advances).toHaveLength(2);
     expect(assignCalls).toBe(1);
     // Only the completed retry rotates the draft.
     expect((await draft()).draftId).not.toBe(draftId);
+  });
+
+  test("a retry after a failed start looks again when the case changed since, and starts nothing until then", async () => {
+    reset();
+    advanceFails = true;
+    const { draftId } = await draft();
+    const p = await preview(draftId, "Fix the checkout total");
+    const body = { draft_id: draftId, text: "Fix the checkout total", plan_precondition: p.body.preview.plan_precondition };
+    expect((await send(body)).body.outcome).toBe("not_started");
+    advanceFails = false;
+    caseVersion = "changed"; // the same steps still wait, but the case is not as it was
+    const stale = await send(body);
+    expect([stale.status, stale.body.outcome]).toEqual([409, "preview_out_of_date"]);
+    expect(advances).toHaveLength(1);
+    const again = await preview(draftId, "Fix the checkout total");
+    const sent = await send({ ...body, plan_precondition: again.body.preview.plan_precondition });
+    expect(sent.status).toBe(200);
+    expect(adds).toHaveLength(1);
+    expect(advances).toHaveLength(2);
+  });
+
+  test("a change that arrives while the start fails is not taken for what the person saw", async () => {
+    reset();
+    advanceFails = true;
+    changesMeanwhile = true;
+    const { draftId } = await draft();
+    const p = await preview(draftId, "Fix the checkout total");
+    const body = { draft_id: draftId, text: "Fix the checkout total", plan_precondition: p.body.preview.plan_precondition };
+    expect((await send(body)).body.outcome).toBe("not_started");
+    advanceFails = false;
+    expect((await send(body)).body.outcome).toBe("preview_out_of_date");
+    expect(advances).toHaveLength(1);
+  });
+
+  test("two sends of one draft with different words at once: one is kept and the other is told to look again", async () => {
+    reset();
+    const { draftId } = await draft();
+    const p = await preview(draftId, "Fix the checkout total");
+    const pre = p.body.preview.plan_precondition;
+    const sent = await Promise.all(["Fix the checkout total", "Call the supplier"].map((text) => send({ draft_id: draftId, text, plan_precondition: pre })));
+    expect(sent.map((r) => r.status).sort()).toEqual([200, 409]);
+    const kept = sent[0]!.status === 200 ? "Fix the checkout total" : "Call the supplier";
+    expect((await send({ draft_id: draftId, text: kept, plan_precondition: pre })).status).toBe(200);
+    expect(adds).toHaveLength(1);
   });
 
   test("a plain send does not depend on agent work being connected", async () => {

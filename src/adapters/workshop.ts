@@ -415,6 +415,8 @@ export interface AssignRequest {
   readonly workspaceId: string;
   /** What the agent is asked to do, in the step's own words. */
   readonly message: string;
+  /** The workshop Task, with an approved criterion, that the work answers to. */
+  readonly taskId?: string;
   /** For a review step: the id of the assignment under review. The workshop then starts the reviewer without the author's memory. */
   readonly reviews?: string;
   readonly timeoutMs?: number;
@@ -440,6 +442,7 @@ export async function assign(access: Access, request: AssignRequest): Promise<Wo
   try {
     const result = await guarded(access.client.invoke("expert.converse", {
       id, requestId: id, expertId: request.expertId, workspaceId: request.workspaceId, message: request.message,
+      ...(request.taskId ? { taskId: request.taskId } : {}),
       ...(request.reviews ? { reviews: request.reviews } : {}),
       ...(request.caseContext ? {
         caseContext: request.caseContext,

@@ -30,6 +30,11 @@ export interface DeskPart {
 
 export interface DeskStatus {
   readonly org: string;
+  /**
+   * The verified caller (tenant and operator) the desk's notebooks belong to. The composition workspace keeps unsent
+   * drafts for this owner only; the desk signs in with a cookie, so nothing else tells the page whose they are.
+   */
+  readonly owner: string;
   /** From HORIZON_SETUP; null when no setup is chosen. */
   readonly setup: "testing" | "production" | null;
   /** The rulebook edition, as a code only ("0a10c20d"); the bar adds the words. */
@@ -267,6 +272,8 @@ export interface PartsInput {
   readonly cases: boolean;
   readonly records: boolean;
   readonly workshop: { readonly state: "missing" | "empty" | "unsafe" | "ok" | "expiring" | "expired"; readonly days_left: number | null };
+  /** Whether the reference library answered when it was last asked. */
+  readonly library: boolean;
 }
 
 /** Per-part health in plain words. "Not connected" is the only phrase for a missing part. */
@@ -282,7 +289,7 @@ export function partsOf(input: PartsInput): { readonly parts: DeskPart[]; readon
     keyWarning = `The access key for agent work runs out in ${days} ${days === 1 ? "day" : "days"}.`;
   }
   return {
-    parts: [part("Rules", input.rules), part("Cases", input.cases), part("Records", input.records), part("Agent work", workshopUp), part("Reference library", false)],
+    parts: [part("Rules", input.rules), part("Cases", input.cases), part("Records", input.records), part("Agent work", workshopUp), part("Reference library", input.library)],
     keyWarning,
   };
 }

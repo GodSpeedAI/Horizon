@@ -167,6 +167,10 @@ export interface UiState {
   readonly day: string | null;
   readonly cursor: number;
   readonly selection: string | null;
+  /** Counts selections, so choosing the same thing again still opens the inspector. */
+  readonly selections: number;
+  /** Whether the Freeform & Flow canvas stands in place of the view. Going to any view leaves it. */
+  readonly composing: boolean;
   readonly layers: readonly Layer[];
   /** A logical focus target: "list", "composer", "nav", "layer:<kind>" or "item:<id>". The page applies it. */
   readonly focus: string;
@@ -198,6 +202,8 @@ export const START: UiState = {
   day: null,
   cursor: 0,
   selection: null,
+  selections: 0,
+  composing: false,
   layers: [],
   focus: "list",
   composer: { mode: "write", text: "", selStart: 0, selEnd: 0 },
@@ -223,6 +229,7 @@ export type Action =
   | { readonly type: "day"; readonly day: string | null }
   | { readonly type: "cursor"; readonly delta: number; readonly length: number }
   | { readonly type: "select"; readonly id: string | null }
+  | { readonly type: "compose"; readonly on: boolean }
   | { readonly type: "open-layer"; readonly kind: LayerKind }
   | { readonly type: "escape" }
   | { readonly type: "focus"; readonly target: string }
@@ -269,16 +276,18 @@ export function deskReducer(ui: UiState, action: Action): UiState {
       return { ...ui, data: action.state, pins: checkPins(ui.pins, currentRevOf(action.state)) };
     case "view":
       // Focus lands on the view's heading, so the reader sees where they are and J/K starts from the top.
-      return { ...ui, view: action.view, cursor: 0, feed: FEED_START, focus: "heading", decision: null };
+      return { ...ui, composing: false, view: action.view, cursor: 0, feed: FEED_START, focus: "heading", decision: null };
     case "day":
-      return { ...ui, view: "today", day: action.day, cursor: 0, feed: FEED_START, focus: "list" };
+      return { ...ui, composing: false, view: "today", day: action.day, cursor: 0, feed: FEED_START, focus: "list" };
     case "cursor": {
       if (action.length === 0) return ui;
       const next = Math.min(action.length - 1, Math.max(0, ui.cursor + action.delta));
       return { ...ui, cursor: next, focus: "list" };
     }
     case "select":
-      return { ...ui, selection: action.id };
+      return { ...ui, selection: action.id, selections: ui.selections + 1 };
+    case "compose":
+      return { ...ui, composing: action.on };
     case "open-layer":
       return { ...ui, layers: [...ui.layers, { kind: action.kind, returnFocus: ui.focus }], focus: `layer:${action.kind}` };
     case "escape": {
@@ -309,7 +318,7 @@ export function deskReducer(ui: UiState, action: Action): UiState {
     case "jump-to-new":
       return { ...ui, feed: FEED_START };
     case "find":
-      return { ...ui, view: "explore", cursor: 0, feed: FEED_START, find: { q: action.q, day: action.day ?? null, tag: action.tag ?? null, ...(action.record === true ? { record: true as const } : {}) } };
+      return { ...ui, composing: false, view: "explore", cursor: 0, feed: FEED_START, find: { q: action.q, day: action.day ?? null, tag: action.tag ?? null, ...(action.record === true ? { record: true as const } : {}) } };
     case "rows":
       return { ...ui, rows: action.rows };
     case "results":

@@ -17,6 +17,15 @@ const draw = (ui: UiState): string => renderToStaticMarkup(<Desk ui={ui} dispatc
 const text = (html: string): string => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
 describe("attention rules (desk)", () => {
+  test("going to a view leaves the canvas, whatever asked for it; selecting does not, and each selection counts", () => {
+    const composing = deskReducer(START, { type: "compose", on: true });
+    expect(composing.composing).toBe(true);
+    for (const action of [{ type: "view", view: "work" }, { type: "find", q: "invoice" }, { type: "day", day: null }] as const)
+      expect(deskReducer(composing, action).composing).toBe(false);
+    const once = deskReducer(composing, { type: "select", id: "note:1" });
+    const twice = deskReducer(once, { type: "select", id: "note:1" });
+    expect([once.composing, twice.composing, twice.selections - once.selections]).toEqual([true, true, 1]);
+  });
   test("attention rule 2: 50 agent updates leave cursor, selection and layers unchanged", () => {
     let ui = run(
       { ...START, data: deskState() },
