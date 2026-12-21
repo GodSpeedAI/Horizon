@@ -164,7 +164,8 @@ describe("record keeper: the program itself", () => {
     expect(gone(pid)).toBe(true);
     // The request that waited on the read is answered before the stores close under it, and its answer says so.
     const answer = await work;
-    expect(answer?.status).toBe(200);
+    if (answer === null) throw new Error("the request that waited on the read did not answer");
+    expect(answer.status).toBe(200);
     expect(((await answer.json()) as { cost: { readout: { state: string } } }).cost.readout.state).toBe("unavailable");
   });
 
