@@ -6,7 +6,9 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RealityTraceError, RealityTraceObligation } from "../src/adapters/realitytrace-obligation.ts";
-import { makeSpawnRunner, realityTraceEconomics, recordReader } from "../src/adapters/realitytrace-economics.ts";
+import { makeSpawnRunner, realityTraceEconomics, recordReader, stopEconomicsReads } from "../src/adapters/realitytrace-economics.ts";
+import { createApplication } from "../src/app.ts";
+import { horizonDocument, writeConfig } from "./support/config.ts";
 import { agentEvent, sampleLedger, tok } from "./support/economics-fixture.ts";
 
 const dirs: string[] = [];
@@ -104,6 +106,66 @@ describe("record keeper: the program itself", () => {
     expect(read.state).toBe("empty");
     expect(otherAnsweredAt).toBeLessThan(250);
     expect(totalMs).toBeGreaterThanOrEqual(350);
+  });
+
+  /** Waits until `probe` holds, for a bounded time; answers whether it did. */
+  const settled = async (probe: () => boolean, ms = 5_000): Promise<boolean> => {
+    for (const end = Date.now() + ms; !probe(); ) {
+      if (Date.now() > end) return false;
+      await new Promise<void>((resolve) => setTimeout(resolve, 20));
+    }
+    return true;
+  };
+  /** True when nothing lives under `pid` any more. Linux keeps a killed process visible until it is reaped; it no longer lives. */
+  const gone = (pid: number): boolean => {
+    try {
+      return /^State:\s+Z/m.test(readFileSync(`/proc/${pid}/status`, "utf8"));
+    } catch {
+      return true; // no such process
+    }
+  };
+
+  test("shutdown: a read still in flight is stopped, with anything it started", async () => {
+    const f = fake(`echo $$ > "$0.pid"; sleep 30 & echo $! > "$0.child"; wait`);
+    const read = f.econ(60_000).read(); // a minute: only a shutdown ends it early
+    expect(await settled(() => existsSync(`${f.bin}.pid`) && existsSync(`${f.bin}.child`))).toBe(true);
+    const started = Date.now();
+    expect(stopEconomicsReads()).toBe(1);
+    const pid = Number(readFileSync(`${f.bin}.pid`, "utf8").trim());
+    const child = Number(readFileSync(`${f.bin}.child`, "utf8").trim());
+    expect(await settled(() => gone(pid) && gone(child))).toBe(true);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(await read).toMatchObject({ state: "unavailable" });
+    expect(stopEconomicsReads()).toBe(0); // nothing is left to stop
+  });
+
+  test("closing the application stops a RealityTrace read that is still in flight", async () => {
+    const f = fake(`echo $$ > "$0.pid"; exec sleep 30`);
+    const configPath = await writeConfig(join(f.dir, "horizon.toml"), {
+      ...horizonDocument({ storePath: join(f.dir, "workbench.sqlite"), secretPath: join(f.dir, "launch.secret") }),
+      records: { sources: [{ name: "personal", kind: "personal" }] },
+      ui: { timezone: "UTC" },
+    });
+    const application = await createApplication({
+      configPath,
+      recordReader: () => ({
+        repos: () => ({ ok: true as const, repos: [{ repo_id: "R1", path: "/tmp" }] }),
+        ledger: () => ({ ok: true as const, rows: [] }),
+        verify: () => ({ ok: true as const, intact: true, records: 0, divergence: null }),
+      }),
+      economics: f.econ(60_000),
+      deskRoot: join(f.dir, "desk"),
+    });
+    const server = application.startServer(0);
+    const work = fetch(`http://${server.hostname}:${server.port}/desk/work.json`).catch(() => null);
+    expect(await settled(() => existsSync(`${f.bin}.pid`))).toBe(true);
+    const pid = Number(readFileSync(`${f.bin}.pid`, "utf8").trim());
+    await application.close();
+    expect(gone(pid)).toBe(true);
+    // The request that waited on the read is answered before the stores close under it, and its answer says so.
+    const answer = await work;
+    expect(answer?.status).toBe(200);
+    expect(((await answer.json()) as { cost: { readout: { state: string } } }).cost.readout.state).toBe("unavailable");
   });
 
   test("output that is not JSON", async () => {

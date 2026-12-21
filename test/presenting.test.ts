@@ -248,15 +248,18 @@ describe("presenting races with the asynchronous record reads (#108)", () => {
     expect(body).not.toContain(SECRET_NAME);
     expect(body).not.toContain("/home/someone");
     expect(body).toMatch(/Project [A-Z2-7]{4}/);
+    // The page's own flag agrees with what was applied to the text.
+    expect(JSON.parse(body).compare.presenting).toBe(true);
   });
 
   test("concurrent Presenting-mode reads ask the record keeper for names once, not once per request", async () => {
     await presenting(true);
     repoCalls = 0;
     holdRepos = true;
+    // Three asks sent together. That a second ask waits on the first, rather than starting its own, is
+    // proved without timing in test/single-flight.test.ts; this only checks the desk is wired to it.
     const reads = [1, 2, 3].map(() => fetch(`${base}/desk/decide.json`));
     await until(() => repoCalls >= 1); // the first listing is in flight
-    await new Promise((r) => setTimeout(r, 150)); // the other requests reach the same cold cache
     holdRepos = false;
     release(heldRepos);
     for (const read of reads) expect((await read).status).toBe(200);

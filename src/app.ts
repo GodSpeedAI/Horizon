@@ -27,7 +27,8 @@ import { CONTRACT_VERSION, contractVersionOf } from "./capabilities/capacity-led
 import { activateContract } from "./capabilities/contract-upgrade.ts";
 import { decideLesson, listLessons, proposeLesson } from "./capabilities/lessons.ts";
 import { RealityTraceObligation } from "./adapters/realitytrace-obligation.ts";
-import { realityTraceEconomics, type EconomicsSource } from "./adapters/realitytrace-economics.ts";
+import { realityTraceEconomics, stopEconomicsReads, type EconomicsSource } from "./adapters/realitytrace-economics.ts";
+import { singleFlight } from "./adapters/single-flight.ts";
 import { listPending, readPending, terminate, updatePending, type PendingIntent } from "./capabilities/pending-intent.ts";
 import { type ObligationDeps, ObligationRefusal, bindingGates, close as closeWindow, prepare as prepareObligation, verifyRun } from "./settlement/obligation.ts";
 import { assertSnapshotDir } from "./settlement/snapshot.ts";
@@ -1826,35 +1827,32 @@ export async function createApplication(
   const deskWho: Who = { tenant: caller.tenant, operator: caller.actor.id };
   const deskDist = resourcePath("dist", "desk");
   let repoNameCache: { at: number; names: string[] } = { at: 0, names: [] };
-  let repoNameRefresh: Promise<string[]> | null = null;
+  /** Asks every record keeper once and refreshes the names to hide. One flight: concurrent asks wait on it instead of asking again. */
+  const refreshRepoNames = singleFlight(async (): Promise<string[]> => {
+    const all: { repo_id: string; path: string | null }[] = [];
+    let answered = false;
+    for (const each of recordSources) {
+      try {
+        const listed = await readerFor(each).repos();
+        if (listed.ok) {
+          answered = true;
+          all.push(...listed.repos);
+        }
+      } catch {
+        // A record keeper that cannot be asked contributes no names; the desk still hides the ones it knows.
+      }
+    }
+    const names = namesOfRepos(all);
+    // A refresh that reached no record keeper keeps the names it already hides (one that reached one
+    // accepts its answer, even an empty one); either way the next ask is a minute away.
+    repoNameCache = { at: clock().getTime(), names: answered || repoNameCache.names.length === 0 ? names : repoNameCache.names };
+    return repoNameCache.names;
+  });
 
-  /** Repository names to hide while Presenting is on. The record keeper is asked at most once a minute, coalescing concurrent refreshes. */
+  /** Repository names to hide while Presenting is on. The record keeper is asked at most once a minute. */
   async function deskRepoNames(): Promise<string[]> {
     if (clock().getTime() - repoNameCache.at < 60_000 && repoNameCache.at !== 0) return repoNameCache.names;
-    if (repoNameRefresh !== null) return repoNameRefresh;
-    repoNameRefresh = (async () => {
-      const all: { repo_id: string; path: string | null }[] = [];
-      let answered = false;
-      for (const each of recordSources) {
-        try {
-          const listed = await readerFor(each).repos();
-          if (listed.ok) {
-            answered = true;
-            all.push(...listed.repos);
-          }
-        } catch {
-          // A record keeper that cannot be asked contributes no names; the desk still hides the ones it knows.
-        }
-      }
-      const names = namesOfRepos(all);
-      // A refresh that reached no record keeper keeps the names it already hides (one that reached one
-      // accepts its answer, even an empty one); either way the next ask is a minute away.
-      repoNameCache = { at: clock().getTime(), names: answered || repoNameCache.names.length === 0 ? names : repoNameCache.names };
-      return repoNameCache.names;
-    })().finally(() => {
-      repoNameRefresh = null;
-    });
-    return repoNameRefresh;
+    return refreshRepoNames();
   }
 
   /** The case keeper's cases, asked at most every two seconds so one poll and one view agree. */
@@ -2943,7 +2941,9 @@ export async function createApplication(
       cost: costSource(await economics.read(), knowledge),
     };
     const presentingNow = presenting || (await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id));
-    return presentingNow ? applyStandIns(work, presentingKey(), data.repoNames) : work;
+    if (!presentingNow) return work;
+    // The page's own flag says what was applied to its text: Presenting was read again after the cost read.
+    return applyStandIns(presenting ? work : { ...work, compare: { ...work.compare, presenting: true } }, presentingKey(), data.repoNames);
   }
 
   /** The desk page holds no secret. A browser pairs with the code the terminal printed at start; the session cookie it gets then goes with every write. */
@@ -3017,6 +3017,20 @@ export async function createApplication(
   // leave that read running against a closed store: close() skips a listing that has not started and waits for one that has.
   let closing = false;
   let conflictsListed: Promise<void> = Promise.resolve();
+  // The requests being answered, and the close waiting for the last of them. A record keeper read the close stops ends at
+  // once, so a request that waited on it answers next: it answers before the stores close under it, or the close stops waiting.
+  let requestsInFlight = 0;
+  let lastRequestLeft: (() => void) | null = null;
+  async function drainRequests(ms: number): Promise<void> {
+    if (requestsInFlight === 0) return;
+    await new Promise<void>((resolve) => {
+      lastRequestLeft = resolve;
+      setTimeout(() => {
+        lastRequestLeft = null;
+        resolve();
+      }, ms).unref();
+    });
+  }
   const answersMigrated: Promise<void> = options.readOnly ? Promise.resolve() : runDeskMigrations(runtime.runtime.store, deskScopeOf(caller.tenant, caller.actor.id), clock(), panelCommand, DESK_MIGRATIONS, options.migrationHold, soleOperator).then(
     async () => {
       // Every migration has run, so the records are where the desk reads them. The board is read from the store now, with the
@@ -4852,7 +4866,17 @@ export async function createApplication(
         hostname: loaded.config.bind_host,
         port,
         async fetch(request) {
-          return route(request);
+          requestsInFlight += 1;
+          try {
+            return await route(request);
+          } finally {
+            requestsInFlight -= 1;
+            if (requestsInFlight === 0 && lastRequestLeft !== null) {
+              const letGo = lastRequestLeft;
+              lastRequestLeft = null;
+              letGo();
+            }
+          }
         },
       });
       if (!pairingPrinted && startOptions.launch !== undefined) {
@@ -4893,9 +4917,12 @@ export async function createApplication(
     migrated: answersMigrated,
     async close() {
       closing = true;
+      // A RealityTrace read that is still running ends here: with the parent gone its timeout would never fire.
+      stopEconomicsReads();
       operatorTerminal?.stop();
       await conflictsListed;
       if (remote.listening) await remote.stop();
+      await drainRequests(2_000);
       for (const timer of windowTimers.values()) clearTimeout(timer);
       windowTimers.clear();
       if (deskLockToken !== undefined) await releaseDeskLock(runtime.runtime.store, deskLockToken);

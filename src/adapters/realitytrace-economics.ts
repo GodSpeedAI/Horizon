@@ -37,6 +37,23 @@ export const READ_ONLY_COMMANDS = [["repo", "list"], ["ledger", "export"], ["pro
 
 const MAX_BUFFER_BYTES = 512 * 1024 * 1024;
 
+/** RealityTrace reads still running, each in its own process group, so a shutdown can stop them. */
+const liveReads = new Set<number>();
+
+/** Stop every RealityTrace read still in flight, with anything it started. They only read, so nothing is left half-written. Returns how many were stopped. */
+export function stopEconomicsReads(): number {
+  let stopped = 0;
+  for (const pid of liveReads) {
+    try {
+      process.kill(-pid, "SIGKILL");
+      stopped += 1;
+    } catch {
+      // already gone
+    }
+  }
+  return stopped;
+}
+
 /** The real runner; `timeoutMs` exists so a test can prove a hung binary is stopped without waiting a minute. */
 export const makeSpawnRunner = (timeoutMs = 60_000, maxBuffer = MAX_BUFFER_BYTES): Runner => (bin, args, env) =>
   new Promise<RunResult>((resolve) => {
@@ -50,8 +67,17 @@ export const makeSpawnRunner = (timeoutMs = 60_000, maxBuffer = MAX_BUFFER_BYTES
     };
 
     let child;
+    // In its own process group, so a stop reaches what it started as well as itself.
+    let untrack = () => {};
     try {
-      child = spawn(bin, [...args], { env, stdio: ["ignore", "pipe", "pipe"] });
+      child = spawn(bin, [...args], { env, stdio: ["ignore", "pipe", "pipe"], detached: true });
+      const pid = child.pid;
+      if (pid !== undefined) {
+        liveReads.add(pid);
+        untrack = () => {
+          liveReads.delete(pid);
+        };
+      }
     } catch (err) {
       finish({ status: null, stdout: "", stderr: "", error: err instanceof Error ? err.message : String(err) });
       return;
@@ -63,17 +89,22 @@ export const makeSpawnRunner = (timeoutMs = 60_000, maxBuffer = MAX_BUFFER_BYTES
     let stderrBytes = 0;
     let forcedError: string | null = null;
 
+    const killGroup = () => {
+      try {
+        if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL");
+        else child.kill("SIGKILL");
+      } catch {
+        // Already gone.
+      }
+    };
+
     const killWith = (error: string) => {
       if (forcedError !== null || settled) return;
       forcedError = error;
       if (timer !== null) clearTimeout(timer);
       child.stdout?.destroy();
       child.stderr?.destroy();
-      try {
-        child.kill("SIGKILL");
-      } catch {
-        // Process already exited.
-      }
+      killGroup();
     };
 
     timer = timeoutMs > 0
@@ -101,10 +132,12 @@ export const makeSpawnRunner = (timeoutMs = 60_000, maxBuffer = MAX_BUFFER_BYTES
     });
 
     child.on("error", (err) => {
+      untrack();
       finish({ status: null, stdout: "", stderr: "", error: err.message });
     });
 
     child.on("exit", () => {
+      untrack();
       if (forcedError !== null) {
         finish({ status: null, stdout: "", stderr: "", error: forcedError });
       }
