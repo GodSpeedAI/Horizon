@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { redact } from "../src/adapters/redact.ts";
 import { RealityTraceObligation } from "../src/adapters/realitytrace-obligation.ts";
-import { realityTraceEconomics, recordReader } from "../src/adapters/realitytrace-economics.ts";
+import { makeSpawnRunner, realityTraceEconomics, recordReader } from "../src/adapters/realitytrace-economics.ts";
 
 const dirs: string[] = [];
 afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -100,5 +100,16 @@ describe("projection shape", () => {
 esac`);
     const read = (await realityTraceEconomics({ realitytrace_bin: f.bin }).read()) as unknown as { repos: { error: string | null }[] };
     expect(read.repos[0]!.error).toContain("unavailable: unexpected answer from the record keeper");
+  });
+});
+
+describe("spawn runner", () => {
+  test("a record keeper that cannot be spawned at all answers an error, not a rejection (#108)", async () => {
+    // An empty executable name makes `spawn` throw synchronously. The runner must still resolve
+    // with the error it can explain in words, whatever state the timeout handle is in.
+    const result = await makeSpawnRunner(60_000)("", [], { PATH: "/usr/bin:/bin" });
+    expect(result.status).toBeNull();
+    expect(result.stdout).toBe("");
+    expect(result.error ?? "").toContain("empty");
   });
 });

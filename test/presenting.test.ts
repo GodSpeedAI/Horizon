@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApplication, type HorizonApplication } from "../src/app.ts";
-import type { RecordReader } from "../src/adapters/realitytrace-economics.ts";
+import type { EconomicsSource, RecordReader } from "../src/adapters/realitytrace-economics.ts";
 import { applyStandIns, standIn, standInMap } from "../src/ui/workspace/presenting.ts";
 import { buildExport, chooseStandIns } from "../src/exports/export.ts";
 import type { RunLabel } from "../src/capabilities/labels.ts";
@@ -145,5 +145,151 @@ describe("presenting on the comparison page and exports", () => {
     expect(page).toContain('action="/desk/export"');
     expect(page).toContain('name="standins" value="1"');
     expect(page).not.toContain('href="/desk/export');
+  });
+});
+
+describe("presenting races with the asynchronous record reads (#108)", () => {
+  let application: HorizonApplication;
+  let server: ReturnType<HorizonApplication["startServer"]>;
+  let base: string;
+  /** A clock the tests move, so the once-a-minute repository-name cache can be made to expire. */
+  let clockNow: number;
+  let repoCalls = 0;
+  let verifyCalls = 0;
+  let holdRepos = false;
+  let holdVerify = false;
+  let failRepos = false;
+  const heldRepos: Array<() => void> = [];
+  const heldVerifies: Array<() => void> = [];
+  let econCalls = 0;
+  let holdEconomics = false;
+  const heldEconomics: Array<() => void> = [];
+  const reader: RecordReader = {
+    repos: () => {
+      repoCalls += 1;
+      if (failRepos) return Promise.resolve({ ok: false as const, message: "the record keeper could not be asked just now" });
+      if (!holdRepos) return { ok: true as const, repos: [{ repo_id: "R1", path: REPO_PATH }] };
+      return new Promise((resolve) => heldRepos.push(() => resolve({ ok: true as const, repos: [{ repo_id: "R1", path: REPO_PATH }] })));
+    },
+    ledger: () => ({ ok: true as const, rows }),
+    verify: () => {
+      verifyCalls += 1;
+      if (!holdVerify) return { ok: true as const, intact: true, records: 3, divergence: null };
+      return new Promise((resolve) => heldVerifies.push(() => resolve({ ok: true as const, intact: true, records: 3, divergence: null })));
+    },
+  };
+  const economics: EconomicsSource = {
+    read: () => {
+      econCalls += 1;
+      if (!holdEconomics) return Promise.resolve({ state: "not_configured" as const });
+      return new Promise((resolve) => heldEconomics.push(() => resolve({ state: "not_configured" as const })));
+    },
+  };
+  const release = (...held: Array<Array<() => void>>) => {
+    for (const group of held) {
+      const all = [...group];
+      group.length = 0;
+      for (const letGo of all) letGo();
+    }
+  };
+  /** Waits until the probe holds, so a test only flips the switch once the read it races is in flight. */
+  const until = async (probe: () => boolean) => {
+    for (let i = 0; i < 150 && !probe(); i += 1) await new Promise((r) => setTimeout(r, 20));
+  };
+
+  beforeAll(async () => {
+    clockNow = new Date("2026-10-30T20:00:00Z").getTime();
+    const root = mkdtempSync(join(tmpdir(), "presenting-race-"));
+    const document = {
+      ...horizonDocument({ storePath: join(root, "p.sqlite"), secretPath: join(root, "launch.secret") }),
+      records: { sources: [{ name: "personal", kind: "personal" }] },
+      ui: { timezone: "UTC" },
+    };
+    const configPath = await writeConfig(join(root, "horizon.toml"), document);
+    application = await createApplication({ configPath, recordReader: () => reader, economics, deskRoot: join(root, "desk"), now: () => new Date(clockNow) });
+    server = application.startServer(0);
+    base = `http://${server.hostname}:${server.port}`;
+  });
+  afterAll(async () => {
+    await server?.stop(true);
+    await application?.close();
+  });
+
+  const post = (path: string, fields: Record<string, string>) =>
+    fetch(`${base}${path}`, { method: "POST", redirect: "manual", body: new URLSearchParams(fields), headers: { "content-type": "application/x-www-form-urlencoded" } });
+  const presenting = (on: boolean) => post("/desk/presenting", { on: on ? "1" : "0", return: "" });
+  const searchFor = async (q: string) => (await (await fetch(`${base}/desk/search?q=${encodeURIComponent(q)}`)).json()) as { notes: { body: string }[] };
+
+  test("turning Presenting on while the record is being read still hides names on the comparison page", async () => {
+    await presenting(false);
+    holdVerify = true; // parks the ledger verify, which the page reads after it captured Presenting
+    const page = fetch(`${base}/desk/compare?source=personal&repo=R1&day=2026-10-30&session=sess-A`);
+    await until(() => verifyCalls >= 1); // the record read is in flight
+    await presenting(true); // the switch flips while the read is outstanding
+    holdVerify = false;
+    release(heldVerifies);
+    const html = await (await page).text();
+    expect(html).not.toContain(SECRET_NAME);
+    expect(html).not.toContain("/home/someone");
+    expect(html).toMatch(/Project [A-Z2-7]{4}/);
+    expect(html).toContain('data-presenting="on"');
+  });
+
+  test("turning Presenting on while the cost is being read still hides names on the work view", async () => {
+    await presenting(false);
+    holdRepos = false;
+    holdEconomics = true;
+    const work = fetch(`${base}/desk/work.json`);
+    await until(() => econCalls >= 1); // the cost read is in flight
+    await presenting(true); // the switch flips while the read is outstanding
+    holdEconomics = false;
+    release(heldEconomics);
+    const body = await (await work).text();
+    expect(body).not.toContain(SECRET_NAME);
+    expect(body).not.toContain("/home/someone");
+    expect(body).toMatch(/Project [A-Z2-7]{4}/);
+  });
+
+  test("concurrent Presenting-mode reads ask the record keeper for names once, not once per request", async () => {
+    await presenting(true);
+    repoCalls = 0;
+    holdRepos = true;
+    const reads = [1, 2, 3].map(() => fetch(`${base}/desk/decide.json`));
+    await until(() => repoCalls >= 1); // the first listing is in flight
+    await new Promise((r) => setTimeout(r, 150)); // the other requests reach the same cold cache
+    holdRepos = false;
+    release(heldRepos);
+    for (const read of reads) expect((await read).status).toBe(200);
+    expect(repoCalls).toBe(1);
+  });
+
+  test("a failed name refresh keeps hiding the names it already knows", async () => {
+    await fetch(`${base}/desk/note`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ body: `ran in ${SECRET_NAME}` }) });
+    await presenting(true);
+    clockNow += 61_000; // the minute is over, so the first search refreshes and succeeds
+    repoCalls = 0;
+    failRepos = false;
+    expect((await searchFor("Secret")).notes.map((n) => n.body).join(" ")).not.toContain(SECRET_NAME);
+    expect(repoCalls).toBe(1);
+    // A minute later the record keeper cannot be asked at all: the desk still hides the names it knows.
+    clockNow += 61_000;
+    failRepos = true;
+    expect((await searchFor("Secret")).notes.map((n) => n.body).join(" ")).not.toContain(SECRET_NAME);
+    expect(repoCalls).toBe(2);
+  });
+
+  test("a failed name refresh is still asked at most once a minute", async () => {
+    await presenting(true);
+    clockNow += 61_000;
+    repoCalls = 0;
+    failRepos = false;
+    await searchFor("Secret"); // a successful refresh starts the minute
+    expect(repoCalls).toBe(1);
+    clockNow += 61_000;
+    failRepos = true;
+    await searchFor("Secret"); // the failed refresh must not reset or retrigger the ask
+    expect(repoCalls).toBe(2);
+    await searchFor("Secret"); // within the minute the desk does not ask the record keeper again
+    expect(repoCalls).toBe(2);
   });
 });

@@ -1767,7 +1767,6 @@ export async function createApplication(
       if (listed.ok) allRepos.push(...listed.repos);
     }
     const labels = await listLabels(runtime.runtime.store, caller.tenant);
-    const presenting = await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id);
     const day = dayOf(params.get("day"));
     const only = params.get("only") === "contradicted" ? ("contradicted" as const) : null;
     let repos: { repo_id: string; path: string | null; temporary?: boolean }[] = [];
@@ -1805,6 +1804,8 @@ export async function createApplication(
         }
       }
     }
+    // Recheck Presenting after all async RealityTrace reads so turning Presenting on mid-request never leaks real names (#108).
+    const presenting = await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id);
     const props: ComparePageProps = {
       presenting,
       selection: { source: sourceName, repo: repoId, day, session: sessionId, only },
@@ -1825,21 +1826,35 @@ export async function createApplication(
   const deskWho: Who = { tenant: caller.tenant, operator: caller.actor.id };
   const deskDist = resourcePath("dist", "desk");
   let repoNameCache: { at: number; names: string[] } = { at: 0, names: [] };
+  let repoNameRefresh: Promise<string[]> | null = null;
 
-  /** Repository names to hide while Presenting is on. The record keeper is asked at most once a minute. */
+  /** Repository names to hide while Presenting is on. The record keeper is asked at most once a minute, coalescing concurrent refreshes. */
   async function deskRepoNames(): Promise<string[]> {
     if (clock().getTime() - repoNameCache.at < 60_000 && repoNameCache.at !== 0) return repoNameCache.names;
-    const all: { repo_id: string; path: string | null }[] = [];
-    for (const each of recordSources) {
-      try {
-        const listed = await readerFor(each).repos();
-        if (listed.ok) all.push(...listed.repos);
-      } catch {
-        // A record keeper that cannot be asked contributes no names; the desk still hides the ones it knows.
+    if (repoNameRefresh !== null) return repoNameRefresh;
+    repoNameRefresh = (async () => {
+      const all: { repo_id: string; path: string | null }[] = [];
+      let answered = false;
+      for (const each of recordSources) {
+        try {
+          const listed = await readerFor(each).repos();
+          if (listed.ok) {
+            answered = true;
+            all.push(...listed.repos);
+          }
+        } catch {
+          // A record keeper that cannot be asked contributes no names; the desk still hides the ones it knows.
+        }
       }
-    }
-    repoNameCache = { at: clock().getTime(), names: namesOfRepos(all) };
-    return repoNameCache.names;
+      const names = namesOfRepos(all);
+      // A refresh that reached no record keeper keeps the names it already hides (one that reached one
+      // accepts its answer, even an empty one); either way the next ask is a minute away.
+      repoNameCache = { at: clock().getTime(), names: answered || repoNameCache.names.length === 0 ? names : repoNameCache.names };
+      return repoNameCache.names;
+    })().finally(() => {
+      repoNameRefresh = null;
+    });
+    return repoNameRefresh;
   }
 
   /** The case keeper's cases, asked at most every two seconds so one poll and one view agree. */
@@ -2927,7 +2942,8 @@ export async function createApplication(
       cases,
       cost: costSource(await economics.read(), knowledge),
     };
-    return presenting ? applyStandIns(work, presentingKey(), data.repoNames) : work;
+    const presentingNow = presenting || (await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id));
+    return presentingNow ? applyStandIns(work, presentingKey(), data.repoNames) : work;
   }
 
   /** The desk page holds no secret. A browser pairs with the code the terminal printed at start; the session cookie it gets then goes with every write. */
@@ -4663,7 +4679,10 @@ export async function createApplication(
             if (!choice.ok) return Response.json({ code: "invalid_argument", message: choice.message }, { status: choice.status });
             const data = await compareData(fields);
             if (kind === "comparison" && data.view === null) return Response.json({ code: "not_found", message: "EXPORT: no such session in the record" }, { status: 404 });
-            const built = buildExport({ kind, labels: data.labels, comparison: data.view, standins: choice.standins, key: presentingKey(), names: data.repoNames, now: clock() });
+            // Recheck Presenting after the asynchronous record reads, so switching it on while the
+            // export reads the record still hides the names in the written file (#108).
+            const presentingNow = presenting || (await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id));
+            const built = buildExport({ kind, labels: data.labels, comparison: data.view, standins: choice.standins || presentingNow, key: presentingKey(), names: data.repoNames, now: clock() });
             writeExport(exportsDir, built);
             return new Response(built.body, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "content-disposition": `attachment; filename="${built.name}"` } });
           }

@@ -41,6 +41,7 @@ const MAX_BUFFER_BYTES = 512 * 1024 * 1024;
 export const makeSpawnRunner = (timeoutMs = 60_000, maxBuffer = MAX_BUFFER_BYTES): Runner => (bin, args, env) =>
   new Promise<RunResult>((resolve) => {
     let settled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
     const finish = (res: RunResult) => {
       if (settled) return;
       settled = true;
@@ -75,7 +76,7 @@ export const makeSpawnRunner = (timeoutMs = 60_000, maxBuffer = MAX_BUFFER_BYTES
       }
     };
 
-    const timer: ReturnType<typeof setTimeout> | null = timeoutMs > 0
+    timer = timeoutMs > 0
       ? setTimeout(() => killWith("ETIMEDOUT"), timeoutMs)
       : null;
 
