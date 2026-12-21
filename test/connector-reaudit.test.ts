@@ -347,7 +347,7 @@ describe("M10 and M11 child processes", () => {
     writeFileSync(bin, `#!/bin/sh\ntrap '' TERM\necho $$ > ${JSON.stringify(pidFile)}\nwhile :; do :; done\n`);
     chmodSync(bin, 0o755);
     const driver = join(dir, "driver.ts");
-    writeFileSync(driver, `import { makeSpawnRunner } from ${JSON.stringify(join(import.meta.dir, "../src/adapters/realitytrace-economics.ts"))};\nconst r = makeSpawnRunner(300)(${JSON.stringify(bin)}, [], { PATH: "/usr/bin:/bin" });\nconsole.log("returned", r.status);\n`);
+    writeFileSync(driver, `import { makeSpawnRunner } from ${JSON.stringify(join(import.meta.dir, "../src/adapters/realitytrace-economics.ts"))};\nconst r = await makeSpawnRunner(300)(${JSON.stringify(bin)}, [], { PATH: "/usr/bin:/bin" });\nconsole.log("returned", r.status);\n`);
     const proc = Bun.spawn([process.execPath, driver], { stdout: "pipe", stderr: "pipe" });
     const finished = await Promise.race([proc.exited.then(() => true), sleep(5_000).then(() => false)]);
     if (!finished) proc.kill("SIGKILL");

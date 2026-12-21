@@ -1763,7 +1763,7 @@ export async function createApplication(
     const source = recordSources.find((candidate) => candidate.name === sourceName) ?? null;
     const allRepos: { repo_id: string; path: string | null }[] = [];
     for (const each of recordSources) {
-      const listed = readerFor(each).repos();
+      const listed = await readerFor(each).repos();
       if (listed.ok) allRepos.push(...listed.repos);
     }
     const labels = await listLabels(runtime.runtime.store, caller.tenant);
@@ -1782,14 +1782,14 @@ export async function createApplication(
       notice = "No record source is configured, so there is nothing to compare. Add a [[records.sources]] table to the config.";
     } else {
       const reader = readerFor(source);
-      const listed = reader.repos();
+      const listed = await reader.repos();
       if (!listed.ok) notice = `The record could not be listed: ${listed.message}`;
       else {
         repos = listed.repos.map((r) => ({ ...r, temporary: r.path !== null && (r.path.startsWith(`${tmpDir().replace(/\/$/, "")}/`) || r.path.startsWith("/tmp/")) }));
         repoId = repoId ?? repos[0]?.repo_id ?? null;
         if (repoId === null) notice = "This record source holds no repositories yet, so there is nothing to compare.";
         else {
-          const read = readLedgerDay(reader, { repoId, day, timeZone: deskTimeZone, cacheDir });
+          const read = await readLedgerDay(reader, { repoId, day, timeZone: deskTimeZone, cacheDir });
           if (!read.ok) notice = `The record could not be read: ${read.message}`;
           else {
             lastDay = read.last_day;
@@ -1827,12 +1827,12 @@ export async function createApplication(
   let repoNameCache: { at: number; names: string[] } = { at: 0, names: [] };
 
   /** Repository names to hide while Presenting is on. The record keeper is asked at most once a minute. */
-  function deskRepoNames(): string[] {
+  async function deskRepoNames(): Promise<string[]> {
     if (clock().getTime() - repoNameCache.at < 60_000 && repoNameCache.at !== 0) return repoNameCache.names;
     const all: { repo_id: string; path: string | null }[] = [];
     for (const each of recordSources) {
       try {
-        const listed = readerFor(each).repos();
+        const listed = await readerFor(each).repos();
         if (listed.ok) all.push(...listed.repos);
       } catch {
         // A record keeper that cannot be asked contributes no names; the desk still hides the ones it knows.
@@ -2127,7 +2127,7 @@ export async function createApplication(
       home: await homeState(params, openCaseNow !== null || keeperOpen !== null, allMoves),
       panels: await panelsData(),
     };
-    const shown = presenting ? applyStandIns(base, presentingKey(), deskRepoNames()) : base;
+    const shown = presenting ? applyStandIns(base, presentingKey(), await deskRepoNames()) : base;
     return { ...shown, rev: createHash("sha256").update(JSON.stringify(shown)).digest("hex").slice(0, 16) };
   }
 
@@ -2150,7 +2150,7 @@ export async function createApplication(
       tags: filtered || forAgent ? [] : (await listTags(store, deskWho)).filter((t) => matches(t.name, q)),
       records,
     };
-    return (await presentingOn(store, caller.tenant, caller.actor.id)) ? applyStandIns(result, presentingKey(), deskRepoNames()) : result;
+    return (await presentingOn(store, caller.tenant, caller.actor.id)) ? applyStandIns(result, presentingKey(), await deskRepoNames()) : result;
   }
 
   // ---- Stage 3: Decide, Work, and the home panels that used to live on the old workspace page ----
@@ -2925,7 +2925,7 @@ export async function createApplication(
       compare: data.props,
       items: orderWork([...sessionItems(data.props.sessions), ...caseItems(cases.items)]),
       cases,
-      cost: costSource(economics.read(), knowledge),
+      cost: costSource(await economics.read(), knowledge),
     };
     return presenting ? applyStandIns(work, presentingKey(), data.repoNames) : work;
   }
@@ -3729,7 +3729,7 @@ export async function createApplication(
   /** A hand off answer that shows case and step names: while Presenting is on, repository names in it get their stand-ins. */
   async function presentedJson(body: unknown, headers: Record<string, string>): Promise<Response> {
     const on = await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id);
-    return Response.json(on ? applyStandIns(body, presentingKey(), deskRepoNames()) : body, { headers });
+    return Response.json(on ? applyStandIns(body, presentingKey(), await deskRepoNames()) : body, { headers });
   }
 
   /** What came of each stage of a hand off that was sent. A stage that was not tried is not shown; the result is "Not seen yet" until it is observed. */
@@ -4527,7 +4527,7 @@ export async function createApplication(
           }
           if (url.pathname === "/desk/decide.json" && request.method === "GET") {
             const state = await decideState(await recentMoves());
-            const shown = (await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) ? applyStandIns(state, presentingKey(), deskRepoNames()) : state;
+            const shown = (await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) ? applyStandIns(state, presentingKey(), await deskRepoNames()) : state;
             return Response.json(shown, { headers: { "cache-control": "no-store", "x-content-type-options": "nosniff" } });
           }
           if (url.pathname === "/desk/decide" && request.method === "POST") return deskDecide(request);
@@ -4599,7 +4599,7 @@ export async function createApplication(
           if (url.pathname === "/desk/economics" && request.method === "GET") {
             // Read-only: RealityTrace is read through its CLI on every request; nothing is stored or written.
             if ((request.headers.get("accept") ?? "").includes("application/json")) {
-              return Response.json({ schema: ECONOMICS_SCHEMA, ...economics.read() }, { headers: { "cache-control": "no-store" } });
+              return Response.json({ schema: ECONOMICS_SCHEMA, ...(await economics.read()) }, { headers: { "cache-control": "no-store" } });
             }
             return deskPage();
           }

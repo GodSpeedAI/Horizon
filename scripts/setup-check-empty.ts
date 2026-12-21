@@ -26,8 +26,8 @@ export function onlyStartRecords(rows: readonly unknown[], folder: string): bool
     return p.envelope_kind === "execution_trace" && p.scope?.filesystem_path === folder;
   });
 }
-const emptyLedger = (reader: RecordReader, repoId: string, folder: string): boolean => {
-  const ledger = reader.ledger(repoId);
+const emptyLedger = async (reader: RecordReader, repoId: string, folder: string): Promise<boolean> => {
+  const ledger = await reader.ledger(repoId);
   return ledger.ok && onlyStartRecords(ledger.rows, folder);
 };
 
@@ -78,9 +78,14 @@ export async function run(args: readonly string[], env: Env, out: (line: string)
       }
       // Every start enrolls the setup's own rulebook folder. It is machinery, not data, so it is left out while it holds only what a start writes.
       const reader = recordReader(source, env.REALITYTRACE_BIN?.trim() || "realitytrace");
-      const listed = reader.repos();
+      const listed = await reader.repos();
       // Count from the raw list, so an entry in a shape the reader does not know still counts; subtract only a rulebook folder that is positively identified.
-      const startOnly = listed.ok ? listed.repos.filter((r) => r.path !== null && isRulebookFolder(r.path, mapping.root) && emptyLedger(reader, r.repo_id, r.path)).length : 0;
+      let startOnly = 0;
+      if (listed.ok) {
+        for (const r of listed.repos) {
+          if (r.path !== null && isRulebookFolder(r.path, mapping.root) && (await emptyLedger(reader, r.repo_id, r.path))) startOnly += 1;
+        }
+      }
       const counted = Math.max(0, result.repos.length - startOnly);
       counts.push([`record repositories in ${source.name}`, counted]);
     }

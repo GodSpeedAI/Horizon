@@ -93,15 +93,15 @@ export type DayRead =
  * `verify` first (also the "record intact" answer, checked now), then the cache or one export. A ledger whose record
  * count is unknown is never cached. A ledger that fails verification is still shown, with `intact: false`.
  */
-export function readLedgerDay(reader: RecordReader, options: { readonly repoId: string; readonly day: string; readonly timeZone: string; readonly cacheDir?: string }): DayRead {
-  const verified = reader.verify(options.repoId);
+export async function readLedgerDay(reader: RecordReader, options: { readonly repoId: string; readonly day: string; readonly timeZone: string; readonly cacheDir?: string }): Promise<DayRead> {
+  const verified = await reader.verify(options.repoId);
   if (!verified.ok) return { ok: false, message: verified.message };
   const path = options.cacheDir ? cachePath(options.cacheDir, options.repoId) : null;
   const cached = path ? readCache(path) : null;
   if (cached && verified.records !== null && cached.last_record === verified.records && cached.repo_id === options.repoId) {
     return { ok: true, last_day: latestDay(cached.rows, options.timeZone), rows: filterDay(cached.rows, options.day, options.timeZone), from_cache: true, intact: verified.intact, records: verified.records, divergence: verified.divergence, ledger_bytes: 0 };
   }
-  const ledger = reader.ledger(options.repoId);
+  const ledger = await reader.ledger(options.repoId);
   if (!ledger.ok) return { ok: false, message: ledger.message };
   const reduced = reduceRows(ledger.rows);
   if (path && verified.records !== null) {
