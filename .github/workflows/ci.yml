@@ -106,6 +106,9 @@ jobs:
           HORIZON_SEA_FORGE_ROOT: ${{ github.workspace }}/../sea-forge-pin
         run: just verify-static
 
+      - name: Mutation teeth (T23)
+        run: bun run scripts/teeth-t23-mutation.ts
+
       - name: Build desk
         run: bun run build:desk
 

@@ -623,6 +623,13 @@ describe("the designated writer: no bypass, no partial device, four roles in the
     const refusedBare = await authority.commit({ pendingId: bare.pendingId, tenant: "t", generation: 1, currentControllers: ["c1"], now: new Date(1_000_000) });
     expect(refusedBare.ok).toBe(false);
     expect(refusedBare.ok ? "" : refusedBare.code).toBe("unapproved");
+    // An operator-role approval whose authorizer is no longer a live operator credential is refused too (#141 S3b, #105).
+    const opReq = await authority.request({ ...base, registration: { ...registration, credentialId: "cred-op-revoked" } as never });
+    if (!opReq.ok) throw new Error("request refused");
+    const opAuth = await authority.authorize({ tenant: "t", pendingId: opReq.pendingId, now: new Date(1_000_000), generation: 1, currentControllers: ["c1"], currentOperators: ["op-revoked"], authorizer: { deviceId: "op-revoked", credentialId: "op-c" }, authorizerRole: "operator", verify: async () => 1 });
+    expect(opAuth.ok).toBe(true);
+    const refusedOp = await authority.commit({ pendingId: opReq.pendingId, tenant: "t", generation: 1, currentControllers: ["c1"], currentOperators: ["op-live"], now: new Date(1_000_000) });
+    expect(refusedOp.ok ? "" : refusedOp.code).toBe("unapproved");
   });
 
   test("NE-70: the digest binds the permissions: an altered stored grant is refused at commit, and its confirmation is spent, not applied", async () => {

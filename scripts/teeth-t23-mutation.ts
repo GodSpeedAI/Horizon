@@ -416,8 +416,17 @@ const MUTANTS: readonly Mutant[] = [
     file: "src/remote/enrollment.ts",
     testFile: ENROLMENT_TEST,
     title: "NE-69: a confirmation with no approval recorded by a current controller is refused at commit",
-    find: "    if (approval === null || !input.currentControllers.includes(approval.authorizer_device_id)) {",
+    find: "    if (approval === null || (!input.currentControllers.includes(approval.authorizer_device_id) && !operatorApproved)) {",
     replace: "    if (approval === null) {",
+  },
+  {
+    id: "M46b a confirmation whose operator authorizer is no longer live commits",
+    expectation: "ENROL-2",
+    file: "src/remote/enrollment.ts",
+    testFile: ENROLMENT_TEST,
+    title: "NE-69: a confirmation with no approval recorded by a current controller is refused at commit",
+    find: '    const operatorApproved = approval !== null && approval.authorizer_role === "operator" && (input.currentOperators ?? []).includes(approval.authorizer_device_id);',
+    replace: '    const operatorApproved = approval !== null && approval.authorizer_role === "operator";',
   },
   {
     // Stage 0B. A label that runs without the gate's answer is written with no confirmation.
@@ -496,8 +505,8 @@ const MUTANTS: readonly Mutant[] = [
     file: "src/capabilities/pending-confirmations.ts",
     testFile: "test/pending-confirmations.test.ts",
     title: "PE-57: a second request while one descriptor still waits reuses it",
-    find: "if (head.state === \"pending\" && waiting === null) waiting = descriptor;",
-    replace: "if (false) waiting = descriptor;",
+    find: "    waiting ??= descriptor;",
+    replace: "    if (false) waiting = descriptor;",
   },
   {
     // Stage 0B. A confirmed descriptor is consumed but the operation is still answered as waiting.
@@ -516,8 +525,8 @@ const MUTANTS: readonly Mutant[] = [
     file: "src/capabilities/pending-confirmations.ts",
     testFile: "test/pending-confirmations.test.ts",
     title: "NE-44: without a terminal nothing is written",
-    find: "      return output.terminal(",
-    replace: "      return true || output.terminal(",
+    find: "  if (!announce(pendingId, code)) {",
+    replace: "  if (false && !announce(pendingId, code)) {",
   },
   {
     // Stage 0B. The repeated unconfirmed label reports success.
