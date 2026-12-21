@@ -155,6 +155,8 @@ describe("presenting races with the asynchronous record reads (#108)", () => {
   /** A clock the tests move, so the once-a-minute repository-name cache can be made to expire. */
   let clockNow: number;
   let repoCalls = 0;
+  /** How many desk reads have asked for the repository names (the application's `repoNamesAsked` seam). */
+  let nameAsks = 0;
   let verifyCalls = 0;
   let holdRepos = false;
   let holdVerify = false;
@@ -206,7 +208,7 @@ describe("presenting races with the asynchronous record reads (#108)", () => {
       ui: { timezone: "UTC" },
     };
     const configPath = await writeConfig(join(root, "horizon.toml"), document);
-    application = await createApplication({ configPath, recordReader: () => reader, economics, deskRoot: join(root, "desk"), now: () => new Date(clockNow) });
+    application = await createApplication({ configPath, recordReader: () => reader, economics, deskRoot: join(root, "desk"), now: () => new Date(clockNow), repoNamesAsked: () => { nameAsks += 1; } });
     server = application.startServer(0);
     base = `http://${server.hostname}:${server.port}`;
   });
@@ -256,14 +258,19 @@ describe("presenting races with the asynchronous record reads (#108)", () => {
     await presenting(true);
     repoCalls = 0;
     holdRepos = true;
-    // Three asks sent together. That a second ask waits on the first, rather than starting its own, is
-    // proved without timing in test/single-flight.test.ts; this only checks the desk is wired to it.
+    repoCalls = 0;
+    nameAsks = 0;
+    holdRepos = true;
     const reads = [1, 2, 3].map(() => fetch(`${base}/desk/decide.json`));
     await until(() => repoCalls >= 1); // the first listing is in flight
+    await until(() => nameAsks === 3);
+    // Every read has asked for the names while that listing is still held: with the one flight removed,
+    // the second and the third would each have started a listing of their own by now.
+    expect(nameAsks).toBe(3);
     holdRepos = false;
     release(heldRepos);
     for (const read of reads) expect((await read).status).toBe(200);
-    expect(repoCalls).toBe(1);
+    expect(repoCalls).toBe(1); // they all waited on the first listing
   });
 
   test("a failed name refresh keeps hiding the names it already knows", async () => {

@@ -576,6 +576,8 @@ export async function createApplication(
     readonly workshop?: () => Access;
     /** Test seam: a promise the desk's record migration waits for before it runs, so a test can hold a migration pending. */
     readonly migrationHold?: Promise<unknown>;
+    /** Test seam: called each time a desk read asks for the repository names to hide, before the cache and the one refresh are consulted. */
+    readonly repoNamesAsked?: () => void;
     /**
      * Read-only open for the CLI `surface` path, which may run while a desk holds the store. It takes no desk lock, writes nothing
      * at startup (no operator registration, contract activation, reconciliation, migration or Obligation snapshot), and refuses to
@@ -1851,6 +1853,7 @@ export async function createApplication(
 
   /** Repository names to hide while Presenting is on. The record keeper is asked at most once a minute. */
   async function deskRepoNames(): Promise<string[]> {
+    options.repoNamesAsked?.();
     if (clock().getTime() - repoNameCache.at < 60_000 && repoNameCache.at !== 0) return repoNameCache.names;
     return refreshRepoNames();
   }
