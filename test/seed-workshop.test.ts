@@ -123,7 +123,7 @@ describe("seed: workshop agent", () => {
     const r = rig({ fail: new Error("403 forbidden wbs1.SECRET-TOKEN") });
     await seedWorkshop(r.ctx);
     const said = r.lines.join("\n");
-    expect(said).toContain("The workshop did not allow this.");
+    expect(said).toContain("Workbench did not allow this.");
     expect(said).not.toContain("SECRET-TOKEN");
     expect(r.toml()).toBe(TOML);
   });

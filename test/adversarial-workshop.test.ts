@@ -41,14 +41,14 @@ const readyFor = (url: string, key_path: string): Access => workshopAccess({ url
 const noSecret = (value: unknown): void => expect(JSON.stringify(value)).not.toContain(TOKEN);
 
 describe("adversarial: the workshop", () => {
-  test("down: says the workshop is not answering and nothing is handed over", async () => {
+  test("down: says the Workbench is not answering and nothing is handed over", async () => {
     const down = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("") });
     const url = `http://127.0.0.1:${down.port}`;
     down.stop(true);
     const result = await assign(readyFor(url, keyFile(`${TOKEN}\n`, 0o600)), request);
     expect(result.kind).toBe("unreachable");
     if (result.kind === "unreachable") {
-      expect(result.words).toMatch(/workshop (is not answering|did not answer)/);
+      expect(result.words).toMatch(/Workbench (is not answering|did not answer)/);
       noSecret(result);
     }
   });
@@ -134,7 +134,7 @@ describe("adversarial: the workshop", () => {
     expect(noAgent.kind).toBe("refused");
     expect(other.kind).toBe("refused");
     if (noModel.kind === "refused") expect(noModel.words).toContain("no AI model set up");
-    if (noAgent.kind === "refused") expect(noAgent.words).toContain("not in the workshop");
+    if (noAgent.kind === "refused") expect(noAgent.words).toContain("not in Workbench");
     if (other.kind === "refused") expect(other.words).toBe("The workshop answered but would not start this work. Nothing was handed over.");
     for (const r of [noModel, noAgent, other]) {
       noSecret(r);

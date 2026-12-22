@@ -3827,8 +3827,9 @@ export async function createApplication(
     const stages: RowStage[] = [{ name: "Sent", status: "done", words: "The step was added to the case." }];
     const started = body?.started as { ok?: boolean; words?: string } | undefined;
     if (started !== undefined) stages.push(started.ok === true ? { name: "Started", status: "done", words: "The step is under way." } : { name: "Started", status: "refused", words: `It did not start: ${started.words ?? "No reason was given."}`, recovery: "Try again" });
-    const assigned = body?.assigned as { done?: boolean; words?: string } | null | undefined;
-    if (assigned !== null && assigned !== undefined) stages.push(assigned.done === true ? { name: "Given to an agent", status: "done", words: "An agent has the step." } : { name: "Given to an agent", status: "refused", words: `No agent has it: ${assigned.words ?? "No reason was given."}`, recovery: "Open the step" });
+    const assigned = body?.assigned as { done?: boolean; words?: string; unsure?: boolean } | null | undefined;
+    if (assigned?.unsure === true) stages.push({ name: "Given to an agent", status: "unseen", words: "Not known yet: Workbench did not answer in time. This changes when Workbench says an agent has it." });
+    else if (assigned !== null && assigned !== undefined) stages.push(assigned.done === true ? { name: "Given to an agent", status: "done", words: "An agent has the step." } : { name: "Given to an agent", status: "refused", words: `No agent has it: ${assigned.words ?? "No reason was given."}`, recovery: "Open the step" });
     stages.push({ name: "Result seen", status: "unseen", words: "Not seen yet." });
     return stages;
   }
@@ -4085,7 +4086,7 @@ export async function createApplication(
         { status: 502, headers },
       );
     }
-    let assigned: { readonly done: boolean; readonly words: string } | null = null;
+    let assigned: { readonly done: boolean; readonly words: string; readonly unsure?: true } | null = null;
     // Shown in Workbench with a way back to this desk.
     const origin = { caseTitle: caseTitleNow, stepTitle: String(item.name), returnUrl: `${new URL(request.url).origin}/desk` };
     // Evaluated delegation (#226 Route A): when a delegate principal, its session and a complete
@@ -4158,11 +4159,11 @@ export async function createApplication(
       const result = handoff.kind === "refused"
         ? { kind: "refused" as const, words: handoff.words }
         : await assignToAgent(access, { origin, caseId: target.case_id, stepId: sent.value.plan_item_id, expertId: loaded.config.workshop?.expert_id ?? "", workspaceId: loaded.config.workshop?.workspace_id ?? "", ...(loaded.config.workshop?.task_id ? { taskId: loaded.config.workshop.task_id } : {}), message: text, ...(reviewAsked ? { reviews: assignmentId(target.case_id, reviewStepId) } : {}), caseContext: handoff.caseContext, assertedBy: handoff.assertedBy, worldCorroboration: handoff.worldCorroboration, caseStepCorrelation: handoff.caseStepCorrelation, ...(traceparent === undefined ? {} : { traceparent }) });
-      assigned = result.kind === "ok" ? { done: true, words: "Given to an agent." } : { done: false, words: result.words };
+      assigned = result.kind === "ok" ? { done: true, words: "Given to an agent." } : { done: false, words: result.words, ...(result.kind === "unreachable" && result.maybe_done ? { unsure: true as const } : {}) };
     }
     if (traceparent !== undefined) await rememberSentTrace(store, caller.tenant, caller.actor.id, draftId, traceparent);
     const next = await nextDraft(store, caller.tenant, caller.actor.id, draftId);
-    return out({ ok: true, message: `Handed off: "${item.name}" is now a step in "${caseTitleNow}". It has started.${assigned === null ? "" : assigned.done ? " It was given to an agent." : ` It was not given to an agent: ${assigned.words}`}`, step_id: sent.value.plan_item_id, case_id: target.case_id, ...(delegatedEvidence ? { sea_assignment_id: delegatedEvidence.sea_assignment_id, episode_ref: delegatedEvidence.episode_ref, link_id: delegatedEvidence.link_id, binding_digest: delegatedEvidence.binding_digest, case_step_correlation: delegatedEvidence.case_step_correlation } : {}), ...(delegatedEvidence?.run_id ? { run_id: delegatedEvidence.run_id } : {}), ...(traceId === undefined ? {} : { trace_id: traceId }), started, assigned, draft_id: next.draftId }, headers);
+    return out({ ok: true, message: `Handed off: "${item.name}" is now a step in "${caseTitleNow}". It has started.${assigned === null ? "" : assigned.done ? " It was given to an agent." : assigned.unsure ? " It is not known yet whether an agent took it: Workbench did not answer in time." : ` It was not given to an agent: ${assigned.words}`}`, step_id: sent.value.plan_item_id, case_id: target.case_id, ...(delegatedEvidence ? { sea_assignment_id: delegatedEvidence.sea_assignment_id, episode_ref: delegatedEvidence.episode_ref, link_id: delegatedEvidence.link_id, binding_digest: delegatedEvidence.binding_digest, case_step_correlation: delegatedEvidence.case_step_correlation } : {}), ...(delegatedEvidence?.run_id ? { run_id: delegatedEvidence.run_id } : {}), ...(traceId === undefined ? {} : { trace_id: traceId }), started, assigned, draft_id: next.draftId }, headers);
   }
 
   /** Whether a step can be given to an agent right now, in words. Nothing is offered that would fail silently.

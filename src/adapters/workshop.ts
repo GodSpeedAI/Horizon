@@ -263,18 +263,18 @@ export function workshopFailure(error: unknown, options: { readonly write: boole
       kind: "unreachable",
       why: "key_rejected",
       maybe_done: false,
-      words: /expir/i.test(text) ? `The workshop refused the access key because it has run out. Make a new one in the workshop settings.${tail}` : `The workshop no longer accepts the access key (it was turned off or replaced). Make a new one in the workshop settings.${tail}`,
+      words: /expir/i.test(text) ? `Workbench refused the access key because it has run out. Make a new one in Workbench settings.${tail}` : `Workbench no longer accepts the access key (it was turned off or replaced). Make a new one in Workbench settings.${tail}`,
     };
   }
   if (/__slow__/.test(text)) {
-    return { kind: "unreachable", why: "slow", maybe_done: options.write, words: options.write ? "The workshop did not answer in time (it may be down or slow). The work may or may not have been handed over. Try again: the same step is never given out twice." : "The workshop did not answer in time (it may be down or slow)." };
+    return { kind: "unreachable", why: "slow", maybe_done: options.write, words: options.write ? "Workbench did not answer in time (it may be down or slow). The work may or may not have been handed over. Try again: the same step is never given out twice." : "Workbench did not answer in time (it may be down or slow)." };
   }
-  if (/permission_denied|forbidden|\b403\b/i.test(text)) return { kind: "refused", words: `The workshop did not allow this.${tail}` };
-  // The workshop answered but would not start the work. Known reasons get their own words; the rest say so plainly.
-  if (/configure a model|select a model route/i.test(text)) return { kind: "refused", words: `The workshop has no AI model set up, so the agent cannot start. Choose a model in the workshop settings, then hand the step off again.${tail}` };
-  if (/active expert not found/i.test(text)) return { kind: "refused", words: `The agent named in Horizon's settings is not in the workshop (or it was archived). Check the agent in Horizon's settings.${tail}` };
-  if (/failed_precondition|invalid_argument/i.test(text)) return { kind: "refused", words: `The workshop answered but would not start this work.${tail}` };
-  return { kind: "unreachable", why: "down", maybe_done: false, words: `The workshop is not answering, so agent work cannot be reached.${tail}` };
+  if (/permission_denied|forbidden|\b403\b/i.test(text)) return { kind: "refused", words: `Workbench did not allow this.${tail}` };
+  // Workbench answered but would not start the work. Known reasons get their own words; the rest say so plainly.
+  if (/configure a model|select a model route/i.test(text)) return { kind: "refused", words: `Workbench has no AI model set up, so the agent cannot start. Choose a model in Workbench settings, then hand the step off again.${tail}` };
+  if (/active expert not found/i.test(text)) return { kind: "refused", words: `The agent named in Horizon's settings is not in Workbench (or it was archived). Check the agent in Horizon's settings.${tail}` };
+  if (/failed_precondition|invalid_argument/i.test(text)) return { kind: "refused", words: `Workbench answered but would not start this work.${tail}` };
+  return { kind: "unreachable", why: "down", maybe_done: false, words: `Workbench is not answering, so agent work cannot be reached.${tail}` };
 }
 
 /**
