@@ -53,7 +53,7 @@ export function Nav({ ui, data, dispatch, composing }: { readonly composing?: bo
       )}
       <h2>Cases</h2>
       {data === null || data.cases.length === 0 ? (
-        <p className="empty">No case is open. <a href="/desk#getting-started">Open a case</a> to give your work a goal.</p>
+        <p className="empty">No case is open. <a href="/desk#open-case">Open a case</a> to give your work a goal.</p>
       ) : (
         <ul className="lists" data-list="cases">
           {data.cases.slice(0, 12).map((c) => (

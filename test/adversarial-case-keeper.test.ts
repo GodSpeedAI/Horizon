@@ -172,7 +172,7 @@ describe("case keeper adversarial: the reason is shown", () => {
     if (result.kind === "refused") {
       expect(result.reason).toContain("item step_9 depends on a step that does not exist");
       expect(result.reason).toContain("unknown dependency: step_1");
-      expect(result.words).toBe("The case keeper refused this. Nothing was changed.");
+      expect(result.words).toBe("The case keeper refused this: it depends on a step that is not in the case. Add that step first. Nothing was changed.");
       expect(result.details).toContain("validation_failed: item step_9 depends on a step that does not exist");
     }
   });
@@ -366,5 +366,20 @@ describe("case keeper policy and refusal words", () => {
     const said = reasonOf({ error: `missing_config_error: cannot read ${path}; key ${token}` })!;
     expect(said).toContain(path);
     expect(said).not.toContain(token);
+  });
+});
+
+describe("a refusal a person can act on", () => {
+  const said = async (error: string) => {
+    const keeper = start(() => ({ json: { ok: false, error_class: "validation_failed", error } }));
+    const result = await addItem(keeper, { case_id: "c1", item: { plan_item_id: "s" }, request_id: "r1", dry_run: false });
+    return result.kind === "refused" ? result.words : "";
+  };
+  test("plain words are shown, known codes are translated, and codes and paths stay out", async () => {
+    expect(await said("assignment_delegate_admit requires a Field Case")).toContain("only a Field Case can take this. Do the step yourself.");
+    expect(await said("the purpose is too long for this template")).toBe("The case keeper refused this: the purpose is too long for this template. Nothing was changed.");
+    for (const hidden of ["cannot read /home/x/.sea/policy.yaml", "bad_thing: plan_item_id missing", "odd"]) {
+      expect(await said(hidden)).toBe("The case keeper refused this. Nothing was changed.");
+    }
   });
 });

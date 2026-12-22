@@ -149,7 +149,12 @@ describe("#224 open a managed case from the desk", () => {
 
   test("purpose passes only when the selected template declares it; otherwise the field is disabled with a hint", async () => {
     await startWithKeeper();
-    const response = await postCase({ purpose: "Ship the fix", template_ref: PLAIN_TEMPLATE.template_ref });
+    // Words a kind of case cannot keep are refused aloud, never dropped.
+    const refused = await postCase({ purpose: "Ship the fix", template_ref: PLAIN_TEMPLATE.template_ref });
+    expect(refused.headers.get("location")).toContain("case_error=purpose_not_taken");
+    expect(commits()).toHaveLength(0);
+
+    const response = await postCase({ purpose: "", template_ref: PLAIN_TEMPLATE.template_ref });
     expect(response.headers.get("location")).toBe("/desk#getting-started");
     expect(commits()[0]).toMatchObject({ params: {} });
 

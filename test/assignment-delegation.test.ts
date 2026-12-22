@@ -577,6 +577,7 @@ describe("#226 config: the delegate credential and approval are configured, neve
   });
 });
 
+let caseKind = "fde.field_case@1";
 describe("#226 desk preview: the approval an agent hand-off would be admitted under is operator-visible", () => {
   let scripted: ScriptedKeeper;
   let app: DeskApp;
@@ -591,6 +592,8 @@ describe("#226 desk preview: the approval an agent hand-off would be admitted un
           return { json: { approvals: [] } };
         case "case_list":
           return { json: { cases: [{ case_id: CASE, case_state: "active", summary: "Ship the checkout fix", created_at: "2026-11-07T06:13:12.793Z" }], unreadable: [] } };
+        case "case_get_overview":
+          return { json: { case_id: CASE, case_state: "active", template_ref: caseKind } };
         case "case_get_horizon":
           return { json: { case_id: CASE, case_state: "active", items: [] } };
         case "case_entry_options":
@@ -636,6 +639,20 @@ describe("#226 desk preview: the approval an agent hand-off would be admitted un
     expect(scripted.received.some((r) => r.verb === "assignment_delegate_admit")).toBe(false);
     expect(w.invokes).toEqual([]);
     expect(w.starts).toEqual([]);
+  });
+
+  test("a case the keeper would not admit a delegate on says so before anything is sent", async () => {
+    caseKind = "seed-triage@0.1.0";
+    try {
+      const { draftId } = await app.get("/desk/draft");
+      const response = await app.post("/desk/handoff/preview", { draft_id: draftId, text: "Fix the checkout total" });
+      const body = (await response.json()) as Record<string, any>;
+      expect(body.preview.agent).toMatchObject({ offered: false });
+      expect(body.preview.agent.words).toContain("only admits one on a Field Case");
+      expect(body.preview.assignment ?? null).toBeNull();
+    } finally {
+      caseKind = "fde.field_case@1";
+    }
   });
 });
 

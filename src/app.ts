@@ -1964,10 +1964,11 @@ export async function createApplication(
 
   // ---- Opening a managed case (#224): the keeper's preflight, then its commit. No local case is ever created here. ----
 
-  type CaseErrorCode = "empty" | "too_long" | "template_required" | "template_unknown" | "keeper_unavailable" | "no_templates" | "no_purpose_template" | "preflight" | "refused" | "stale" | "unreachable";
+  type CaseErrorCode = "empty" | "too_long" | "template_required" | "template_unknown" | "keeper_unavailable" | "no_templates" | "no_purpose_template" | "purpose_not_taken" | "preflight" | "refused" | "stale" | "unreachable";
   type CaseOpenResult = { readonly kind: "ok"; readonly case_id: string } | { readonly kind: "error"; readonly code: CaseErrorCode; readonly words: string; readonly text: string | null };
   const caseOpenError = (code: CaseErrorCode, words: string, text: string | null = null): CaseOpenResult => ({ kind: "error", code, words, text });
 
+  const PURPOSE_NOT_TAKEN = "This kind of case takes no purpose line, so your words would not be kept. Clear them or choose another kind. Nothing was opened.";
   const NO_TEMPLATES_WORDS = "No case templates available. Nothing can be opened until a template is installed.";
   let templateLinesCache: { readonly at: number; readonly templates: readonly TemplateLine[] } | null = null;
   let templateLinesInflight: Promise<{ readonly templates: readonly TemplateLine[]; readonly unavailable: string | null }> | null = null;
@@ -2058,6 +2059,9 @@ export async function createApplication(
     // The purpose line goes only where the template declares a purpose parameter (R3); the desk form disables
     // the field with a visible hint for a template that does not, so it is never silently dropped there.
     let params: Readonly<Record<string, string>> = {};
+    if (!("purpose" in selected.parameters) && input.purpose.trim() !== "") {
+      return caseOpenError("purpose_not_taken", PURPOSE_NOT_TAKEN);
+    }
     if ("purpose" in selected.parameters) {
       const check = checkPurpose(input.purpose);
       if (!check.ok) return caseOpenError(check.code, check.code === "empty" ? "The case cannot be blank." : "Keep the case to 200 characters or fewer.");
@@ -2345,7 +2349,7 @@ export async function createApplication(
     const committed = (await readIntentRecords(store)).some((entry) => entry.event.tenant === caller.tenant);
     const skipped = await onboardingSkipped(store, caller.tenant, caller.actor.id);
     const caseParam = params.get("case_error");
-    const caseCodes = ["empty", "too_long", "template_required", "template_unknown", "keeper_unavailable", "no_templates", "no_purpose_template", "preflight", "refused", "stale", "unreachable"] as const;
+    const caseCodes = ["empty", "too_long", "template_required", "template_unknown", "keeper_unavailable", "no_templates", "no_purpose_template", "purpose_not_taken", "preflight", "refused", "stale", "unreachable"] as const;
     const caseError = (caseCodes as readonly string[]).includes(caseParam ?? "") ? caseParam : null;
     const caseErrorTextRaw = params.get("case_error_text");
     const templateOptions = await caseTemplateOptions();
@@ -3953,7 +3957,12 @@ export async function createApplication(
       if (reviewStepId === "" && phase === "send") return fail(400, "no_review_target", "Choose which finished work to review first. Nothing was sent.");
       if (reviewStepId !== "" && !reviewable.some((st) => st.step_id === reviewStepId)) return fail(409, "not_finished", "That step has no finished work to review. Nothing was sent.");
     }
-    const agent = deskAgent(reviewAsked);
+    // The case keeper admits a delegate only on a Field Case: say so before anything is sent, not after a refusal.
+    let agent = deskAgent(reviewAsked);
+    if (agent.offered && !reviewAsked && delegatedHandoffConfigured(loaded.config.workshop)) {
+      const kind = await caseDigest(caseKeeper, target.case_id);
+      if (kind.kind === "ok" && kind.value.template_ref !== null && kind.value.template_ref !== FIELD_CASE_TEMPLATE) agent = { offered: false, words: NOT_A_FIELD_CASE };
+    }
     // The case keeper can only start a whole case, so sending starts every step that is waiting in it, not just this one.
     const waitingNow = await caseSteps(caseKeeper, target.case_id);
     if (waitingNow.kind !== "ok") return fail(waitingNow.kind === "refused" || waitingNow.kind === "stale" ? 409 : 502, waitingNow.kind, waitingNow.kind === "stale" ? REFUSED_OLD : waitingNow.words, detailsOf(waitingNow));
@@ -3987,7 +3996,7 @@ export async function createApplication(
       // in this preview exactly as the step itself is.
       const approval = assignmentApprovalOf(loaded.config.workshop);
       const assignmentPreview =
-        delegatedHandoffConfigured(loaded.config.workshop) && approval !== null
+        agent.offered && delegatedHandoffConfigured(loaded.config.workshop) && approval !== null
           ? {
               delegate_principal: loaded.config.workshop?.delegate_principal ?? "",
               domain_meaning: approval.domain_meaning,
@@ -4161,6 +4170,9 @@ export async function createApplication(
    *  operator access stands: a ready operator key with a missing or expired delegate key must
    *  not advertise delegated work the selected connection would refuse. A review keeps the
    *  classic offer (and its expert/workspace checks), as does an unconfigured delegate. */
+  const FIELD_CASE_TEMPLATE = "fde.field_case@1";
+  const NOT_A_FIELD_CASE = "This kind of case cannot take a hand off to a delegate agent. The case keeper only admits one on a Field Case, and Horizon cannot open a Field Case yet. You can add the step and do it yourself.";
+
   function deskAgent(reviewAsked = false): { readonly offered: boolean; readonly words: string } {
     // Evaluated delegation needs no expert/workspace choice: the delegate session and the
     // assignment approval are its whole configuration. Without it, the classic expert offer stands.

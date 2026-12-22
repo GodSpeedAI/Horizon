@@ -1,3 +1,4 @@
+/** @jsxImportSource react */
 /** What the agent given a step is doing, and what it says, marked as its own account. */
 import type { ReactNode } from "react";
 
@@ -23,7 +24,7 @@ export function AgentRun({ run, status = true }: { readonly run: AgentRunView; r
       {run.by === undefined && run.cost === undefined ? null : <p className="muted">{[run.by, run.cost === undefined ? undefined : `cost ${run.cost}`].filter((x) => x !== undefined).join(" · ")}</p>}
       {run.href === undefined ? null : (
         <p>
-          <a href={run.href} data-agent-link>
+          <a href={run.href} target="_blank" rel="noreferrer" data-agent-link>
             Open in Workbench
           </a>
         </p>
