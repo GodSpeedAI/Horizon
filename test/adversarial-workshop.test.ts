@@ -135,7 +135,7 @@ describe("adversarial: the workshop", () => {
     expect(other.kind).toBe("refused");
     if (noModel.kind === "refused") expect(noModel.words).toContain("no AI model set up");
     if (noAgent.kind === "refused") expect(noAgent.words).toContain("not in Workbench");
-    if (other.kind === "refused") expect(other.words).toBe("The workshop answered but would not start this work. Nothing was handed over.");
+    if (other.kind === "refused") expect(other.words).toBe("Workbench answered but would not start this work. Nothing was handed over.");
     for (const r of [noModel, noAgent, other]) {
       noSecret(r);
       expect(JSON.stringify(r)).not.toContain("not answering");
