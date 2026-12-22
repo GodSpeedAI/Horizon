@@ -123,6 +123,10 @@ import { agentRowsOf, agentSearchOf, agentStateOf, WITHHELD_WORDS } from "./ui/d
 import { caseTitle, matches, partsOf, plainWords, sourcesOf, type CaseTemplateOption, type DeskCase, type DeskSettlement, type DecideState, type DecisionCardData, type PanelsData, type DeskState, type HomeState, type SearchResult } from "./ui/desk/model.ts";
 import { confirmedDecision, failedDecision } from "./ui/desk/decision-words.ts";
 import { buildDecide, waitingCount, type CaseApprovals, type HumanStepInput } from "./ui/desk/decide-build.ts";
+import { agentRuns } from "./capabilities/agent-runs.ts";
+import { agentStepOf, agentViewKey, agentViews, withAgentRuns, type DeskRunsDeps } from "./capabilities/desk-runs.ts";
+import { describeAgent, runReader } from "./adapters/workshop-runs.ts";
+import { forPhone, type AgentRunView } from "./ui/desk/agent-run.ts";
 import { conflictLogLines } from "./ui/desk/conflict-model.ts";
 import { addItem, advance as caseAdvance, assignmentBindingGet, assignmentDelegateAdmit, commit as caseCommit, detailsOf, entryOptions, approvalList, caseDigest, caseSteps, decide as caseKeeperDecide, humanTaskComplete, listCases, preflight as casePreflight, reasonOf, runGet, type CaseKeeper, type CaseLine, type RecordDigest, type TemplateLine } from "./adapters/sea-forge-case.ts";
 import { settlementsForCase } from "./adapters/sea-settlements.ts";
@@ -1823,6 +1827,13 @@ export async function createApplication(
 
   // ---- Stage 2: the notebook and the live desk. Notes are the operator's own writing and are not sent to the record keeper. ----
   const deskWho: Who = { tenant: caller.tenant, operator: caller.actor.id };
+  // What agents are doing with handed-over steps, read from Workbench in one batch with backoff.
+  const deskRuns: DeskRunsDeps = {
+    runs: agentRuns(() => (options.now?.() ?? new Date()).getTime()),
+    tenant: caller.tenant,
+    reader: () => (loaded.config.workshop === undefined ? null : runReader(options.workshop?.() ?? workshopAccess(loaded.config.workshop, caller, options.now?.() ?? new Date()))),
+    base: loaded.config.workshop?.url ?? null,
+  };
   const deskDist = resourcePath("dist", "desk");
   let repoNameCache: { at: number; names: string[] } = { at: 0, names: [] };
 
@@ -2215,7 +2226,18 @@ export async function createApplication(
       const overview = await caseDigest(caseKeeper, c.case_id);
       for (const step of waiting) steps.push({ case_id: c.case_id, case_title: await titleOf(c), plan_item_id: step.plan_item_id, name: step.name, last_event_at: step.last_event_at, digest: overview.kind === "ok" ? overview.value.digest : null });
     }
-    return { steps, notices };
+    return { steps: await withStepRuns(steps), notices };
+  }
+
+  /** Only steps a hand-off gave to an agent are asked about, so the others never read as "not reached". */
+  async function withStepRuns(steps: HumanStepInput[]): Promise<HumanStepInput[]> {
+    const handed = new Set((await listConversation(runtime.runtime.store, deskWho)).flatMap((r) => agentStepOf(r) ?? []).map(agentViewKey));
+    const refOf = (s: HumanStepInput) => ({ caseId: s.case_id, planItemId: s.plan_item_id });
+    const views = await agentViews(deskRuns, steps.map(refOf).filter((s) => handed.has(agentViewKey(s))));
+    return steps.map((s) => {
+      const agent = views.get(agentViewKey(refOf(s)));
+      return agent === undefined ? s : { ...s, agent };
+    });
   }
 
   /** A live operator-role passkey is in the ledger (desk or bootstrap enrolment). */
@@ -2714,7 +2736,10 @@ export async function createApplication(
       .slice(-3)
       .map((decision) => `${decision.card_id}:${decision.choice}:${decision.outcome}:${decision.at}`)
       .join(",");
-    return `${lessons.map((lesson) => lesson.lesson_id).join(",")}|${[...holds.keys()].sort().join(",")}|${decisions.length}:${tail}`;
+    // The one read beyond local records: how handed-over steps are doing, itself batched and backed off.
+    const handed = (await listConversation(store, deskWho)).flatMap((row) => agentStepOf(row) ?? []).reverse();
+    const agents = [...(await agentViews(deskRuns, handed)).entries()].map(([step, view]) => `${step}:${view.state}`).join(",");
+    return `${lessons.map((lesson) => lesson.lesson_id).join(",")}|${[...holds.keys()].sort().join(",")}|${decisions.length}:${tail}|${agents}`;
   }
 
   /** The P2 cards the phone snapshot offers (#141 S4): lessons and own case steps, preview pinned, nothing held or blocked. */
@@ -2727,6 +2752,7 @@ export async function createApplication(
       readonly records: readonly { readonly ref: string; readonly expected_digest: string }[];
       readonly reason_required: boolean;
       readonly choices: readonly string[];
+      readonly agent?: AgentRunView;
     }[]
   > {
     try {
@@ -2734,6 +2760,7 @@ export async function createApplication(
       return state.cards
         .filter((card) => (card.kind === "lesson" || card.kind === "human_step") && card.held === null && card.blocked === null)
         .map((card) => ({
+          ...(card.agent === undefined ? {} : { agent: forPhone(card.agent) }),
           card_id: card.id,
           kind: card.kind,
           title: card.title,
@@ -3909,7 +3936,10 @@ export async function createApplication(
               delegate_session_id: loaded.config.workshop?.delegate_session_id ?? "",
             }
           : null;
-      return out({ ok: true, preview: { draft_id: draftId, case_id: target.case_id, case_title: caseTitleNow, step_name: item.name, step_id: handoffStepId(draftId), check: landed ? "This step is already in the case from an earlier try. Sending it again starts it and adds nothing twice." : "The case keeper checked this step against the case and it fits.", plan_precondition: pin, also_starts: alsoStarts, agent, ...(assignmentPreview ? { assignment: assignmentPreview } : {}), review: reviewAsked ? { reviewable } : null } }, headers);
+      const choice = agent.offered && assignmentPreview === null
+        ? await describeAgent(options.workshop?.() ?? workshopAccess(loaded.config.workshop, caller, clock()), { expertId: loaded.config.workshop?.expert_id, workspaceId: loaded.config.workshop?.workspace_id, taskId: loaded.config.workshop?.task_id })
+        : null;
+      return out({ ok: true, preview: { ...(choice === null ? {} : { agent_choice: choice }), draft_id: draftId, case_id: target.case_id, case_title: caseTitleNow, step_name: item.name, step_id: handoffStepId(draftId), check: landed ? "This step is already in the case from an earlier try. Sending it again starts it and adds nothing twice." : "The case keeper checked this step against the case and it fits.", plan_precondition: pin, also_starts: alsoStarts, agent, ...(assignmentPreview ? { assignment: assignmentPreview } : {}), review: reviewAsked ? { reviewable } : null } }, headers);
     }
     const pre = body.plan_precondition;
     if (typeof pre !== "object" || pre === null || typeof (pre as { ref?: unknown }).ref !== "string" || typeof (pre as { expected_digest?: unknown }).expected_digest !== "string") {
@@ -3988,6 +4018,8 @@ export async function createApplication(
       );
     }
     let assigned: { readonly done: boolean; readonly words: string } | null = null;
+    // Shown in Workbench with a way back to this desk.
+    const origin = { caseTitle: caseTitleNow, stepTitle: String(item.name), returnUrl: `${new URL(request.url).origin}/desk` };
     // Evaluated delegation (#226 Route A): when a delegate principal, its session and a complete
     // approval are configured, an agent hand-off admits at SEA, verifies the binding read, is
     // established in the workshop as the delegate, and starts assigned — never `expert.converse`.
@@ -4019,6 +4051,7 @@ export async function createApplication(
           delegateSessionId: workshopConfig.delegate_session_id ?? "",
           ...(workshopConfig.delegate_task_id ? { delegateTaskId: workshopConfig.delegate_task_id } : {}),
           requestId: admitId,
+          origin,
           ...(traceparent === undefined ? {} : { traceparent }),
         },
       );
@@ -4056,7 +4089,7 @@ export async function createApplication(
       });
       const result = handoff.kind === "refused"
         ? { kind: "refused" as const, words: handoff.words }
-        : await assignToAgent(access, { caseId: target.case_id, stepId: sent.value.plan_item_id, expertId: loaded.config.workshop?.expert_id ?? "", workspaceId: loaded.config.workshop?.workspace_id ?? "", ...(loaded.config.workshop?.task_id ? { taskId: loaded.config.workshop.task_id } : {}), message: text, ...(reviewAsked ? { reviews: assignmentId(target.case_id, reviewStepId) } : {}), caseContext: handoff.caseContext, assertedBy: handoff.assertedBy, worldCorroboration: handoff.worldCorroboration, caseStepCorrelation: handoff.caseStepCorrelation, ...(traceparent === undefined ? {} : { traceparent }) });
+        : await assignToAgent(access, { origin, caseId: target.case_id, stepId: sent.value.plan_item_id, expertId: loaded.config.workshop?.expert_id ?? "", workspaceId: loaded.config.workshop?.workspace_id ?? "", ...(loaded.config.workshop?.task_id ? { taskId: loaded.config.workshop.task_id } : {}), message: text, ...(reviewAsked ? { reviews: assignmentId(target.case_id, reviewStepId) } : {}), caseContext: handoff.caseContext, assertedBy: handoff.assertedBy, worldCorroboration: handoff.worldCorroboration, caseStepCorrelation: handoff.caseStepCorrelation, ...(traceparent === undefined ? {} : { traceparent }) });
       assigned = result.kind === "ok" ? { done: true, words: "Given to an agent." } : { done: false, words: result.words };
     }
     if (traceparent !== undefined) await rememberSentTrace(store, caller.tenant, caller.actor.id, draftId, traceparent);
@@ -4497,7 +4530,7 @@ export async function createApplication(
           }
           if (url.pathname === "/desk/conversation" && request.method === "GET") {
             if (page !== null) return agentJson({ rows: agentRowsOf(await listConversation(runtime.runtime.store, deskWho)), withheld: WITHHELD_WORDS }, { "cache-control": "no-store", "x-content-type-options": "nosniff" });
-            return presentedJson({ rows: await observeResults(await listConversation(runtime.runtime.store, deskWho)) }, { "cache-control": "no-store", "x-content-type-options": "nosniff" });
+            return presentedJson({ rows: await withAgentRuns(deskRuns, await observeResults(await listConversation(runtime.runtime.store, deskWho))) }, { "cache-control": "no-store", "x-content-type-options": "nosniff" });
           }
           if (url.pathname === "/desk/conversation/discard" && request.method === "POST") {
             const asked = (await request.json().catch(() => null)) as { row_id?: unknown } | null;

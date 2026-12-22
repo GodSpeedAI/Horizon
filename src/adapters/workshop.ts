@@ -6,6 +6,7 @@
  * stored, exported or put in an error message. The key's expiry comes from the companion `workbench.key.json`
  * (`{sessionId, expiresAt}`), which holds no secret.
  */
+import type { HandoffOrigin } from "./workshop-runs.ts";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { createClient } from "@godspeedai/cognate-client";
 import { createRemoteRuntimeService } from "@godspeedai/cognate-protocol-connect";
@@ -137,6 +138,8 @@ export interface WorkshopCaller {
   /** Start work under a verified Case Assignment. Absent on a connection that cannot: the
    *  evaluated path then refuses at its start stage instead of falling back silently. */
   startAssignedRun?(request: AssignedRunStart): Promise<Json>;
+  /** The rows of one of the workshop's read models. */
+  readRows?(projection: string): Promise<unknown>;
 }
 
 export type Access =
@@ -148,10 +151,11 @@ export type Access =
  *  `service.startRun` with an `assignmentRef` to the assigned-start RPC; agent/input are the
  *  workshop's resolved facts on that path, never Horizon's). The draft's `traceparent` rides the
  *  optional request field on both, through the transport wrapper, which puts it on the W3C header. */
-export function workshopCallerOf(connection: WorkshopConnection): WorkshopCaller {
+export function workshopCallerOf(connection: WorkshopConnection, caller?: Caller): WorkshopCaller {
   const client = connection.client as unknown as WorkshopCaller;
   return {
     invoke: (capability, input, options) => client.invoke(capability, input, options),
+    ...(caller === undefined ? {} : { readRows: async (name: string) => (await connection.service.readProjection(caller, { name })).rows }),
     startAssignedRun: async (request) => {
       const run = await connection.service.startRun(request.caller, {
         agent: "",
@@ -172,7 +176,7 @@ export function workshopAccess(config: WorkshopConfig | undefined, caller: Calle
   if (state.state === "missing" || state.state === "empty" || state.state === "unsafe" || state.state === "expired") return { kind: "not_connected", why: state.state, words: keyWords(state.state) };
   const connection = connectWorkshop(config, caller);
   if (connection === null) return { kind: "not_connected", why: "missing", words: keyWords("missing") };
-  return { kind: "ready", client: workshopCallerOf(connection) };
+  return { kind: "ready", client: workshopCallerOf(connection, caller) };
 }
 
 /** The provisionable actorId form a delegate principal must take (#226 R3; SEA refuses any other). */
@@ -315,7 +319,7 @@ export function trackWorkshopService(service: RuntimeService): { readonly servic
 }
 
 /** Runs one workshop call with a time limit. */
-async function guarded<T>(work: Promise<T>, timeoutMs: number): Promise<T> {
+export async function guarded<T>(work: Promise<T>, timeoutMs: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const limit = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error("__slow__")), timeoutMs);
@@ -428,6 +432,7 @@ export interface AssignRequest {
   readonly caseStepCorrelation?: string;
   /** The draft's W3C `traceparent` (SEA-Forge#142); absent or malformed sends nothing extra. */
   readonly traceparent?: string;
+  readonly origin?: HandoffOrigin;
 }
 
 /**
@@ -442,6 +447,7 @@ export async function assign(access: Access, request: AssignRequest): Promise<Wo
   try {
     const result = await guarded(access.client.invoke("expert.converse", {
       id, requestId: id, expertId: request.expertId, workspaceId: request.workspaceId, message: request.message,
+      ...(request.origin ? { origin: request.origin } : {}),
       ...(request.taskId ? { taskId: request.taskId } : {}),
       ...(request.reviews ? { reviews: request.reviews } : {}),
       ...(request.caseContext ? {
@@ -574,6 +580,7 @@ export interface DelegatedStepInput {
    *  start, and reused on a retry of the same draft. Absent or malformed sends nothing extra. */
   readonly traceparent?: string;
   readonly timeoutMs?: number;
+  readonly origin?: HandoffOrigin;
 }
 
 export interface DelegatedStepDeps {
@@ -673,6 +680,7 @@ export async function handOffDelegatedStep(deps: DelegatedStepDeps, input: Deleg
     await guarded(deps.access.client.invoke("session.caseAssignment.admit", {
       assignmentRef,
       sessionId: input.delegateSessionId,
+      ...(input.origin ? { origin: input.origin } : {}),
       ...(input.delegateTaskId !== undefined && input.delegateTaskId !== "" ? { taskId: input.delegateTaskId } : {}),
     } as unknown as Json, traceOptions), input.timeoutMs ?? DEFAULT_WORKSHOP_TIMEOUT_MS);
   } catch (error) {

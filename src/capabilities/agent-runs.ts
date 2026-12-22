@@ -1,0 +1,136 @@
+/**
+ * Reads how the agents given steps are doing, in one batch, and turns it into what a person is told.
+ * Kept in memory only, so that a Workbench that stops answering leaves the last known state on screen
+ * with its age. A read that fails is never turned into a failed run.
+ */
+import type { AgentRunState, AgentRunView } from "../ui/desk/agent-run.ts";
+
+export interface StepRef {
+  readonly caseId: string;
+  readonly planItemId: string;
+}
+
+/** One entry of Workbench's `case.handoff.status`. */
+export interface RunEntry extends StepRef {
+  readonly state: string;
+  readonly needs?: string;
+  readonly agent?: string;
+  readonly model?: string;
+  readonly workspace?: string;
+  readonly answer?: string;
+  readonly answerTruncated?: boolean;
+  readonly reason?: string;
+  readonly cost?: { readonly usd: number };
+  readonly link: string;
+}
+
+export type ReadRuns = (steps: readonly StepRef[]) => Promise<readonly RunEntry[] | null>;
+
+export const BATCH = 50;
+const FIRST_WAIT_MS = 2_000;
+const BUSY_WAIT_MS = 30_000;
+const SETTLED_WAIT_MS = 60_000;
+
+interface Known {
+  entry: RunEntry | null;
+  readAt: number;
+  dueAt: number;
+  /** Reads in a row that brought nothing new, or failed. */
+  quiet: number;
+  failing: boolean;
+}
+
+const keyOf = (s: StepRef): string => `${s.caseId}\u0000${s.planItemId}`;
+const settled = (state: string): boolean => state === "answered" || state === "failed" || state === "cancelled" || state === "not-found";
+const backoff = (quiet: number, cap: number): number => Math.min(FIRST_WAIT_MS * 2 ** Math.min(quiet, 8), cap);
+
+export function agentRuns(now: () => number) {
+  const known = new Map<string, Known>();
+
+  return async function read(tenant: string, steps: readonly StepRef[], reader: ReadRuns | null): Promise<(step: StepRef) => { entry: RunEntry | null; age: number | null; failing: boolean } | undefined> {
+    const at = now();
+    const key = (s: StepRef): string => `${tenant}\u0000${keyOf(s)}`;
+    const wanted = [...new Map(steps.map((s) => [key(s), s])).values()];
+    const due = wanted.filter((s) => (known.get(key(s))?.dueAt ?? 0) <= at).slice(0, BATCH);
+    if (due.length > 0) {
+      let entries: readonly RunEntry[] | null = null;
+      try {
+        entries = reader === null ? null : await reader(due.map(({ caseId, planItemId }) => ({ caseId, planItemId })));
+      } catch {
+        entries = null;
+      }
+      const byStep = new Map((entries ?? []).map((e) => [keyOf(e), e]));
+      for (const step of due) {
+        const before = known.get(key(step));
+        const entry = byStep.get(keyOf(step));
+        if (entry === undefined) {
+          const quiet = before?.failing === true ? before.quiet + 1 : 0;
+          known.set(key(step), { entry: before?.entry ?? null, readAt: before?.readAt ?? at, dueAt: at + backoff(quiet, SETTLED_WAIT_MS), quiet, failing: true });
+          continue;
+        }
+        const quiet = before?.entry?.state === entry.state && !before.failing ? before.quiet + 1 : 0;
+        const wait = settled(entry.state) ? SETTLED_WAIT_MS : backoff(quiet, BUSY_WAIT_MS);
+        known.set(key(step), { entry, readAt: at, dueAt: at + wait, quiet, failing: false });
+      }
+      while (known.size > 1_000) known.delete(known.keys().next().value!);
+    }
+    return (step) => {
+      const k = known.get(key(step));
+      return k === undefined ? undefined : { entry: k.entry, age: k.entry === null ? null : at - k.readAt, failing: k.failing };
+    };
+  };
+}
+
+const LABEL: Readonly<Record<AgentRunState, string>> = {
+  queued: "Agent not started",
+  working: "Agent working",
+  waiting: "Agent needs you",
+  answered: "Agent answered",
+  failed: "Agent failed",
+  cancelled: "Agent stopped",
+  uncertain: "Check the agent's work",
+  unreachable: "Workbench not reached",
+};
+
+function sentence(entry: RunEntry, state: AgentRunState): string {
+  switch (state) {
+    case "queued": return "The agent has the step and has not started on it yet.";
+    case "working": return "The agent is working on the step.";
+    case "waiting": return `The agent is waiting for you. ${entry.needs ?? "Open it in Workbench."}`;
+    case "answered": return "The agent has answered. That is its own account: check it before you mark the step done.";
+    case "failed": return `The agent failed. ${entry.reason ?? "Workbench recorded no reason."} You can do the step yourself, or open it in Workbench to try again.`;
+    case "cancelled": return "The agent was stopped before it finished.";
+    case "uncertain": return `The agent was interrupted, and what its last action did is not known. ${entry.needs ?? "Check it in Workbench."}`;
+    case "unreachable": return "Workbench cannot be reached, so how the agent is doing is not known.";
+  }
+}
+
+const ageWords = (ms: number): string => (ms < 60_000 ? "under a minute ago" : ms < 3_600_000 ? `${Math.floor(ms / 60_000)} min ago` : `${Math.floor(ms / 3_600_000)} h ago`);
+
+const isState = (s: string): s is AgentRunState => Object.hasOwn(LABEL, s) && s !== "unreachable";
+
+/**
+ * The view of one step, or nothing when there is no agent run to speak of. `base` is where Workbench
+ * opens from this surface (`http://127.0.0.1:…` on the desk, `/workbench` on a phone), or null.
+ */
+export function agentRunView(found: { entry: RunEntry | null; age: number | null; failing: boolean } | undefined, base: string | null): AgentRunView | undefined {
+  if (found === undefined) return undefined;
+  const { entry, failing } = found;
+  if (entry === null) return failing ? { state: "unreachable", label: LABEL.unreachable, words: sentence({ caseId: "", planItemId: "", state: "", link: "" }, "unreachable") } : undefined;
+  if (!isState(entry.state)) return undefined;
+  const state = entry.state;
+  const by = [entry.agent, entry.model, entry.workspace === undefined ? undefined : `folder ${entry.workspace}`].filter((x) => x !== undefined && x !== "").join(" · ");
+  // Only a place inside Workbench is linked: the other product does not choose the host.
+  const href = base !== null && /^#handoffs\/[^\s"'<>]+$/.test(entry.link) ? `${base.replace(/\/+$/, "")}/${entry.link}` : undefined;
+  return {
+    state,
+    label: LABEL[state],
+    words: sentence(entry, state),
+    ...(typeof entry.answer === "string" && entry.answer !== "" ? { answer: entry.answer.slice(0, 4_000) } : {}),
+    ...(entry.answerTruncated === true ? { answerCut: true } : {}),
+    ...(by === "" ? {} : { by }),
+    ...(typeof entry.cost?.usd === "number" ? { cost: `$${entry.cost.usd.toFixed(entry.cost.usd > 0 && entry.cost.usd < 0.01 ? 4 : 2)}` } : {}),
+    ...(href === undefined ? {} : { href }),
+    ...(failing ? { stale: `Workbench cannot be reached. This is what it said ${ageWords(found.age ?? 0)}.` } : {}),
+  };
+}

@@ -31,6 +31,8 @@ export interface HandoffPreview {
   readonly check: string;
   readonly plan_precondition: { readonly ref: string; readonly expected_digest: string };
   readonly agent: { readonly offered: boolean; readonly words: string };
+  /** Who would take the step, by name, when Workbench could be asked. */
+  readonly agent_choice?: { readonly agent: string; readonly model: string; readonly folder: string; readonly task: string };
   /** Other steps already waiting in the case. Sending starts the whole case, so these start too. The send carries their ids back, and a different set is refused. */
   readonly also_starts?: readonly { readonly step_id: string; readonly name: string }[];
   /** Set when the step is a review: the steps with finished work that it can check. */
@@ -166,6 +168,18 @@ export function HandoffPreviewCard({ pv, assign, outOfDate, busy, onCancel, onCo
         </dd>
         <dt>Agent</dt>
         <dd>{pv.agent.offered ? (assign ? "Yes, an agent will also take it" : "No, it stays with you") : pv.agent.words}</dd>
+        {assign && pv.agent.offered && pv.agent_choice ? (
+          <>
+            <dt>Agent</dt>
+            <dd>{pv.agent_choice.agent}</dd>
+            <dt>Model</dt>
+            <dd>{pv.agent_choice.model}</dd>
+            <dt>Folder</dt>
+            <dd>{pv.agent_choice.folder}</dd>
+            <dt>Task</dt>
+            <dd>{pv.agent_choice.task}</dd>
+          </>
+        ) : null}
         {assign && pv.assignment && !pv.review ? (
           <>
             <dt>Agent delegate</dt>

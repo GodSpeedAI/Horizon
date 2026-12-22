@@ -1,0 +1,104 @@
+// What the desk says of an agent given a step: read live, never stored, a claim until the case keeper
+// says the step finished, and "not reached" rather than "failed" when Workbench does not answer.
+import { describe, expect, test } from "bun:test";
+
+import { agentRuns, agentRunView, type ReadRuns, type RunEntry } from "../src/capabilities/agent-runs.ts";
+import { withAgentRuns, type DeskRunsDeps } from "../src/capabilities/desk-runs.ts";
+import { forPhone } from "../src/ui/desk/agent-run.ts";
+import { rowMark } from "../src/ui/desk/Conversation.tsx";
+import type { ConversationRow } from "../src/ui/desk/conversation-model.ts";
+
+const step = { caseId: "c1", planItemId: "s1" };
+const entry = (state: string, more: Partial<RunEntry> = {}): RunEntry => ({ ...step, state, link: "#handoffs/c1/s1", ...more });
+
+const handed = (result: "unseen" | "done" = "unseen", given: "done" | "refused" = "done"): ConversationRow => ({
+  row_id: "r1", at: "2026-01-01T00:00:00Z", source: "you", kind: "handoff", words: "Add the report", outcome: "Handed off.", status: "done",
+  refs: { case_id: "c1", step_id: "s1" },
+  stages: [
+    { name: "Sent", status: "done", words: "The step was added to the case." },
+    { name: "Given to an agent", status: given, words: "An agent has the step." },
+    { name: "Result seen", status: result, words: "Not seen yet." },
+  ],
+});
+
+function desk(reader: ReadRuns | null, clock = { at: 0 }): DeskRunsDeps & { clock: { at: number }; read: { value: ReadRuns | null } } {
+  const read = { value: reader };
+  return { runs: agentRuns(() => clock.at), tenant: "local", reader: () => read.value, base: "http://127.0.0.1:3290", clock, read };
+}
+
+describe("the row of a step given to an agent", () => {
+  const cases: readonly [string, Partial<RunEntry>, string, string, string][] = [
+    ["queued", {}, "Agent not started", "unseen", "has not started"],
+    ["working", {}, "Agent working", "unseen", "is working"],
+    ["waiting", { needs: "An approval in Workbench." }, "Agent needs you", "partial", "An approval in Workbench."],
+    ["answered", { answer: "Added it." }, "Agent answered", "partial", "its own account"],
+    ["failed", { reason: "The model was not found." }, "Agent failed", "refused", "The model was not found."],
+    ["cancelled", {}, "Agent stopped", "refused", "stopped"],
+    ["uncertain", {}, "Check the agent's work", "partial", "not known"],
+  ];
+  for (const [state, more, label, tone, words] of cases) {
+    test(`${state} reads as "${label}", never as Done`, async () => {
+      const [row] = await withAgentRuns(desk(async () => [entry(state, more)]), [handed()]);
+      expect(rowMark(row!)).toEqual({ status: tone as never, word: label });
+      const given = row!.stages!.find((g) => g.name === "Given to an agent")!;
+      expect(given.words).toContain(words);
+      expect(given.status).toBe(state === "failed" || state === "cancelled" ? "refused" : "done");
+      expect(row!.agent!.href).toBe("http://127.0.0.1:3290/#handoffs/c1/s1");
+    });
+  }
+
+  test("Done appears only when the case keeper shows the step finished", async () => {
+    const [finished] = await withAgentRuns(desk(async () => [entry("answered", { answer: "Added it." })]), [handed("done")]);
+    expect(rowMark(finished!)).toEqual({ status: "done", word: "Done" });
+    expect(finished!.agent!.answer).toBe("Added it.");
+    expect(rowMark(handed())).toEqual({ status: "unseen", word: "Sent, not finished" });
+  });
+
+  test("a send that could not say whether it arrived shows what Workbench knows", async () => {
+    const [row] = await withAgentRuns(desk(async () => [entry("working")]), [handed("unseen", "refused")]);
+    expect(row!.stages!.find((g) => g.name === "Given to an agent")!.status).toBe("done");
+    const [unknown] = await withAgentRuns(desk(async () => [entry("not-found")]), [handed("unseen", "refused")]);
+    expect(unknown!.agent).toBeUndefined();
+    expect(unknown!.stages![1]!.status).toBe("refused");
+  });
+});
+
+describe("reading Workbench", () => {
+  test("a Workbench that stops answering keeps the last state with its age, and is never a failed agent", async () => {
+    const d = desk(async () => [entry("working")]);
+    await withAgentRuns(d, [handed()]);
+    d.read.value = async () => { throw new Error("connection refused"); };
+    d.clock.at = 5 * 60_000;
+    const [row] = await withAgentRuns(d, [handed()]);
+    expect(row!.agent).toMatchObject({ state: "working", label: "Agent working" });
+    expect(row!.agent!.stale).toBe("Workbench cannot be reached. This is what it said 5 min ago.");
+  });
+
+  test("with nothing ever read it says so", async () => {
+    const [row] = await withAgentRuns(desk(null), [handed()]);
+    expect(row!.agent).toMatchObject({ state: "unreachable" });
+    expect(rowMark(row!).word).toBe("Workbench not reached");
+    expect(row!.stages![1]!.words).toBe("An agent has the step.");
+  });
+
+  test("one batched read, spaced out while nothing changes and rare once settled", async () => {
+    const asked: number[] = [];
+    const clock = { at: 0 };
+    let state = "working";
+    const d = desk(async (steps) => { asked.push(clock.at); return steps.map((s) => ({ ...entry(state), ...s })); }, clock);
+    const rows = [handed()];
+    for (; clock.at <= 120_000; clock.at += 5_000) await withAgentRuns(d, rows);
+    expect(asked.length).toBeLessThan(10);
+    state = "answered";
+    const before = asked.length;
+    for (; clock.at <= 420_000; clock.at += 5_000) await withAgentRuns(d, rows);
+    expect(asked.length - before).toBeLessThanOrEqual(6);
+  });
+
+  test("only a place inside Workbench is linked, and a phone never gets the desk's own address", () => {
+    const found = (link: string) => agentRunView({ entry: entry("working", { link }), age: 0, failing: false }, "http://127.0.0.1:3290")!;
+    expect(found("https://evil.test/").href).toBeUndefined();
+    expect(found("javascript:alert(1)").href).toBeUndefined();
+    expect(forPhone(found("#handoffs/c1/s1")).href).toBe("/workbench/#handoffs/c1/s1");
+  });
+});
