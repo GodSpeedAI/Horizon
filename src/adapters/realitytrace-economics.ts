@@ -29,7 +29,7 @@ export interface RunResult {
   readonly stdout: string;
   readonly stderr: string;
   readonly error?: string;
-  /** The runner was stopped before this command could start, so the rest of a read must not be attempted. */
+  /** `stop()` or the time limit ended the command, or a stopped runner refused it: there is no answer to read, and the rest of a read must not be attempted. */
   readonly closed?: boolean;
 }
 export type Runner = (bin: string, args: readonly string[], env: Record<string, string>) => RunResult | Promise<RunResult>;
@@ -41,44 +41,37 @@ const MAX_BUFFER_BYTES = 512 * 1024 * 1024;
 
 /** A runner that can be shut: `stop` ends the commands in flight and refuses every later one. */
 export type StoppableRunner = Runner & {
-  /** Stop every command still in flight, with anything it started. They only read, so nothing is left half-written. Returns how many were stopped. */
+  /** Stop every command not yet settled, with anything it started. They only read, so nothing is left half-written. Returns how many were stopped. */
   stop(): number;
 };
 
 const CLOSING = "the desk is closing";
 
-/** The real runner; `timeoutMs` exists so a test can prove a hung binary is stopped without waiting a minute. */
+/** How long a killed group is waited for before its command settles anyway (dead processes nobody has collected yet still count as members). */
+const GROUP_WAIT = { tries: 200, ms: 5 };
+
+/**
+ * The real runner; `timeoutMs` exists so a test can prove a hung binary is stopped without waiting a minute.
+ *
+ * One owner per command: each runs in its own process group and is tracked from spawn until it settles, which is when its direct child
+ * has exited, its pipes are closed and nothing is left in the group. So `stop()` and the time limit still reach a descendant that
+ * outlived the direct child. The outcome is decided once, at settlement: an answer, or why there is none.
+ */
 export const makeSpawnRunner = (timeoutMs = 60_000, maxBuffer = MAX_BUFFER_BYTES): StoppableRunner => {
-  // Each command runs in its own process group, so a stop reaches what it started as well as itself.
-  const liveReads = new Set<number>();
+  /** The commands not yet settled: each entry ends one, and answers whether it was this call that did. */
+  const unsettled = new Set<(reason: string) => boolean>();
   let stopped = false;
+  const none = (error: string, closed: boolean): RunResult => ({ status: null, stdout: "", stderr: "", error, ...(closed ? { closed } : {}) });
   const run: Runner = (bin, args, env) => new Promise<RunResult>((resolve) => {
     if (stopped) {
-      resolve({ status: null, stdout: "", stderr: "", error: CLOSING, closed: true });
+      resolve(none(CLOSING, true));
       return;
     }
-    let settled = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const finish = (res: RunResult) => {
-      if (settled) return;
-      settled = true;
-      if (timer !== null) clearTimeout(timer);
-      resolve(res);
-    };
-
-    let child;
-    let untrack = () => {};
+    let child: ReturnType<typeof spawn>;
     try {
       child = spawn(bin, [...args], { env, stdio: ["ignore", "pipe", "pipe"], detached: true });
-      const pid = child.pid;
-      if (pid !== undefined) {
-        liveReads.add(pid);
-        untrack = () => {
-          liveReads.delete(pid);
-        };
-      }
     } catch (err) {
-      finish({ status: null, stdout: "", stderr: "", error: err instanceof Error ? err.message : String(err) });
+      resolve(none(err instanceof Error ? err.message : String(err), false));
       return;
     }
 
@@ -86,87 +79,91 @@ export const makeSpawnRunner = (timeoutMs = 60_000, maxBuffer = MAX_BUFFER_BYTES
     const stderrChunks: Buffer[] = [];
     let stdoutBytes = 0;
     let stderrBytes = 0;
-    let forcedError: string | null = null;
+    let failure: { readonly reason: string; readonly closed: boolean } | null = null;
+    let code: number | null = null;
+    let exited = false;
+    let drained = false;
+    let settling = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
 
-    const killGroup = () => {
+    /** Signals the whole group; false when nothing is left in it. */
+    const signalGroup = (signal: "SIGKILL" | 0): boolean => {
+      if (child.pid === undefined) return false;
       try {
-        if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL");
-        else child.kill("SIGKILL");
+        process.kill(-child.pid, signal);
+        return true;
       } catch {
-        // Already gone.
+        return false;
       }
     };
 
-    const killWith = (error: string) => {
-      if (forcedError !== null || settled) return;
-      forcedError = error;
+    const finish = (result: RunResult) => {
       if (timer !== null) clearTimeout(timer);
+      unsettled.delete(cutShort);
+      resolve(result);
+    };
+
+    const settle = () => {
+      // Pipes destroyed by a failure count as closed.
+      if (settling || !exited || !(drained || failure !== null)) return;
+      settling = true;
+      if (timer !== null) clearTimeout(timer);
+      signalGroup("SIGKILL"); // whatever the command left behind
+      const whenGroupGone = (tries: number) => {
+        if (tries > 0 && signalGroup(0)) {
+          setTimeout(() => whenGroupGone(tries - 1), GROUP_WAIT.ms);
+          return;
+        }
+        finish(failure !== null ? none(failure.reason, failure.closed) : { status: code, stdout: Buffer.concat(stdoutChunks).toString("utf8"), stderr: Buffer.concat(stderrChunks).toString("utf8") });
+      };
+      whenGroupGone(GROUP_WAIT.tries);
+    };
+
+    const fail = (reason: string, closed: boolean): boolean => {
+      if (failure !== null) return false;
+      failure = { reason, closed };
       child.stdout?.destroy();
       child.stderr?.destroy();
-      killGroup();
+      signalGroup("SIGKILL");
+      settle();
+      return true;
     };
+    const cutShort = (reason: string) => fail(reason, true);
+    unsettled.add(cutShort);
 
-    timer = timeoutMs > 0
-      ? setTimeout(() => killWith("ETIMEDOUT"), timeoutMs)
-      : null;
+    if (timeoutMs > 0) timer = setTimeout(() => cutShort("ETIMEDOUT"), timeoutMs);
 
     child.stdout?.on("data", (chunk: Buffer) => {
-      if (forcedError !== null) return;
+      if (failure !== null) return;
       stdoutBytes += chunk.length;
-      if (stdoutBytes > maxBuffer) {
-        killWith("stdout maxBuffer length exceeded");
-        return;
-      }
-      stdoutChunks.push(chunk);
+      if (stdoutBytes > maxBuffer) fail("stdout maxBuffer length exceeded", false);
+      else stdoutChunks.push(chunk);
     });
 
     child.stderr?.on("data", (chunk: Buffer) => {
-      if (forcedError !== null) return;
+      if (failure !== null) return;
       stderrBytes += chunk.length;
-      if (stderrBytes > maxBuffer) {
-        killWith("stderr maxBuffer length exceeded");
-        return;
-      }
-      stderrChunks.push(chunk);
+      if (stderrBytes > maxBuffer) fail("stderr maxBuffer length exceeded", false);
+      else stderrChunks.push(chunk);
     });
 
-    child.on("error", (err) => {
-      untrack();
-      finish({ status: null, stdout: "", stderr: "", error: err.message });
-    });
-
+    child.on("error", (err) => finish(none(err.message, false)));
     child.on("exit", () => {
-      untrack();
-      if (forcedError !== null) {
-        finish({ status: null, stdout: "", stderr: "", error: forcedError });
-      }
+      exited = true;
+      settle();
     });
-
-    child.on("close", (code) => {
-      if (forcedError !== null) {
-        finish({ status: null, stdout: "", stderr: "", error: forcedError });
-        return;
-      }
-      finish({
-        status: code,
-        stdout: Buffer.concat(stdoutChunks).toString("utf8"),
-        stderr: Buffer.concat(stderrChunks).toString("utf8"),
-      });
+    child.on("close", (status) => {
+      exited = true;
+      drained = true;
+      code = status;
+      settle();
     });
   });
   return Object.assign(run, {
     stop(): number {
       stopped = true;
       let count = 0;
-      for (const pid of liveReads) {
-        try {
-          process.kill(-pid, "SIGKILL");
-          count += 1;
-        } catch {
-          // already gone
-        }
-      }
-      liveReads.clear();
+      for (const end of [...unsettled]) if (end(CLOSING)) count += 1;
       return count;
     },
   });
@@ -184,7 +181,10 @@ function explain(error: string): string {
   return brief(error);
 }
 
-export function realityTraceEconomics(config: EconomicsConfig | undefined, run: Runner = spawnRunner, pathExists: PathExists = existsSync): EconomicsSource {
+/** Told of every repository a listing names, including those the view then leaves out. */
+export type ListedSink = (repos: readonly { readonly repo_id: string; readonly path: string | null }[]) => void;
+
+export function realityTraceEconomics(config: EconomicsConfig | undefined, run: Runner = spawnRunner, pathExists: PathExists = existsSync, onListed: ListedSink = () => {}): EconomicsSource {
   return {
     async read(): Promise<EconomicsReadout> {
       if (!config) return { state: "not_configured" };
@@ -192,11 +192,12 @@ export function realityTraceEconomics(config: EconomicsConfig | undefined, run: 
       if (config.data_home) env.XDG_DATA_HOME = config.data_home;
       if (config.state_home) env.XDG_STATE_HOME = config.state_home;
 
-      let closed = false;
+      /** A command with no answer ends the whole read: a partial one would be shown as `ok` or `empty`. */
+      class ReadCut extends Error {}
       const call = async (args: string[]): Promise<{ ok: true; json: unknown } | { ok: false; message: string }> => {
         assertReadOnly(args);
         const result = await run(config.realitytrace_bin, args, env);
-        if (result.closed) closed = true;
+        if (result.closed) throw new ReadCut(`realitytrace ${args.slice(0, 2).join(" ")}: ${explain(result.error ?? CLOSING)}`);
         if (result.error) return { ok: false, message: `realitytrace ${args.slice(0, 2).join(" ")}: ${explain(result.error)}` };
         if (result.status !== 0) return { ok: false, message: `realitytrace ${args.slice(0, 2).join(" ")} failed (exit ${result.status}): ${brief(result.stderr || result.stdout)}` };
         try {
@@ -206,42 +207,49 @@ export function realityTraceEconomics(config: EconomicsConfig | undefined, run: 
         }
       };
 
-      const listed = await call(["repo", "list", "--json"]);
-      if (!listed.ok) return { state: "unavailable", message: listed.message };
-      if (!isObject(listed.json) || !Array.isArray(listed.json.repos)) return { state: "unavailable", message: "realitytrace repo list answered in a shape Horizon does not know, so nothing is shown from it" };
-      const all = listed.json.repos;
-      const enrolled = all.filter(isObject).filter((repo) => typeof repo.repo_id === "string" && (repo.state === undefined || repo.state === "enrolled"));
-      const present = enrolled.filter((repo) => typeof repo.filesystem_path !== "string" || pathExists(repo.filesystem_path));
-      const skipped = { without_agent_activity: 0, missing_folder: enrolled.length - present.length };
+      const readAll = async (): Promise<EconomicsReadout> => {
+        const listed = await call(["repo", "list", "--json"]);
+        if (!listed.ok) return { state: "unavailable", message: listed.message };
+        if (!isObject(listed.json) || !Array.isArray(listed.json.repos)) return { state: "unavailable", message: "realitytrace repo list answered in a shape Horizon does not know, so nothing is shown from it" };
+        const all = listed.json.repos;
+      onListed(all.filter(isObject).filter((repo) => typeof repo.repo_id === "string").map((repo) => ({ repo_id: repo.repo_id as string, path: typeof repo.filesystem_path === "string" ? repo.filesystem_path : null })));
+        const enrolled = all.filter(isObject).filter((repo) => typeof repo.repo_id === "string" && (repo.state === undefined || repo.state === "enrolled"));
+        const present = enrolled.filter((repo) => typeof repo.filesystem_path !== "string" || pathExists(repo.filesystem_path));
+        const skipped = { without_agent_activity: 0, missing_folder: enrolled.length - present.length };
 
-      const repos: EconomicsRepo[] = [];
-      for (const repo of present) {
-        const repo_id = repo.repo_id as string;
-        const path = typeof repo.filesystem_path === "string" ? repo.filesystem_path : null;
-        const ledger = await call(["ledger", "export", "--repo", repo_id, "--json"]);
-        if (!ledger.ok) {
-          repos.push({ repo_id, path, model: null, error: ledger.message });
-          continue;
+        const repos: EconomicsRepo[] = [];
+        for (const repo of present) {
+          const repo_id = repo.repo_id as string;
+          const path = typeof repo.filesystem_path === "string" ? repo.filesystem_path : null;
+          const ledger = await call(["ledger", "export", "--repo", repo_id, "--json"]);
+          if (!ledger.ok) {
+            repos.push({ repo_id, path, model: null, error: ledger.message });
+            continue;
+          }
+          const rows = rowsOf(ledger.json);
+          if (rows === null) {
+            repos.push({ repo_id, path, model: null, error: "realitytrace ledger export answered in a shape Horizon does not know, so nothing is shown from it" });
+            continue;
+          }
+          if (economicsModel(rows, []).audit.agent_events === 0) {
+            skipped.without_agent_activity += 1;
+            continue;
+          }
+          // Residuals are a bonus: a failed projection export leaves them empty and says so, it never hides the ledger.
+          const projection = await call(["projections", "export", "--repo", repo_id, "--canonical-json"]);
+          const residualRows = projection.ok ? rowsOf(projection.json) : null;
+          const model = economicsModel(rows, residualRows ?? []);
+          const error = !projection.ok ? `${projection.message} (residuals unavailable)` : residualRows === null ? "unavailable: unexpected answer from the record keeper (residuals unavailable)" : null;
+          repos.push({ repo_id, path, model, error });
         }
-        const rows = rowsOf(ledger.json);
-        if (rows === null) {
-          repos.push({ repo_id, path, model: null, error: "realitytrace ledger export answered in a shape Horizon does not know, so nothing is shown from it" });
-          continue;
-        }
-        if (economicsModel(rows, []).audit.agent_events === 0) {
-          skipped.without_agent_activity += 1;
-          continue;
-        }
-        // Residuals are a bonus: a failed projection export leaves them empty and says so, it never hides the ledger.
-        const projection = await call(["projections", "export", "--repo", repo_id, "--canonical-json"]);
-        const residualRows = projection.ok ? rowsOf(projection.json) : null;
-        const model = economicsModel(rows, residualRows ?? []);
-        const error = !projection.ok ? `${projection.message} (residuals unavailable)` : residualRows === null ? "unavailable: unexpected answer from the record keeper (residuals unavailable)" : null;
-        repos.push({ repo_id, path, model, error });
+        return { state: repos.some((repo) => repo.model !== null) ? "ok" : "empty", repos, skipped };
+      };
+      try {
+        return await readAll();
+      } catch (error) {
+        if (error instanceof ReadCut) return { state: "unavailable", message: error.message };
+        throw error;
       }
-      // A read cut short by a shutdown is not a short answer: none of it is shown.
-      if (closed) return { state: "unavailable", message: CLOSING };
-      return { state: repos.some((repo) => repo.model !== null) ? "ok" : "empty", repos, skipped };
     },
   };
 }

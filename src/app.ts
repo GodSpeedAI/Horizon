@@ -611,7 +611,16 @@ export async function createApplication(
   const fdePaths: FdeSourcePaths = options.fdeSources ?? fdePathsFromEnv(process.env);
   // Every RealityTrace read of this application goes through one runner, so `close` can stop them and refuse later ones.
   const recordRuns = makeSpawnRunner();
-  const economics = options.economics ?? realityTraceEconomics(economicsFromEnv(process.env, loaded.config.economics), recordRuns);
+  /**
+   * Every repository any listing has named since the desk started. Names only accumulate: a later listing that is shorter, refused or
+   * late removes nothing, so what was ever hidden stays hidden whatever order the listings finish in.
+   */
+  const knownRepos = new Map<string, { readonly path: string | null }>();
+  const remember = (repos: readonly { readonly repo_id: string; readonly path: string | null }[]): void => {
+    for (const repo of repos) knownRepos.set(JSON.stringify([repo.repo_id, repo.path]), repo);
+  };
+  const knownRepoNames = (): string[] => namesOfRepos([...knownRepos.values()]);
+  const economics = options.economics ?? realityTraceEconomics(economicsFromEnv(process.env, loaded.config.economics), recordRuns, fileExists, remember);
   const world = loadWorld(loaded.config.world_ref);
   const research = await observeResearch(loaded.config.research_command);
   const caller: Caller = { actor: loaded.operator.principal, tenant: loaded.operator.tenant };
@@ -1746,7 +1755,27 @@ export async function createApplication(
   const rtBin = economicsConfig?.realitytrace_bin ?? "realitytrace";
   const recordSources: readonly RecordSource[] =
     loaded.config.records?.sources ?? (economicsConfig ? [{ name: "default", kind: "personal", ...(economicsConfig.data_home ? { data_home: economicsConfig.data_home } : {}), ...(economicsConfig.state_home ? { state_home: economicsConfig.state_home } : {}) }] : []);
-  const readerFor = options.recordReader ?? ((source: RecordSource) => recordReader(source, rtBin, recordRuns));
+  const openReader = options.recordReader ?? ((source: RecordSource) => recordReader(source, rtBin, recordRuns));
+
+  /** A record keeper whose listings are remembered; there is no other way to ask one. */
+  const readerFor = (source: RecordSource): RecordReader => {
+    const reader = openReader(source);
+    return {
+      async repos() {
+        const listed = await reader.repos();
+        if (listed.ok) remember(listed.repos);
+        return listed;
+      },
+      ledger: (repoId) => reader.ledger(repoId),
+      verify: (repoId) => reader.verify(repoId),
+    };
+  };
+  /** The cost read lists repositories too. */
+  const readCost = async () => {
+    const readout = await economics.read();
+    if (readout.state === "ok" || readout.state === "empty") remember(readout.repos);
+    return readout;
+  };
   const deskTimeZone = loaded.config.ui?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   /** The Presenting key: created once (32 random bytes, mode 0600) if the setup script has not made it. Never printed. */
@@ -1763,17 +1792,11 @@ export async function createApplication(
     return new Intl.DateTimeFormat("en-CA", { timeZone: deskTimeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(clock());
   }
 
-  /** The repositories each record keeper last listed. One that does not answer keeps its entry, so its names stay hidden. */
-  const knownRepos = new Map<RecordSource, readonly { repo_id: string; path: string | null }[]>();
-  const knownRepoNames = (): string[] => namesOfRepos([...knownRepos.values()].flat());
-
   async function compareData(params: URLSearchParams): Promise<{ props: ComparePageProps; view: CompareView | null; repoNames: string[]; labels: RunLabel[] }> {
     const sourceName = params.get("source") ?? recordSources[0]?.name ?? null;
     const source = recordSources.find((candidate) => candidate.name === sourceName) ?? null;
-    for (const each of recordSources) {
-      const listed = await readerFor(each).repos();
-      if (listed.ok) knownRepos.set(each, listed.repos);
-    }
+    // Ask every record keeper, so the names of all of them are known before any is shown.
+    for (const each of recordSources) await readerFor(each).repos();
     const labels = await listLabels(runtime.runtime.store, caller.tenant);
     const day = dayOf(params.get("day"));
     const only = params.get("only") === "contradicted" ? ("contradicted" as const) : null;
@@ -1838,9 +1861,7 @@ export async function createApplication(
   const refreshRepoNames = singleFlight(async (): Promise<string[]> => {
     for (const each of recordSources) {
       try {
-        const listed = await readerFor(each).repos();
-        // An answer replaces what that record keeper listed before, even with nothing.
-        if (listed.ok) knownRepos.set(each, listed.repos);
+        await readerFor(each).repos();
       } catch {
         // A record keeper that cannot be asked contributes no new names; the desk still hides the ones it knows.
       }
@@ -2940,12 +2961,12 @@ export async function createApplication(
       compare: data.props,
       items: orderWork([...sessionItems(data.props.sessions), ...caseItems(cases.items)]),
       cases,
-      cost: costSource(await economics.read(), knowledge),
+      cost: costSource(await readCost(), knowledge),
     };
     const presentingNow = presenting || (await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id));
     if (!presentingNow) return work;
     // The page's own flag says what was applied to its text: Presenting was read again after the cost read.
-    return applyStandIns(presenting ? work : { ...work, compare: { ...work.compare, presenting: true } }, presentingKey(), data.repoNames);
+    return applyStandIns(presenting ? work : { ...work, compare: { ...work.compare, presenting: true } }, presentingKey(), knownRepoNames());
   }
 
   /** The desk page holds no secret. A browser pairs with the code the terminal printed at start; the session cookie it gets then goes with every write. */
@@ -4631,7 +4652,9 @@ export async function createApplication(
           if (url.pathname === "/desk/economics" && request.method === "GET") {
             // Read-only: RealityTrace is read through its CLI on every request; nothing is stored or written.
             if ((request.headers.get("accept") ?? "").includes("application/json")) {
-              return Response.json({ schema: ECONOMICS_SCHEMA, ...(await economics.read()) }, { headers: { "cache-control": "no-store" } });
+              const body = { schema: ECONOMICS_SCHEMA, ...(await readCost()) };
+              const hide = await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id);
+              return Response.json(hide ? applyStandIns(body, presentingKey(), await deskRepoNames()) : body, { headers: { "cache-control": "no-store" } });
             }
             return deskPage();
           }
