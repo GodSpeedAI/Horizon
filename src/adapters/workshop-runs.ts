@@ -48,14 +48,20 @@ export interface AgentDefinition {
   readonly model: ModelRoute;
   readonly workspaceId: string;
   readonly access: string;
+  readonly maxSteps: number;
+  readonly budget?: { readonly maxInputTokens?: number; readonly maxOutputTokens?: number; readonly maxTotalTokens?: number; readonly maxCostUsd?: number };
 }
 
+/** The limits a run works within, in words. */
+export const limitsWords = (d: Pick<AgentDefinition, "maxSteps" | "budget">): string =>
+  [`${d.maxSteps} steps at most`, ...Object.entries(d.budget ?? {}).filter(([key, value]) => key.startsWith("max") && typeof value === "number").map(([key, value]) => `${key.slice(3).replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase()} ${value}`)].join(", ");
+
 /** The agent, its definition, the folder and task a hand-off would go to. Null when Workbench cannot be read. */
-export async function describeAgent(access: Access, ids: { readonly expertId?: string; readonly workspaceId?: string; readonly taskId?: string; readonly sessionId?: string }): Promise<{ readonly definition: AgentDefinition; readonly folder: string; readonly task: string } | null> {
+export async function describeAgent(access: Access, ids: { readonly expertId?: string; readonly workspaceId?: string; readonly taskId?: string; readonly sessionId?: string; readonly delegateId?: string }): Promise<{ readonly definition: AgentDefinition; readonly folder: string; readonly task: string } | null> {
   if (access.kind !== "ready" || access.client.readRows === undefined) return null;
   const read = access.client.readRows;
   try {
-    const agent = ids.sessionId === undefined ? { expertId: ids.expertId ?? "", workspaceId: ids.workspaceId ?? "" } : { sessionId: ids.sessionId };
+    const agent = ids.sessionId === undefined ? { expertId: ids.expertId ?? "", workspaceId: ids.workspaceId ?? "" } : { sessionId: ids.sessionId, delegateId: ids.delegateId ?? "", ...(ids.taskId === undefined ? {} : { taskId: ids.taskId }) };
     const [answer, workspaces, workbench] = (await guarded(
       Promise.all([access.client.invoke("case.handoff.status", { handoffs: [], agent } as unknown as Json), read("workspaces"), read("workbench")]),
       READ_TIMEOUT_MS,

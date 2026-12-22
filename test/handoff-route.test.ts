@@ -61,6 +61,10 @@ const workshop = (): Access => ({
   },
 });
 
+/** How far the desk's clock runs ahead. */
+let skew = 0;
+let deskOptions: Parameters<typeof startDeskApp>[0];
+
 beforeAll(async () => {
   keeper = fakeCaseKeeper((r) => {
     switch (r.verb) {
@@ -83,7 +87,8 @@ beforeAll(async () => {
       default: return { json: { ok: false, error_class: "unscripted_verb" } };
     }
   });
-  app = await startDeskApp({ approvals: { socketPath: keeper.socketPath, service: { actor_id: "cognate-service", role: "service" }, operator: { actor_id: "actor:operator", role: "operator" }, timeoutMs: 1_500 }, workshop, workshopConfig: { expert_id: "builder", workspace_id: "ws-1", task_id: "t-1" } });
+  deskOptions = { now: () => new Date(Date.now() + skew), approvals: { socketPath: keeper.socketPath, service: { actor_id: "cognate-service", role: "service" }, operator: { actor_id: "actor:operator", role: "operator" }, timeoutMs: 1_500 }, workshop, workshopConfig: { expert_id: "builder", workspace_id: "ws-1", task_id: "t-1" } };
+  app = await startDeskApp(deskOptions);
 });
 afterAll(async () => {
   await app.stop();
@@ -249,4 +254,42 @@ test("a run that changed since the person looked sends nothing", async () => {
   expect((await again()).status).toBe(409);
   expect(invoked).toEqual([]);
   status = { state: "not-found" };
+});
+
+test("an answer lost, the desk restarted, and the same confirmation more than an hour later: the first outcome", async () => {
+  status = { state: "not-found" };
+  const { again } = await handedOff("Lost and late");
+  receipts.clear();
+  status = { ...ended, runId: "run-1" };
+  started = [];
+  invoked = [];
+  const unconfirmed = (await again()).body.preview_id;
+  skew = 2 * 60 * 60 * 1000;
+  expect((await again(unconfirmed)).body.message).toContain("too old");
+  const looked = (await again()).body.preview_id;
+  dropAnswer = true;
+  expect((await again(looked)).body.message).toContain("not known whether");
+  dropAnswer = false;
+  await app.stop();
+  skew += 2 * 60 * 60 * 1000;
+  app = await startDeskApp({ ...deskOptions, root: app.root });
+  expect((await again(looked)).body.message).toBe("A new run was started.");
+  expect(started).toEqual(["run-2"]);
+  expect(new Set(invoked.map((i) => i.requestId)).size).toBe(1);
+  skew = 0;
+});
+
+test("a hand off confirmed again hours later, after a restart, is the same hand off and not an expired preview", async () => {
+  status = { state: "not-found" };
+  model = "model-a";
+  const { send } = await preview("Sent once");
+  const first = (await send()).body;
+  skew = 3 * 60 * 60 * 1000;
+  await app.stop();
+  app = await startDeskApp({ ...deskOptions, root: app.root });
+  const again = await send();
+  expect(again.body.message ?? "").not.toContain("too old");
+  expect([again.status, again.body.step_id]).toEqual([200, first.step_id]);
+  expect(new Set(invoked.map((i) => i.requestId)).size).toBe(1);
+  skew = 0;
 });

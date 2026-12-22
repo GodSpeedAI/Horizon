@@ -128,7 +128,7 @@ import { buildDecide, waitingCount, type CaseApprovals, type HumanStepInput } fr
 import { agentRuns } from "./capabilities/agent-runs.ts";
 import { agentStepOf, agentViewKey, agentViews, withAgentRuns, type DeskRunsDeps } from "./capabilities/desk-runs.ts";
 import type { RunEntry } from "./capabilities/agent-runs.ts";
-import { describeAgent, runReader, UNKNOWN } from "./adapters/workshop-runs.ts";
+import { describeAgent, limitsWords, runReader, UNKNOWN } from "./adapters/workshop-runs.ts";
 import { forPhone, type AgentRunView } from "./ui/desk/agent-run.ts";
 import { conflictLogLines } from "./ui/desk/conflict-model.ts";
 import { addItem, advance as caseAdvance, assignmentBindingGet, assignmentDelegateAdmit, commit as caseCommit, detailsOf, entryOptions, approvalList, caseDigest, caseSteps, decide as caseKeeperDecide, humanTaskComplete, listCases, preflight as casePreflight, reasonOf, runGet, type CaseKeeper, type CaseLine, type RecordDigest, type TemplateLine } from "./adapters/sea-forge-case.ts";
@@ -3902,7 +3902,7 @@ export async function createApplication(
         kind: "retry",
         route: { kind: "expert", expertId: asked.expertId, workspaceId: asked.workspaceId, taskId: asked.taskId ?? null, model: frozen.model, definition: frozen.digest },
         shown: {
-          agent: frozen.name, model: frozen.model.model, folder: entry.workspace, access: frozen.access, instructions: frozen.instructions, tools: frozen.tools.join(", "),
+          agent: frozen.name, model: frozen.model.model, folder: entry.workspace, access: frozen.access, instructions: frozen.instructions, tools: frozen.tools.join(", "), limits: limitsWords(frozen),
           task: frozen.changed ? "The same as before. The Expert has been changed since; this runs it as it was." : "The same as before",
         },
       };
@@ -3922,7 +3922,7 @@ export async function createApplication(
       const words = before.state === "not-found"
         ? `It never arrived in Workbench. Send "${sent.text}" again (${who})?`
         : `The earlier run ${before.state === "cancelled" ? "was stopped before it finished" : `failed: ${(before.reason ?? "no reason was recorded").replace(/\.$/, "")}`}. A new attempt will follow it at "${sent.text}" (${who}). Start it?`;
-      return say(200, offered.shown.task.includes("changed since") ? `${words} The Expert has been changed since; this runs it as it was.` : words, { preview_id: id, definition: { tools: offered.shown.tools, instructions: offered.shown.instructions } });
+      return say(200, offered.shown.task.includes("changed since") ? `${words} The Expert has been changed since; this runs it as it was.` : words, { preview_id: id, definition: { tools: `${offered.shown.tools}; ${offered.shown.limits}`, instructions: offered.shown.instructions } });
     }
 
     const shown = await readPreview(store, caller.tenant, caller.actor.id, previewId, clock().getTime());
@@ -4331,7 +4331,7 @@ export async function createApplication(
     const workspaceId = asked?.workspaceId ?? config?.workspace_id;
     const taskId = asked === undefined ? (delegate ? config?.delegate_task_id : config?.task_id) : asked.taskId;
     // A delegate runs on the current default model, in its session's folder.
-    const described = await describeAgent(access, delegate ? { sessionId: config?.delegate_session_id ?? "", taskId } : { expertId, workspaceId, taskId });
+    const described = await describeAgent(access, delegate ? { sessionId: config?.delegate_session_id ?? "", delegateId: config?.delegate_principal ?? "", taskId } : { expertId, workspaceId, taskId });
     const definition = described?.definition;
     const agentName = delegate ? config?.delegate_principal ?? UNKNOWN : definition?.name || UNKNOWN;
     if (described === null || definition === undefined || agentName === UNKNOWN || described.folder === UNKNOWN || (delegate && approval === null)) {
@@ -4342,7 +4342,7 @@ export async function createApplication(
     const route: AgentRoute = delegate && approval !== null
       ? { kind: "delegate", principal: config?.delegate_principal ?? "", sessionId: config?.delegate_session_id ?? "", taskId: config?.delegate_task_id ?? null, approval, model, definition: definition.digest }
       : { kind: "expert", expertId: expertId ?? "", workspaceId: workspaceId ?? "", taskId: taskId ?? null, model, definition: definition.digest };
-    return { kind: "ready", route, shown: { agent: agentName, model: model.model, folder: described.folder, access: delegate ? "Under its case assignment" : definition.access, task: described.task, instructions: definition.instructions, tools: definition.tools.join(", ") } };
+    return { kind: "ready", route, shown: { agent: agentName, model: model.model, folder: described.folder, access: delegate ? "Under its case assignment" : definition.access, task: described.task, instructions: definition.instructions, tools: definition.tools.join(", "), limits: limitsWords(definition) } };
   }
   const ROUTE_CHANGED = "Preview out of date. The agent, its model or its folder is not what you looked at. Nothing was sent. Look at the new preview and send again.";
 

@@ -31,7 +31,7 @@ export interface RunEntry extends StepRef {
   /** What the agent given the step may do in the folder. */
   readonly access?: string;
   /** For a step that may be tried again: what that would run. */
-  readonly definition?: { readonly digest: string; readonly name: string; readonly instructions: string; readonly tools: readonly string[]; readonly model: { readonly providerId: string; readonly baseURL: string; readonly model: string }; readonly access: string; readonly changed: boolean };
+  readonly definition?: { readonly digest: string; readonly name: string; readonly instructions: string; readonly tools: readonly string[]; readonly model: { readonly providerId: string; readonly baseURL: string; readonly model: string }; readonly access: string; readonly changed: boolean; readonly maxSteps: number; readonly budget?: { readonly maxTotalTokens?: number; readonly maxCostUsd?: number } };
 }
 
 export type ReadRuns = (steps: readonly StepRef[]) => Promise<readonly RunEntry[] | null>;

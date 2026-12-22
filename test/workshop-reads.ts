@@ -11,7 +11,7 @@ export function readRows(model: () => string = () => "model-a", workspaces: read
 
 /** Workbench's answer about what would run. The digest changes with anything in it, as the real one does. */
 export function definitionFor(model: string, name = "Builder", workspaceId = "ws-1", instructions = "Build it well.") {
-  return { digest: `${name}|${instructions}|${model}|${workspaceId}`, name, instructions, tools: ["read", "edit"], model: { providerId: "p", baseURL: "http://m", model }, workspaceId, access: "Can change files and run commands" };
+  return { digest: `${name}|${instructions}|${model}|${workspaceId}`, name, instructions, tools: ["read", "edit"], model: { providerId: "p", baseURL: "http://m", model }, workspaceId, access: "Can change files and run commands", maxSteps: 8 };
 }
 /** The fake's answer to "what would run"; undefined for every other request. */
 export function agentAnswer(capability: string, input: unknown, model = "model-a") {

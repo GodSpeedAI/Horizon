@@ -8,7 +8,7 @@ import { UI_STATE_COLLECTION } from "../src/capabilities/workspace-records.ts";
 const record = (draftId: string): PreviewRecord => ({
   draftId, caseId: "c", text: textDigest("Write the release note"), review: null,
   route: { kind: "expert", expertId: "builder", workspaceId: "ws", taskId: null, model: null, definition: "d" },
-  shown: { agent: "Builder", model: "m", folder: "web", access: "Can read, not change", task: "t", instructions: "A long set of instructions.", tools: "read" },
+  shown: { agent: "Builder", model: "m", folder: "web", access: "Can read, not change", task: "t", instructions: "A long set of instructions.", tools: "read", limits: "8 steps at most" },
 });
 
 test("one open preview for a draft and tab, expired ones go with the next write, and a confirmed one keeps no words", async () => {
@@ -30,7 +30,7 @@ test("one open preview for a draft and tab, expired ones go with the next write,
   const next = await save("draft-1", "a", 6_000);
   // The confirmed one stays for a repeat of its confirmation, without what was shown.
   expect(await read(mine, 6_000)).toMatchObject({ draftId: "draft-1", route: { definition: "d" } });
-  expect(JSON.stringify((await kept())[mine])).not.toContain("instructions");
+  expect(JSON.stringify(await store.getRecord(UI_STATE_COLLECTION, `handoff-confirmed:t:me:${mine}`))).not.toContain("instructions");
   expect(JSON.stringify(await kept())).not.toContain("Write the release note");
   expect(await read(next, 6_000)).toBeDefined();
 
@@ -39,6 +39,8 @@ test("one open preview for a draft and tab, expired ones go with the next write,
   await save("draft-2", "a", later);
   expect(Object.keys(await kept())).toHaveLength(1);
   expect(await read(next, later)).toBe("too-old");
+  // A confirmed one does not expire, however many writes and hours have passed.
+  expect(await read(mine, later + 100 * PREVIEW_LIFE_MS)).toMatchObject({ draftId: "draft-1" });
 
   // Two pages writing at the same moment lose neither.
   const both = await Promise.all([save("draft-3", "a", later), save("draft-4", "a", later)]);

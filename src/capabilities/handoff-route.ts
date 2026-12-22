@@ -28,6 +28,7 @@ export interface ShownAgent {
   /** What the Expert is told and may use, as Workbench would run it; "" for a delegate, which is the person's own. */
   readonly instructions: string;
   readonly tools: string;
+  readonly limits: string;
 }
 
 /**
@@ -60,16 +61,22 @@ interface Kept { readonly slot: string; readonly at: number; readonly record: Pr
 type Previews = { readonly value?: { readonly open?: Record<string, Kept> }; readonly version?: number } | null | undefined;
 
 const previewsKey = (tenant: string, operator: string): string => `handoff-previews:${tenant}:${operator}`;
+/** A confirmed preview is kept on its own and never expires: its id is how a repeat finds what was done. */
+const confirmedKey = (tenant: string, operator: string, id: string): string => `handoff-confirmed:${tenant}:${operator}:${id}`;
 
-/** Changes the person's previews in one write, dropping the expired ones with it. */
-async function changePreviews(store: DurableStore, tenant: string, operator: string, now: number, change: (open: Record<string, Kept>) => void): Promise<void> {
+/** Changes the person's open previews in one write, dropping the expired ones with it. `also` commits in the same write. */
+async function changePreviews(store: DurableStore, tenant: string, operator: string, now: number,
+  change: (open: Record<string, Kept>) => ReadonlyArray<{ readonly id: string; readonly value: unknown }> | void): Promise<void> {
   const id = previewsKey(tenant, operator);
   for (let tries = 0; ; tries++) {
     const found = (await store.getRecord(UI_STATE_COLLECTION, id)) as Previews;
     const open = Object.fromEntries(Object.entries(found?.value?.open ?? {}).filter(([, kept]) => now - kept.at <= PREVIEW_LIFE_MS));
-    change(open);
+    const also = change(open) ?? [];
     try {
-      await store.commit({ appends: [], records: [{ collection: UI_STATE_COLLECTION, id, expectedVersion: found?.version ?? 0, value: { open } as never }] });
+      await store.commit({ appends: [], records: [
+        { collection: UI_STATE_COLLECTION, id, expectedVersion: found?.version ?? 0, value: { open } as never },
+        ...also.map((record) => ({ collection: UI_STATE_COLLECTION, id: record.id, expectedVersion: 0, value: record.value as never })),
+      ] });
       return;
     } catch (error) {
       if (tries >= 20) throw error;
@@ -83,15 +90,20 @@ export async function savePreview(store: DurableStore, tenant: string, operator:
   // The id carries its time, so an expired one that is already gone can still be told from one that never was.
   const id = `${now.toString(36)}.${crypto.randomUUID()}`;
   await changePreviews(store, tenant, operator, now, (open) => {
-    for (const [other, kept] of Object.entries(open)) if (kept.slot === slot && kept.record.shown !== undefined) delete open[other];
+    for (const [other, kept] of Object.entries(open)) if (kept.slot === slot) delete open[other];
     open[id] = { slot, at: now, record };
   });
   return id;
 }
 
-/** The preview, "too-old", or undefined. One without `shown` has already been confirmed. */
+const confirmed = async (store: DurableStore, tenant: string, operator: string, id: string): Promise<PreviewRecord | undefined> =>
+  ((await store.getRecord(UI_STATE_COLLECTION, confirmedKey(tenant, operator, id))) as { readonly value?: PreviewRecord } | null | undefined)?.value;
+
+/** The preview, "too-old", or undefined. One without `shown` has been confirmed, and is found however late. */
 export async function readPreview(store: DurableStore, tenant: string, operator: string, id: unknown, now: number): Promise<PreviewRecord | "too-old" | undefined> {
   if (typeof id !== "string" || id === "") return undefined;
+  const done = await confirmed(store, tenant, operator, id);
+  if (done) return done;
   const at = Number.parseInt(id.split(".")[0] ?? "", 36);
   if (now - at > PREVIEW_LIFE_MS) return "too-old";
   return ((await store.getRecord(UI_STATE_COLLECTION, previewsKey(tenant, operator))) as Previews)?.value?.open?.[id]?.record;
@@ -99,10 +111,15 @@ export async function readPreview(store: DurableStore, tenant: string, operator:
 
 /** From here on repeating this confirmation is the same attempt, and only what that needs is kept. */
 export async function markConfirmed(store: DurableStore, tenant: string, operator: string, id: string, now: number): Promise<void> {
+  if (await confirmed(store, tenant, operator, id)) return;
   await changePreviews(store, tenant, operator, now, (open) => {
     const kept = open[id];
     if (!kept) return;
     const { shown: _shown, ...record } = kept.record;
-    open[id] = { ...kept, record };
+    delete open[id];
+    return [{ id: confirmedKey(tenant, operator, id), value: record }];
+  }).catch(async (error) => {
+    // A second press at the same moment wrote it first.
+    if (!(await confirmed(store, tenant, operator, id))) throw error;
   });
 }
