@@ -2802,10 +2802,12 @@ export async function createApplication(
   > {
     try {
       const state = await decideState(await recentMoves());
+      // The agent's account names folders and may repeat names, so it is hidden like any other view.
+      const agentShown = new Map((await asShown(state.cards.flatMap((card) => (card.agent === undefined ? [] : [{ id: card.id, agent: forPhone(card.agent) }])))).map((c) => [c.id, c.agent]));
       return state.cards
         .filter((card) => (card.kind === "lesson" || card.kind === "human_step") && card.held === null && card.blocked === null)
         .map((card) => ({
-          ...(card.agent === undefined ? {} : { agent: forPhone(card.agent) }),
+          ...(agentShown.has(card.id) ? { agent: agentShown.get(card.id)! } : {}),
           card_id: card.id,
           kind: card.kind,
           title: card.title,
