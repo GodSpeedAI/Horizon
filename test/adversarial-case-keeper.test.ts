@@ -144,6 +144,8 @@ describe("case keeper adversarial: refusals", () => {
     expect(writes).toBe(0);
     const added = await addItem(keeper, { case_id: "c1", item: { plan_item_id: "s1", name: "x" }, request_id: "r9", dry_run: false, preconditions: pre });
     expect(added.kind).toBe("stale");
+    const done = await humanTaskComplete(keeper, { case_id: "c1", item_id: "s1", justification: "done", request_id: "r10", preconditions: pre });
+    expect(done.kind).toBe("stale");
     expect(writes).toBe(0);
     // The same call with the digest read fresh goes through once.
     const fresh = await commit(keeper, { ...commitRequest, preconditions: { records: [{ ref: "plan:tpl@1", expected_digest: "sha256:current" }] } });
@@ -335,7 +337,7 @@ describe("case keeper policy and refusal words", () => {
     await addItem(keeper, { case_id: "c1", item: { title: "x" }, request_id: "r2", dry_run: false });
     await advance(keeper, "c1", "r3");
     await decide(keeper, { case_id: "c1", approval_id: "a1", decision: "approve" as never, request_id: "r4", preconditions: pre });
-    await humanTaskComplete(keeper, { case_id: "c1", item_id: "i1", justification: "done", request_id: "r5" });
+    await humanTaskComplete(keeper, { case_id: "c1", item_id: "i1", justification: "done", request_id: "r5", preconditions: pre });
     const verbs = live!.received.map((r) => r.verb);
     expect(verbs).toEqual(["case_add_item", "case_add_item", "case_advance", "approval_decide", "human_task_complete"]);
     expect(CELL_POLICY).toBe("policy.yaml");
