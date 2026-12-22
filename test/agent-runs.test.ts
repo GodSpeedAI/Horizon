@@ -56,6 +56,14 @@ describe("the row of a step given to an agent", () => {
     expect(rowMark(handed())).toEqual({ status: "unseen", word: "Sent, not finished" });
   });
 
+  test("once Workbench has the step, the row no longer says nothing was handed over", async () => {
+    const sent = { ...handed("unseen", "refused"), outcome: "Handed off. It has started. It was not given to an agent: Workbench is not answering. Nothing was handed over." };
+    const [has] = await withAgentRuns(desk(async () => [entry("working")]), [sent]);
+    expect(has!.outcome).toBe("Handed off. It has started. It was given to an agent.");
+    const [hasNot] = await withAgentRuns(desk(async () => [entry("not-found")]), [sent]);
+    expect(hasNot!.outcome).toBe(sent.outcome);
+  });
+
   test("a send that could not say whether it arrived shows what Workbench knows", async () => {
     const [row] = await withAgentRuns(desk(async () => [entry("working")]), [handed("unseen", "refused")]);
     expect(row!.stages!.find((g) => g.name === "Given to an agent")!.status).toBe("done");

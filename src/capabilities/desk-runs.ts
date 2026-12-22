@@ -36,6 +36,9 @@ export async function agentViews(deps: DeskRunsDeps, steps: readonly StepRef[], 
   return views;
 }
 
+/** What a send that could not confirm the hand off wrote at the end of its row. */
+const SENDERS_DOUBT = / (?:It was not given to an agent:|It is not known yet whether an agent took it:)[\s\S]*$/;
+
 function agentStage(stage: RowStage, view: AgentRunView): RowStage {
   // The send may have failed to report and the agent still have the step: what Workbench says now wins.
   if (view.state === "unreachable") return stage;
@@ -51,7 +54,8 @@ export async function withAgentRuns(deps: DeskRunsDeps, rows: ConversationRow[])
     const step = agentStepOf(row);
     const view = step === null ? undefined : views.get(stepKey(step));
     if (view === undefined) return row;
-    return { ...row, agent: view, stages: row.stages!.map((g) => (g.name === AGENT_STAGE ? agentStage(g, view) : g)) };
+    const arrived = view.state !== "missing" && view.state !== "unreachable";
+    return { ...row, ...(arrived ? { outcome: row.outcome.replace(SENDERS_DOUBT, " It was given to an agent.") } : {}), agent: view, stages: row.stages!.map((g) => (g.name === AGENT_STAGE ? agentStage(g, view) : g)) };
   });
 }
 
