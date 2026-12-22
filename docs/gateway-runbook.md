@@ -79,7 +79,7 @@ Set these once in your login shell. The variables expand before `sudo` runs, so 
 export STAGE="$HOME/.cache/godspeed/gateway-stage"
 export SEA_FORGE_BIN="<path to your sea-rs checkout>/target/release/sea-forge-server"
 export BUN="$HOME/.local/bin/bun"
-export RELAY="<path to the checksum-verified sea-forge 0.8.0 CLI>"
+export RELAY="<path to the checksum-verified sea-forge 0.9.0 CLI>"
 ```
 
 1. Stage the bundle, which is unprivileged:
