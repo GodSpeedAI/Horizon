@@ -29,6 +29,8 @@ function desk(reader: ReadRuns | null, clock = { at: 0 }): DeskRunsDeps & { cloc
 describe("the row of a step given to an agent", () => {
   const cases: readonly [string, Partial<RunEntry>, string, string, string][] = [
     ["queued", {}, "Agent not started", "unseen", "has not started"],
+    ["queued", { needs: "Waiting for the folder web: another run is using it." }, "Agent not started", "unseen", "Waiting for the folder web"],
+    ["not-found", {}, "Agent did not get it", "refused", "did not arrive"],
     ["working", {}, "Agent working", "unseen", "is working"],
     ["waiting", { needs: "An approval in Workbench." }, "Agent needs you", "partial", "An approval in Workbench."],
     ["answered", { answer: "Added it." }, "Agent answered", "partial", "its own account"],
@@ -42,7 +44,7 @@ describe("the row of a step given to an agent", () => {
       expect(rowMark(row!)).toEqual({ status: tone as never, word: label });
       const given = row!.stages!.find((g) => g.name === "Given to an agent")!;
       expect(given.words).toContain(words);
-      expect(given.status).toBe(state === "failed" || state === "cancelled" ? "refused" : "done");
+      expect(given.status).toBe(state === "failed" || state === "cancelled" || state === "not-found" ? "refused" : "done");
       expect(row!.agent!.href).toBe("http://127.0.0.1:3290/#handoffs/c1/s1");
     });
   }
@@ -58,7 +60,7 @@ describe("the row of a step given to an agent", () => {
     const [row] = await withAgentRuns(desk(async () => [entry("working")]), [handed("unseen", "refused")]);
     expect(row!.stages!.find((g) => g.name === "Given to an agent")!.status).toBe("done");
     const [unknown] = await withAgentRuns(desk(async () => [entry("not-found")]), [handed("unseen", "refused")]);
-    expect(unknown!.agent).toBeUndefined();
+    expect(unknown!.agent).toMatchObject({ state: "missing", again: { kind: "resend", caseId: "c1", planItemId: "s1" } });
     expect(unknown!.stages![1]!.status).toBe("refused");
   });
 });
@@ -71,7 +73,7 @@ describe("reading Workbench", () => {
     d.clock.at = 5 * 60_000;
     const [row] = await withAgentRuns(d, [handed()]);
     expect(row!.agent).toMatchObject({ state: "working", label: "Agent working" });
-    expect(row!.agent!.stale).toBe("Workbench cannot be reached. This is what it said 5 min ago.");
+    expect(row!.agent!.stale).toBe("Workbench did not answer just now. This is what it said 5 min ago.");
   });
 
   test("with nothing ever read it says so", async () => {

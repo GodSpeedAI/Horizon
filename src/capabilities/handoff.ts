@@ -3,6 +3,7 @@
  * step is added; it is kept in `horizon-ui-state` as `draft:<tenant>:<operator>`, so a restart gives the same id back. The id makes
  * the request number `handoff:<draftId>` and the step's own id, so sending the same draft again can never add a second step.
  */
+import type { AssignRequest } from "../adapters/workshop.ts";
 import type { AgentRoute } from "./handoff-route.ts";
 import { randomBytes, randomUUID } from "node:crypto";
 import { RecordConflictError, type DurableStore } from "@godspeedai/cognate-events";
@@ -127,6 +128,8 @@ export interface SentHandoff {
   readonly started: boolean;
   /** Who it was sent to; null when no agent was asked for. A repeat of this draft goes to the same one. */
   readonly route: AgentRoute | null;
+  /** What an Expert was asked, kept so the same request can be made again under the same identity. */
+  readonly agentRequest?: AssignRequest;
 }
 const sentHandoffKey = (tenant: string, operator: string, draftId: string): string => `sent-handoff:${tenant}:${operator}:${draftId}`;
 
@@ -143,7 +146,8 @@ export async function rememberSentHandoff(store: DurableStore, tenant: string, o
 export async function sentHandoff(store: DurableStore, tenant: string, operator: string, draftId: string): Promise<SentHandoff | undefined> {
   const value = ((await store.getRecord(UI_STATE_COLLECTION, sentHandoffKey(tenant, operator, draftId))) as { readonly value?: Record<string, unknown> } | null)?.value;
   if (typeof value?.text !== "string" || typeof value.caseId !== "string" || typeof value.pin !== "string") return undefined;
-  return { text: value.text, caseId: value.caseId, review: typeof value.review === "string" ? value.review : null, pin: value.pin, left: typeof value.left === "string" ? value.left : null, started: value.started === true, route: (value.route as AgentRoute | null | undefined) ?? null };
+  const asked = value.agentRequest as AssignRequest | undefined;
+  return { ...(typeof asked?.caseId === "string" && typeof asked.stepId === "string" && typeof asked.expertId === "string" ? { agentRequest: asked } : {}), text: value.text, caseId: value.caseId, review: typeof value.review === "string" ? value.review : null, pin: value.pin, left: typeof value.left === "string" ? value.left : null, started: value.started === true, route: (value.route as AgentRoute | null | undefined) ?? null };
 }
 
 /** Starts a new draft (a new id, and so a new traceparent) only if the draft that was just sent is still the current one. */

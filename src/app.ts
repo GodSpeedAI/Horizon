@@ -111,7 +111,7 @@ import { answerEcho, cleanAgentName, MAX_WAITING_PROPOSALS, TOO_MANY_PROPOSALS, 
 import { listLabels, putLabel, type RunLabel } from "./capabilities/labels.ts";
 import { CASE_COLLECTION, presentingOn, setPresenting, UI_STATE_COLLECTION } from "./capabilities/workspace-records.ts";
 import { NoteRefused, getNote, listCase, listDay, listDays, listTags, noteHistory, saveNote, search as searchNotes, type Who } from "./capabilities/notes.ts";
-import { assign as assignToAgent, assignmentApprovalOf, assignmentId, delegateWorkshopAccess, delegatedHandoffConfigured, deriveCaseHandoff, forwardedTraceparent, handOffDelegatedStep, keyState, workshopAccess, workshopKeyToken, type Access } from "./adapters/workshop.ts";
+import { assign as assignToAgent, assignmentApprovalOf, assignmentId, retryStep, type AssignRequest, delegateWorkshopAccess, delegatedHandoffConfigured, deriveCaseHandoff, forwardedTraceparent, handOffDelegatedStep, keyState, workshopAccess, workshopKeyToken, type Access } from "./adapters/workshop.ts";
 import { refused as attemptRefused, requestIdFor } from "./adapters/request-id.ts";
 import { checkReassign } from "./capabilities/question-rules.ts";
 import { acceptanceBlocked, AGREED_COLLECTION, agreedFingerprint, agreedFingerprintOf, agreedId, answerFor, guardIdOf, PANEL_ANSWERS_COLLECTION, answerState, listAnswers, listConflicts, NOTHING_SENT, QuestionAlreadyAnswered, planReassign, planRoute, planStopWaiting, recordAnswer, checkValue, waitsForAgent, OUTCOMES, WAITING_WORDS, type AgreedQuestion, type PanelAnswer } from "./capabilities/panel-answers.ts";
@@ -127,6 +127,7 @@ import { confirmedDecision, failedDecision } from "./ui/desk/decision-words.ts";
 import { buildDecide, waitingCount, type CaseApprovals, type HumanStepInput } from "./ui/desk/decide-build.ts";
 import { agentRuns } from "./capabilities/agent-runs.ts";
 import { agentStepOf, agentViewKey, agentViews, withAgentRuns, type DeskRunsDeps } from "./capabilities/desk-runs.ts";
+import type { RunEntry } from "./capabilities/agent-runs.ts";
 import { describeAgent, runReader, type AgentChoice } from "./adapters/workshop-runs.ts";
 import { forPhone, type AgentRunView } from "./ui/desk/agent-run.ts";
 import { conflictLogLines } from "./ui/desk/conflict-model.ts";
@@ -3855,6 +3856,57 @@ export async function createApplication(
 
   const handoffTurns = new Map<string, Promise<void>>();
   /** Hand off (stage 4): `POST /desk/handoff/preview` shows the step that would be added; `POST /desk/handoff` adds it. */
+  /** Sends a step that never reached the agent again, or tries an ended one again: looked at first, then confirmed. */
+  async function deskAgain(request: Request): Promise<Response> {
+    const headers = { "cache-control": "no-store" };
+    const say = (status: number, message: string, more: Record<string, unknown> = {}) => Response.json({ ok: status === 200, message, ...more }, { status, headers });
+    let body: { case_id?: unknown; step_id?: unknown; confirm?: unknown };
+    try {
+      body = (await request.json()) as typeof body;
+    } catch {
+      return say(400, "That could not be read. Nothing was sent.");
+    }
+    if (typeof body.case_id !== "string" || typeof body.step_id !== "string") return say(400, "No step was named. Nothing was sent.");
+    const step = { caseId: body.case_id, planItemId: body.step_id };
+    const store = runtime.runtime.store;
+    const row = [...(await listConversation(store, deskWho))].reverse().find((r) => {
+      const of = agentStepOf(r);
+      return of?.caseId === step.caseId && of.planItemId === step.planItemId;
+    });
+    const sent = row?.refs.draft_id === undefined ? undefined : await sentHandoff(store, caller.tenant, caller.actor.id, row.refs.draft_id);
+    const asked = sent?.agentRequest;
+    if (asked === undefined) return say(409, "This step cannot be sent again from here. Open it in Workbench, or do the step yourself.");
+    const access = options.workshop?.() ?? workshopAccess(loaded.config.workshop, caller, clock());
+    let entry: RunEntry | undefined;
+    try {
+      entry = (await runReader(access)?.([step]))?.[0];
+    } catch {
+      entry = undefined;
+    }
+    if (entry === undefined) return say(409, "Workbench did not answer, so nothing was sent. Try again in a moment.");
+    const missing = entry.state === "not-found";
+    if (!missing && !((entry.state === "failed" || entry.state === "cancelled") && entry.retry === true)) {
+      return say(409, "Workbench already has this step with an agent, or will not start it again. Nothing was sent.");
+    }
+    // Names what was looked at: a run that has started or ended since makes the confirmation stale.
+    const looked = `${entry.state}:${entry.runId ?? ""}`;
+    if (body.confirm !== looked) {
+      if (body.confirm !== undefined) return say(409, "Things changed since you looked. Look again before sending.");
+      const who = [asked.expectedRoute?.model ?? entry.model, entry.workspace === undefined ? undefined : `folder ${entry.workspace}`].filter((x) => x !== undefined && x !== "").join(" · ");
+      const words = missing
+        ? `It never arrived in Workbench. Send the same step again${who === "" ? "" : ` (${who})`}?`
+        : `The earlier run ${entry.state === "cancelled" ? "was stopped before it finished" : `failed: ${(entry.reason ?? "no reason was recorded").replace(/\.$/, "")}`}. A new run will follow it${who === "" ? "" : ` (${who})`}. Start it?`;
+      return say(200, words, { confirm: looked });
+    }
+    // An arrival Workbench refused has no run to follow: the same request is made again.
+    const outcome = missing || entry.model === undefined
+      ? await assignToAgent(access, asked)
+      : await retryStep(access, { assignmentId: assignmentId(step.caseId, step.planItemId), follows: entry.runId ?? "" });
+    deskRuns.runs.forget(deskRuns.tenant, step);
+    if (outcome.kind === "ok") return say(200, missing ? "Sent again. It was given to an agent." : "A new run was started.");
+    return say(409, outcome.words);
+  }
+
   async function deskHandoff(request: Request, phase: "preview" | "send", page: PageAgent | null = null): Promise<Response> {
     let sent: Record<string, unknown> = {};
     try {
@@ -4138,6 +4190,7 @@ export async function createApplication(
           ...(route.taskId ? { delegateTaskId: route.taskId } : {}),
           requestId: admitId,
           origin,
+          ...(route.model ? { expectedRoute: route.model } : {}),
           ...(traceparent === undefined ? {} : { traceparent }),
         },
       );
@@ -4173,9 +4226,15 @@ export async function createApplication(
         caseStepCorrelation: assignmentId(target.case_id, sent.value.plan_item_id),
         assertedBy: caller.actor.id,
       });
+      const keep = async (request: AssignRequest): Promise<AssignRequest> => {
+        const { traceparent: _trace, ...agentRequest } = request;
+        const sent = await sentHandoff(store, caller.tenant, caller.actor.id, draftId);
+        if (sent !== undefined) await rememberSentHandoff(store, caller.tenant, caller.actor.id, draftId, { ...sent, agentRequest });
+        return request;
+      };
       const result = handoff.kind === "refused"
         ? { kind: "refused" as const, words: handoff.words }
-        : await assignToAgent(access, { origin, caseId: target.case_id, stepId: sent.value.plan_item_id, expertId: route.expertId, workspaceId: route.workspaceId, ...(route.taskId ? { taskId: route.taskId } : {}), ...(route.model ? { expectedRoute: route.model } : {}), message: text, ...(reviewAsked ? { reviews: assignmentId(target.case_id, reviewStepId) } : {}), caseContext: handoff.caseContext, assertedBy: handoff.assertedBy, worldCorroboration: handoff.worldCorroboration, caseStepCorrelation: handoff.caseStepCorrelation, ...(traceparent === undefined ? {} : { traceparent }) });
+        : await assignToAgent(access, await keep({ origin, caseId: target.case_id, stepId: sent.value.plan_item_id, expertId: route.expertId, workspaceId: route.workspaceId, ...(route.taskId ? { taskId: route.taskId } : {}), ...(route.model ? { expectedRoute: route.model } : {}), message: text, ...(reviewAsked ? { reviews: assignmentId(target.case_id, reviewStepId) } : {}), caseContext: handoff.caseContext, assertedBy: handoff.assertedBy, worldCorroboration: handoff.worldCorroboration, caseStepCorrelation: handoff.caseStepCorrelation, ...(traceparent === undefined ? {} : { traceparent }) }));
       assigned = result.kind === "ok" ? { done: true, words: "Given to an agent." } : { done: false, words: result.words, ...(result.kind === "unreachable" && result.maybe_done ? { unsure: true as const } : {}) };
     }
     if (traceparent !== undefined) await rememberSentTrace(store, caller.tenant, caller.actor.id, draftId, traceparent);
@@ -4194,7 +4253,8 @@ export async function createApplication(
     const delegate = !reviewAsked && delegatedHandoffConfigured(config);
     const approval = delegate ? assignmentApprovalOf(config) : null;
     const access = options.workshop?.() ?? workshopAccess(config, caller, clock());
-    const described = await describeAgent(access, { expertId: config?.expert_id, workspaceId: config?.workspace_id, taskId: config?.task_id });
+    // A delegate runs on the current default model, not an Expert's own, so that is the one to show.
+    const described = await describeAgent(access, { expertId: delegate ? undefined : config?.expert_id, workspaceId: config?.workspace_id, taskId: config?.task_id });
     const unread = described === null && access.kind === "ready" && access.client.readRows !== undefined;
     const model = described?.route ?? null;
     const choice = described === null || delegate ? null : { agent: described.agent, model: described.model, folder: described.folder, task: described.task };
@@ -4658,6 +4718,7 @@ export async function createApplication(
           if (url.pathname === "/desk/panels/op" && request.method === "POST") return deskPanelOp(request);
           // The parts catalogue, in plain words, for agents choosing how to build a panel. Read-only, so an agent on the page may call it.
           if (url.pathname === "/desk/panels/catalogue" && request.method === "GET") return Response.json({ schema: SURFACE_SCHEMA, vocabulary: vocabulary(), blocks: CATALOGUE }, { headers: { "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+          if (url.pathname === "/desk/handoff/again" && request.method === "POST") return deskAgain(request);
           if (url.pathname === "/desk/handoff/preview" && request.method === "POST") return deskHandoff(request, "preview", page);
           if (url.pathname === "/desk/handoff" && request.method === "POST") return deskHandoff(request, "send");
           if ((url.pathname === "/desk" || url.pathname === "/desk/approvals") && request.method === "GET") {

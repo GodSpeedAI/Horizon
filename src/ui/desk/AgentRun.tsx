@@ -1,14 +1,56 @@
 /** @jsxImportSource react */
 /** What the agent given a step is doing, and what it says, marked as its own account. */
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import type { AgentRunView } from "./agent-run.ts";
+
+/** Send again, or try again: the first press only says what would happen; the second does it. */
+function Again({ again }: { readonly again: NonNullable<AgentRunView["again"]> }): ReactNode {
+  const [asked, setAsked] = useState<{ readonly words: string; readonly confirm?: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const call = async (confirm?: string): Promise<void> => {
+    setBusy(true);
+    try {
+      const response = await fetch("/desk/handoff/again", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ case_id: again.caseId, step_id: again.planItemId, ...(confirm === undefined ? {} : { confirm }) }),
+      });
+      const body = (await response.json()) as { readonly message?: string; readonly confirm?: string };
+      setAsked({ words: body.message ?? "That did not work.", ...(body.confirm === undefined ? {} : { confirm: body.confirm }) });
+    } catch {
+      setAsked({ words: "The desk did not answer. It is not known whether anything was sent." });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="agent-again">
+      {asked === null ? null : <p role="status">{asked.words}</p>}
+      {asked?.confirm === undefined ? (
+        <button type="button" disabled={busy} onClick={() => void call()}>
+          {again.kind === "resend" ? "Send it again" : "Try again"}
+        </button>
+      ) : (
+        <>
+          <button type="button" disabled={busy} onClick={() => void call(asked.confirm)}>
+            Confirm
+          </button>{" "}
+          <button type="button" disabled={busy} onClick={() => setAsked(null)}>
+            Not now
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
 
 /** `status` adds the sentence; a row says it in its own stages already. */
 export function AgentRun({ run, status = true }: { readonly run: AgentRunView; readonly status?: boolean }): ReactNode {
   return (
     <div className="agent-run" data-agent-state={run.state}>
       {status ? <p>{run.words}</p> : null}
+      {run.again === undefined ? null : <Again again={run.again} />}
       {run.stale === undefined ? null : (
         <p className="muted" role="status">
           {run.stale}

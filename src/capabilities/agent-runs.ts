@@ -24,6 +24,9 @@ export interface RunEntry extends StepRef {
   readonly reason?: string;
   readonly cost?: { readonly usd: number };
   readonly link: string;
+  readonly runId?: string;
+  /** Workbench will start an ended step again when asked. */
+  readonly retry?: boolean;
 }
 
 export type ReadRuns = (steps: readonly StepRef[]) => Promise<readonly RunEntry[] | null>;
@@ -49,7 +52,7 @@ const backoff = (quiet: number, cap: number): number => Math.min(FIRST_WAIT_MS *
 export function agentRuns(now: () => number) {
   const known = new Map<string, Known>();
 
-  return async function read(tenant: string, steps: readonly StepRef[], reader: ReadRuns | null): Promise<(step: StepRef) => { entry: RunEntry | null; age: number | null; failing: boolean } | undefined> {
+  const read = async function read(tenant: string, steps: readonly StepRef[], reader: ReadRuns | null): Promise<(step: StepRef) => { entry: RunEntry | null; age: number | null; failing: boolean } | undefined> {
     const at = now();
     const key = (s: StepRef): string => `${tenant}\u0000${keyOf(s)}`;
     const wanted = [...new Map(steps.map((s) => [key(s), s])).values()];
@@ -81,6 +84,8 @@ export function agentRuns(now: () => number) {
       return k === undefined ? undefined : { entry: k.entry, age: k.entry === null ? null : at - k.readAt, failing: k.failing };
     };
   };
+  /** After something was done to a step, what was known about it is read again. */
+  return Object.assign(read, { forget: (tenant: string, step: StepRef): void => void known.delete(`${tenant}\u0000${keyOf(step)}`) });
 }
 
 const LABEL: Readonly<Record<AgentRunState, string>> = {
@@ -91,18 +96,20 @@ const LABEL: Readonly<Record<AgentRunState, string>> = {
   failed: "Agent failed",
   cancelled: "Agent stopped",
   uncertain: "Check the agent's work",
+  missing: "Agent did not get it",
   unreachable: "Workbench not reached",
 };
 
 function sentence(entry: RunEntry, state: AgentRunState): string {
   switch (state) {
-    case "queued": return "The agent has the step and has not started on it yet.";
+    case "queued": return entry.needs === undefined ? "The agent has the step and has not started on it yet." : `Workbench has the step. ${entry.needs}`;
     case "working": return "The agent is working on the step.";
     case "waiting": return `The agent is waiting for you. ${entry.needs ?? "Open it in Workbench."}`;
     case "answered": return "The agent has answered. That is its own account: check it before you mark the step done.";
-    case "failed": return `The agent failed. ${entry.reason ?? "Workbench recorded no reason."} You can do the step yourself, or open it in Workbench to try again.`;
+    case "failed": return `The agent failed. ${entry.reason ?? "Workbench recorded no reason."} ${entry.retry === true ? "You can try again, or do the step yourself." : "You can do the step yourself."}`;
     case "cancelled": return "The agent was stopped before it finished.";
     case "uncertain": return `The agent was interrupted, and what its last action did is not known. ${entry.needs ?? "Check it in Workbench."}`;
+    case "missing": return "It did not arrive: Workbench has no record of this step. You can send it again.";
     case "unreachable": return "Workbench cannot be reached, so how the agent is doing is not known.";
   }
 }
@@ -126,8 +133,11 @@ export function agentRunView(found: { entry: RunEntry | null; age: number | null
   if (found === undefined) return undefined;
   const { entry, failing } = found;
   if (entry === null) return failing ? { state: "unreachable", label: LABEL.unreachable, words: sentence({ caseId: "", planItemId: "", state: "", link: "" }, "unreachable") } : undefined;
-  if (!isState(entry.state)) return undefined;
-  const state = entry.state;
+  const said = entry.state === "not-found" ? "missing" : entry.state;
+  if (!isState(said)) return undefined;
+  const state = said;
+  // Only the desk can do it: the phone reaches Workbench under a path of its own.
+  const kind = base?.startsWith("/") === true ? null : state === "missing" ? "resend" : (state === "failed" || state === "cancelled") && entry.retry === true ? "retry" : null;
   const by = [entry.agent, entry.model, entry.workspace === undefined ? undefined : `folder ${entry.workspace}`].filter((x) => x !== undefined && x !== "").join(" · ");
   // Only a place inside Workbench is linked: the other product does not choose the host.
   const href = base !== null && /^#handoffs\/[^\s"'<>]+$/.test(entry.link) ? `${base.replace(/\/+$/, "")}/${entry.link}` : undefined;
@@ -135,11 +145,12 @@ export function agentRunView(found: { entry: RunEntry | null; age: number | null
     state,
     label: LABEL[state],
     words: sentence(entry, state) + alsoRan(entry.others),
+    ...(kind === null ? {} : { again: { kind, caseId: entry.caseId, planItemId: entry.planItemId } }),
     ...(typeof entry.answer === "string" && entry.answer !== "" ? { answer: entry.answer.slice(0, 4_000) } : {}),
     ...(entry.answerTruncated === true ? { answerCut: true } : {}),
     ...(by === "" ? {} : { by }),
     ...(typeof entry.cost?.usd === "number" ? { cost: `$${entry.cost.usd.toFixed(entry.cost.usd > 0 && entry.cost.usd < 0.01 ? 4 : 2)}` } : {}),
     ...(href === undefined ? {} : { href }),
-    ...(failing ? { stale: `Workbench cannot be reached. This is what it said ${ageWords(found.age ?? 0)}.` } : {}),
+    ...(failing ? { stale: `Workbench did not answer just now. This is what it said ${ageWords(found.age ?? 0)}.` } : {}),
   };
 }

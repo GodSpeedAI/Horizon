@@ -39,7 +39,7 @@ export async function agentViews(deps: DeskRunsDeps, steps: readonly StepRef[], 
 function agentStage(stage: RowStage, view: AgentRunView): RowStage {
   // The send may have failed to report and the agent still have the step: what Workbench says now wins.
   if (view.state === "unreachable") return stage;
-  return { name: AGENT_STAGE, status: view.state === "failed" || view.state === "cancelled" ? "refused" : "done", words: view.words };
+  return { name: AGENT_STAGE, status: view.state === "failed" || view.state === "cancelled" || view.state === "missing" ? "refused" : "done", words: view.words };
 }
 
 /** Adds each handed-over row's agent view. A finished step keeps its answer to read, and nothing more. */

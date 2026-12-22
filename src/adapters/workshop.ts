@@ -450,6 +450,19 @@ export interface AssignRequest {
  * `assign:<caseId>:<stepId>` (CF7: the workshop does not derive the id from the request id), so sending the same step again
  * replays the first answer, and a different request for the same step is refused as "Assignment identity already exists".
  */
+/** Starts an ended Expert step again, naming the run it follows; Workbench refuses if a newer one exists. */
+export async function retryStep(access: Access, request: { readonly assignmentId: string; readonly follows: string; readonly timeoutMs?: number }): Promise<WorkshopOutcome<null>> {
+  if (access.kind !== "ready") return { kind: "refused", words: access.words };
+  try {
+    await guarded(access.client.invoke("team.retry", {
+      assignmentId: request.assignmentId, follows: request.follows, requestId: `retry:${request.assignmentId}:${request.follows}`,
+    } as unknown as Json), request.timeoutMs ?? DEFAULT_WORKSHOP_TIMEOUT_MS);
+    return { kind: "ok", value: null };
+  } catch (error) {
+    return workshopFailure(error, { write: true });
+  }
+}
+
 export async function assign(access: Access, request: AssignRequest): Promise<WorkshopOutcome<{ readonly assignmentId: string }>> {
   if (access.kind !== "ready") return { kind: "refused", words: access.words };
   const id = assignmentId(request.caseId, request.stepId);
@@ -579,6 +592,8 @@ export interface DelegatedStepInput {
   /** The existing Workbench session the assignment is admitted to; Horizon creates no session. */
   readonly delegateSessionId: string;
   /** Optional task the delegate session is already bound to in the workshop. */
+  /** The model the person confirmed; Workbench refuses the start if the delegate would use another. */
+  readonly expectedRoute?: { readonly providerId: string; readonly baseURL: string; readonly model: string };
   readonly delegateTaskId?: string;
   /** The episode counter proposed at admission (SEA validates it against the freeze). */
   readonly episodeNumber?: number;
@@ -695,6 +710,7 @@ export async function handOffDelegatedStep(deps: DelegatedStepDeps, input: Deleg
       assignmentRef,
       sessionId: input.delegateSessionId,
       ...(input.origin ? { origin: input.origin } : {}),
+      ...(input.expectedRoute ? { expectedRoute: input.expectedRoute } : {}),
       ...(input.delegateTaskId !== undefined && input.delegateTaskId !== "" ? { taskId: input.delegateTaskId } : {}),
     } as unknown as Json, traceOptions), input.timeoutMs ?? DEFAULT_WORKSHOP_TIMEOUT_MS);
   } catch (error) {

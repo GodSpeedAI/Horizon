@@ -3,10 +3,12 @@
  * reads them live and never keeps them as its own. The agent's answer is a claim: only the case keeper
  * can say that a step finished.
  */
-export type AgentRunState = "queued" | "working" | "waiting" | "answered" | "failed" | "cancelled" | "uncertain" | "unreachable";
+export type AgentRunState = "queued" | "working" | "waiting" | "answered" | "failed" | "cancelled" | "uncertain" | "missing" | "unreachable";
 
 export interface AgentRunView {
   readonly state: AgentRunState;
+  /** What the person can do about it from here: send a step that never arrived, or try an ended one again. */
+  readonly again?: { readonly kind: "resend" | "retry"; readonly caseId: string; readonly planItemId: string };
   /** Two or three words for the row. */
   readonly label: string;
   /** One sentence: what is happening and, when it matters, what the person can do. */
@@ -25,6 +27,7 @@ export interface AgentRunView {
 
 /** How a row's mark reads while its step is not finished. */
 export const AGENT_RUN_TONE: Readonly<Record<AgentRunState, "unseen" | "partial" | "refused">> = {
+  missing: "refused",
   queued: "unseen",
   working: "unseen",
   waiting: "partial",

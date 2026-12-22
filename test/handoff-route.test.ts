@@ -18,6 +18,7 @@ const proposerOf = (r: Record<string, unknown>): string => String((r.on_behalf_o
 const planDigest = (r: Record<string, unknown>, id: string): string => digestOf([...resulting(id), `proposed_by:${proposerOf(r)}`]);
 let model = "model-a";
 let invoked: Record<string, any>[] = [];
+let status: Record<string, unknown> = { state: "not-found" };
 const rows: Record<string, unknown[]> = {
   experts: [{ key: "current", value: { experts: { builder: { name: "Builder" } } } }],
   workspaces: [],
@@ -26,7 +27,11 @@ const rows: Record<string, unknown[]> = {
 const workshop = (): Access => ({
   kind: "ready",
   client: {
-    async invoke(_c, input) { invoked.push(input as Record<string, any>); return { assignmentId: (input as { id: string }).id }; },
+    async invoke(capability, input) {
+      if (capability === "case.handoff.status") return { handoffs: (input as { handoffs: { caseId: string; planItemId: string }[] }).handoffs.map((h) => ({ ...h, link: "#handoffs/c/s", ...status })) } as never;
+      invoked.push({ capability, ...(input as Record<string, unknown>) });
+      return { assignmentId: (input as { id: string }).id } as never;
+    },
     async readRows(name: string) { return name === "model-config" ? [{ key: "current", value: { providerId: "p", baseURL: "http://m", model } }] : rows[name] ?? []; },
   },
 });
@@ -103,4 +108,42 @@ test("the same draft sent again goes to the recorded model, not the one set now"
   const again = await send();
   expect(again.status).toBe(200);
   expect(invoked[0]!.expectedRoute.model).toBe("model-a");
+});
+
+test("a step that never arrived is sent again under the same identity, and an ended run is followed by name", async () => {
+  model = "model-a";
+  const { send } = await preview("Send me twice");
+  const sent = (await send()).body;
+  const first = invoked[0]!;
+  const step = { case_id: sent.case_id, step_id: sent.step_id };
+  const again = async (confirm?: string) => {
+    const reply = await app.post("/desk/handoff/again", { ...step, ...(confirm === undefined ? {} : { confirm }) });
+    return { status: reply.status, body: (await reply.json()) as Record<string, any> };
+  };
+
+  status = { state: "not-found" };
+  invoked = [];
+  const looked = await again();
+  expect(looked.body.message).toContain("never arrived");
+  expect(looked.body.message).toContain("model-a");
+  expect(invoked).toEqual([]);
+  expect((await again(looked.body.confirm)).status).toBe(200);
+  expect(invoked).toEqual([first]);
+
+  status = { state: "failed", retry: true, runId: "run-1", model: "model-a", reason: "The model did not answer." };
+  invoked = [];
+  const ended = await again();
+  expect(ended.body.message).toContain("The earlier run failed: The model did not answer.");
+  status = { ...status, runId: "run-2" };
+  expect((await again(ended.body.confirm)).status).toBe(409);
+  expect(invoked).toEqual([]);
+  expect((await again((await again()).body.confirm)).status).toBe(200);
+  expect(invoked[0]).toMatchObject({ capability: "team.retry", assignmentId: first.id, follows: "run-2" });
+
+  status = { state: "working", runId: "run-3" };
+  invoked = [];
+  expect((await again()).status).toBe(409);
+  expect((await again("working:run-3")).status).toBe(409);
+  expect(invoked).toEqual([]);
+  status = { state: "not-found" };
 });
