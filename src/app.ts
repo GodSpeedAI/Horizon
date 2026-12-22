@@ -118,6 +118,7 @@ import { acceptanceBlocked, AGREED_COLLECTION, agreedFingerprint, agreedFingerpr
 import { CATALOGUE, vocabulary } from "./ui/surface2/catalog.ts";
 import { ANSWER_NEEDS_REVISION, ANSWERED_CANNOT_CHANGE, NO_PANELS, UNNAMED_AGENT, checkAgentOp, moveQuestion, openPanelId, reduceAgent, reduceHuman, type AgentOp, type AskBlock, type HumanOp, type Panel, type Panels as PanelsBoard } from "./ui/desk/panels-model.ts";
 import { boardWrites, deskScopeOf, loadBoard, movedStoredQuestion, PANEL_LOAD_WORDS, PANEL_UNREADABLE_WORDS, readsBack, stateWrites, withStored, type CommitRecord } from "./capabilities/panel-records.ts";
+import { previewedRoute, rememberPreviewRoute, sameRoute, type AgentRoute } from "./capabilities/handoff-route.ts";
 import { currentDraft, handoffItem, handoffRequestId, handoffStepId, nextDraft, rememberSentHandoff, rememberSentTrace, saveDraft, sentHandoff, type SentHandoff, sentTraceparent, stepNameOf, validDraftId, DRAFT_TEXT_MAX } from "./capabilities/handoff.ts";
 import { readableTitle } from "./ui/desk/banned-words.ts";
 import { agentRowsOf, agentSearchOf, agentStateOf, WITHHELD_WORDS } from "./ui/desk/agent-view.ts";
@@ -126,7 +127,7 @@ import { confirmedDecision, failedDecision } from "./ui/desk/decision-words.ts";
 import { buildDecide, waitingCount, type CaseApprovals, type HumanStepInput } from "./ui/desk/decide-build.ts";
 import { agentRuns } from "./capabilities/agent-runs.ts";
 import { agentStepOf, agentViewKey, agentViews, withAgentRuns, type DeskRunsDeps } from "./capabilities/desk-runs.ts";
-import { describeAgent, runReader } from "./adapters/workshop-runs.ts";
+import { describeAgent, runReader, type AgentChoice } from "./adapters/workshop-runs.ts";
 import { forPhone, type AgentRunView } from "./ui/desk/agent-run.ts";
 import { conflictLogLines } from "./ui/desk/conflict-model.ts";
 import { addItem, advance as caseAdvance, assignmentBindingGet, assignmentDelegateAdmit, commit as caseCommit, detailsOf, entryOptions, approvalList, caseDigest, caseSteps, decide as caseKeeperDecide, humanTaskComplete, listCases, preflight as casePreflight, reasonOf, runGet, type CaseKeeper, type CaseLine, type RecordDigest, type TemplateLine } from "./adapters/sea-forge-case.ts";
@@ -3995,19 +3996,21 @@ export async function createApplication(
       // The approval an agent hand-off would be admitted under is shown before anything is sent
       // (#226 R6): the configured domain meaning, delegate principal and ceilings, operator-visible
       // in this preview exactly as the step itself is.
-      const approval = assignmentApprovalOf(loaded.config.workshop);
+      // Recorded with the draft: confirming sends to exactly this. A draft already sent keeps who it was sent to.
+      const resolved = sameRequest && earlier?.route ? null : agent.offered ? await resolveRoute(reviewAsked) : null;
+      const route = (sameRequest ? earlier?.route : null) ?? resolved?.route ?? null;
+      await rememberPreviewRoute(store, caller.tenant, caller.actor.id, draftId, route);
       const assignmentPreview =
-        agent.offered && delegatedHandoffConfigured(loaded.config.workshop) && approval !== null
+        route?.kind === "delegate"
           ? {
-              delegate_principal: loaded.config.workshop?.delegate_principal ?? "",
-              domain_meaning: approval.domain_meaning,
-              budget: approval.budget.map((entry) => ({ currency: entry.currency, limit: entry.limit, unit: entry.unit })),
-              delegate_session_id: loaded.config.workshop?.delegate_session_id ?? "",
+              delegate_principal: route.principal,
+              domain_meaning: route.approval.domain_meaning,
+              budget: route.approval.budget.map((entry) => ({ currency: entry.currency, limit: entry.limit, unit: entry.unit })),
+              delegate_session_id: route.sessionId,
             }
           : null;
-      const choice = agent.offered && assignmentPreview === null
-        ? await describeAgent(options.workshop?.() ?? workshopAccess(loaded.config.workshop, caller, clock()), { expertId: loaded.config.workshop?.expert_id, workspaceId: loaded.config.workshop?.workspace_id, taskId: loaded.config.workshop?.task_id })
-        : null;
+      const choice = route?.kind !== "expert" ? null : resolved?.choice ?? await describeAgent(options.workshop?.() ?? workshopAccess(loaded.config.workshop, caller, clock()), { expertId: route.expertId, workspaceId: route.workspaceId, ...(route.taskId === null ? {} : { taskId: route.taskId }) })
+        .then((found) => (found === null ? null : { agent: found.agent, model: route.model?.model ?? found.model, folder: found.folder, task: found.task }));
       return out({ ok: true, preview: { ...(choice === null ? {} : { agent_choice: choice }), draft_id: draftId, case_id: target.case_id, case_title: caseTitleNow, step_name: item.name, step_id: handoffStepId(draftId), check: landed ? "This step is already in the case from an earlier try. Sending it again starts it and adds nothing twice." : "The case keeper checked this step against the case and it fits.", plan_precondition: pin, also_starts: alsoStarts, agent, ...(assignmentPreview ? { assignment: assignmentPreview } : {}), review: reviewAsked ? { reviewable } : null } }, headers);
     }
     const pre = body.plan_precondition;
@@ -4015,7 +4018,9 @@ export async function createApplication(
       return fail(400, "unreadable", "This hand off did not carry the version you looked at, so it was not sent. Nothing was done.");
     }
     const wantsAgent = body.assign === true;
-    if (wantsAgent && !agent.offered) return fail(409, "not_connected", `${agent.words} Nothing was sent.`);
+    // The same draft sent again goes to whom it was first sent; only a first send is checked against the settings.
+    const recorded = sameRequest ? earlier?.route ?? null : null;
+    if (wantsAgent && recorded === null && !agent.offered) return fail(409, "not_connected", `${agent.words} Nothing was sent.`);
     // The catalog gate stays, fail-closed, after the checks above: the handoff.send row is
     // lifted (owner ruling 2026-12-11, Slice A), so it now returns "run" for every send and the
     // effect proceeds pinned to the preview's plan precondition. An unloadable catalog still
@@ -4041,7 +4046,18 @@ export async function createApplication(
       if (version === null || (version !== pin && !(earlier?.pin === pin && earlier.left === version))) return fail(409, "preview_out_of_date", STALE_HANDOFF_WORDS);
       left = version;
     }
-    const asked: SentHandoff = { text, caseId: target.case_id, review: reviewAsked ? reviewStepId : null, pin, left, started: replays };
+    let route: AgentRoute | null = null;
+    let unshown = false;
+    if (wantsAgent) {
+      if (recorded !== null) route = recorded;
+      else {
+        const [now, shown] = [await resolveRoute(reviewAsked), await previewedRoute(store, caller.tenant, caller.actor.id, draftId)];
+        if (shown === null || !sameRoute(now.route, shown)) return fail(409, "preview_out_of_date", ROUTE_CHANGED);
+        route = shown;
+        unshown = now.unread;
+      }
+    }
+    const asked: SentHandoff = { text, caseId: target.case_id, review: reviewAsked ? reviewStepId : null, pin, left, started: replays, route: route ?? recorded };
     const remember = (record: SentHandoff | null): Promise<void> => rememberSentHandoff(store, caller.tenant, caller.actor.id, draftId, record);
     await remember(asked);
     const sentId = await requestIdFor(store, caller.tenant, handoffRequestId(draftId));
@@ -4088,19 +4104,20 @@ export async function createApplication(
     }
     let assigned: { readonly done: boolean; readonly words: string; readonly unsure?: true } | null = null;
     // Shown in Workbench with a way back to this desk.
-    const origin = { caseTitle: caseTitleNow, stepTitle: String(item.name), returnUrl: `${new URL(request.url).origin}/desk` };
+    const origin = { caseTitle: caseTitleNow, stepTitle: String(item.name), returnUrl: `${new URL(request.url).origin}/desk?case=${encodeURIComponent(target.case_id)}` };
     // Evaluated delegation (#226 Route A): when a delegate principal, its session and a complete
     // approval are configured, an agent hand-off admits at SEA, verifies the binding read, is
     // established in the workshop as the delegate, and starts assigned — never `expert.converse`.
     // A review step keeps the exploratory path (its reviewed-assignment semantics are expert-only
     // today), as does an unconfigured delegate. `assign` is the boolean the frozen params schema
     // declares; there is no string form.
-    const evaluatedDelegation =
-      wantsAgent && !reviewAsked && delegatedHandoffConfigured(loaded.config.workshop);
     let delegatedEvidence: { readonly sea_assignment_id: string; readonly episode_ref: string; readonly link_id: string; readonly binding_digest: string; readonly case_step_correlation: string; readonly run_id: string | null } | null = null;
-    if (evaluatedDelegation) {
-      const workshopConfig = loaded.config.workshop!;
-      const approval = assignmentApprovalOf(workshopConfig)!;
+    if (unshown) {
+      // Nobody has seen which model this would be, so it is not handed over.
+      assigned = { done: false, words: "Workbench could not be read, so the agent's model was never shown. Nothing was handed over." };
+    } else if (route?.kind === "delegate") {
+      const workshopConfig = { ...loaded.config.workshop!, delegate_principal: route.principal, delegate_session_id: route.sessionId };
+      const approval = route.approval;
       const access = options.workshop?.() ?? delegateWorkshopAccess(workshopConfig, clock());
       const admitBase = `assignment-admit:${target.case_id}:${sent.value.plan_item_id}`;
       const admitId = await requestIdFor(store, caller.tenant, admitBase);
@@ -4116,9 +4133,9 @@ export async function createApplication(
           planItemId: sent.value.plan_item_id,
           instruction: text,
           assignment: approval,
-          delegatePrincipal: workshopConfig.delegate_principal ?? "",
-          delegateSessionId: workshopConfig.delegate_session_id ?? "",
-          ...(workshopConfig.delegate_task_id ? { delegateTaskId: workshopConfig.delegate_task_id } : {}),
+          delegatePrincipal: route.principal,
+          delegateSessionId: route.sessionId,
+          ...(route.taskId ? { delegateTaskId: route.taskId } : {}),
           requestId: admitId,
           origin,
           ...(traceparent === undefined ? {} : { traceparent }),
@@ -4137,10 +4154,10 @@ export async function createApplication(
       } else {
         // A definite admission refusal is remembered by SEA under this id, so the next try gets a
         // new one; an unreachable admission keeps its id (it may have landed).
-        if (result.stage === "admit" && result.code !== "unreachable") await attemptRefused(store, caller.tenant, admitBase, admitId);
-        assigned = { done: false, words: result.words };
+        if (result.kind === "refused" && result.stage === "admit" && result.code !== "unreachable") await attemptRefused(store, caller.tenant, admitBase, admitId);
+        assigned = { done: false, words: result.words, ...(result.kind === "unknown" ? { unsure: true as const } : {}) };
       }
-    } else if (wantsAgent) {
+    } else if (route?.kind === "expert") {
       const access = options.workshop?.() ?? workshopAccess(loaded.config.workshop, caller, clock());
       // J8: the exploratory handoff carries the CEP world identity and provenance. `world` was
       // corroborated against the pinned world registry at boot, so the context is `verified` only
@@ -4158,7 +4175,7 @@ export async function createApplication(
       });
       const result = handoff.kind === "refused"
         ? { kind: "refused" as const, words: handoff.words }
-        : await assignToAgent(access, { origin, caseId: target.case_id, stepId: sent.value.plan_item_id, expertId: loaded.config.workshop?.expert_id ?? "", workspaceId: loaded.config.workshop?.workspace_id ?? "", ...(loaded.config.workshop?.task_id ? { taskId: loaded.config.workshop.task_id } : {}), message: text, ...(reviewAsked ? { reviews: assignmentId(target.case_id, reviewStepId) } : {}), caseContext: handoff.caseContext, assertedBy: handoff.assertedBy, worldCorroboration: handoff.worldCorroboration, caseStepCorrelation: handoff.caseStepCorrelation, ...(traceparent === undefined ? {} : { traceparent }) });
+        : await assignToAgent(access, { origin, caseId: target.case_id, stepId: sent.value.plan_item_id, expertId: route.expertId, workspaceId: route.workspaceId, ...(route.taskId ? { taskId: route.taskId } : {}), ...(route.model ? { expectedRoute: route.model } : {}), message: text, ...(reviewAsked ? { reviews: assignmentId(target.case_id, reviewStepId) } : {}), caseContext: handoff.caseContext, assertedBy: handoff.assertedBy, worldCorroboration: handoff.worldCorroboration, caseStepCorrelation: handoff.caseStepCorrelation, ...(traceparent === undefined ? {} : { traceparent }) });
       assigned = result.kind === "ok" ? { done: true, words: "Given to an agent." } : { done: false, words: result.words, ...(result.kind === "unreachable" && result.maybe_done ? { unsure: true as const } : {}) };
     }
     if (traceparent !== undefined) await rememberSentTrace(store, caller.tenant, caller.actor.id, draftId, traceparent);
@@ -4171,6 +4188,23 @@ export async function createApplication(
    *  operator access stands: a ready operator key with a missing or expired delegate key must
    *  not advertise delegated work the selected connection would refuse. A review keeps the
    *  classic offer (and its expert/workspace checks), as does an unconfigured delegate. */
+  /** Who an agent hand off would go to as things are now. `unread` when Workbench should have said the model and did not. */
+  async function resolveRoute(reviewAsked: boolean): Promise<{ readonly route: AgentRoute; readonly choice: AgentChoice | null; readonly unread: boolean }> {
+    const config = loaded.config.workshop;
+    const delegate = !reviewAsked && delegatedHandoffConfigured(config);
+    const approval = delegate ? assignmentApprovalOf(config) : null;
+    const access = options.workshop?.() ?? workshopAccess(config, caller, clock());
+    const described = await describeAgent(access, { expertId: config?.expert_id, workspaceId: config?.workspace_id, taskId: config?.task_id });
+    const unread = described === null && access.kind === "ready" && access.client.readRows !== undefined;
+    const model = described?.route ?? null;
+    const choice = described === null || delegate ? null : { agent: described.agent, model: described.model, folder: described.folder, task: described.task };
+    const route: AgentRoute = delegate && approval !== null
+      ? { kind: "delegate", principal: config?.delegate_principal ?? "", sessionId: config?.delegate_session_id ?? "", taskId: config?.delegate_task_id ?? null, approval, model }
+      : { kind: "expert", expertId: config?.expert_id ?? "", workspaceId: config?.workspace_id ?? "", taskId: config?.task_id ?? null, model };
+    return { route, choice, unread };
+  }
+  const ROUTE_CHANGED = "Preview out of date. The agent, its model or its folder is not what you looked at. Nothing was sent. Look at the new preview and send again.";
+
   const FIELD_CASE_TEMPLATE = "fde.field_case@1";
   const NOT_A_FIELD_CASE = "This kind of case cannot take a hand off to a delegate agent. The case keeper only admits one on a Field Case, and Horizon cannot open a Field Case yet. You can add the step and do it yourself.";
 

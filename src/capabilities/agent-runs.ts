@@ -13,6 +13,8 @@ export interface StepRef {
 /** One entry of Workbench's `case.handoff.status`. */
 export interface RunEntry extends StepRef {
   readonly state: string;
+  /** Further executions of the same step. */
+  readonly others?: readonly { readonly state: string }[];
   readonly needs?: string;
   readonly agent?: string;
   readonly model?: string;
@@ -113,6 +115,13 @@ const isState = (s: string): s is AgentRunState => Object.hasOwn(LABEL, s) && s 
  * The view of one step, or nothing when there is no agent run to speak of. `base` is where Workbench
  * opens from this surface (`http://127.0.0.1:…` on the desk, `/workbench` on a phone), or null.
  */
+/** A step run more than once says so: one run never stands silently for the rest. */
+function alsoRan(others: RunEntry["others"]): string {
+  if (!Array.isArray(others) || others.length === 0) return "";
+  const labels = others.map((run) => (isState(run.state) ? LABEL[run.state as AgentRunState] : "Not known").toLowerCase());
+  return ` This step was given to an agent ${others.length + 1} times; also: ${labels.join(", ")}.`;
+}
+
 export function agentRunView(found: { entry: RunEntry | null; age: number | null; failing: boolean } | undefined, base: string | null): AgentRunView | undefined {
   if (found === undefined) return undefined;
   const { entry, failing } = found;
@@ -125,7 +134,7 @@ export function agentRunView(found: { entry: RunEntry | null; age: number | null
   return {
     state,
     label: LABEL[state],
-    words: sentence(entry, state),
+    words: sentence(entry, state) + alsoRan(entry.others),
     ...(typeof entry.answer === "string" && entry.answer !== "" ? { answer: entry.answer.slice(0, 4_000) } : {}),
     ...(entry.answerTruncated === true ? { answerCut: true } : {}),
     ...(by === "" ? {} : { by }),

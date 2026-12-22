@@ -102,3 +102,9 @@ describe("reading Workbench", () => {
     expect(forPhone(found("#handoffs/c1/s1")).href).toBe("/workbench/#handoffs/c1/s1");
   });
 });
+
+test("a step run more than once says so, and names how the other runs stand", () => {
+  const view = agentRunView({ entry: { caseId: "c", planItemId: "s", state: "working", link: "#handoffs/c/s", others: [{ state: "answered" }] }, age: 0, failing: false }, null);
+  expect(view!.words).toContain("given to an agent 2 times");
+  expect(view!.words).toContain("answered");
+});

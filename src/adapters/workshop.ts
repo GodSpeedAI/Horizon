@@ -273,6 +273,8 @@ export function workshopFailure(error: unknown, options: { readonly write: boole
   // Workbench answered but would not start the work. Known reasons get their own words; the rest say so plainly.
   if (/configure a model|select a model route/i.test(text)) return { kind: "refused", words: `Workbench has no AI model set up, so the agent cannot start. Choose a model in Workbench settings, then hand the step off again.${tail}` };
   if (/active expert not found/i.test(text)) return { kind: "refused", words: `The agent named in Horizon's settings is not in Workbench (or it was archived). Check the agent in Horizon's settings.${tail}` };
+  if (/model changed after it was shown/i.test(text)) return { kind: "refused", words: "The agent's model changed after you looked at the preview. Nothing was handed over." };
+  if (/already been given to an agent/i.test(text)) return { kind: "refused", words: "This step has already been given to an agent. It was not started again." };
   if (/failed_precondition|invalid_argument/i.test(text)) return { kind: "refused", words: `Workbench answered but would not start this work.${tail}` };
   return { kind: "unreachable", why: "down", maybe_done: false, words: `Workbench is not answering, so agent work cannot be reached.${tail}` };
 }
@@ -413,6 +415,8 @@ export function deriveCaseHandoff(input: CaseHandoff): DerivedHandoff {
 }
 
 export interface AssignRequest {
+  /** The model the person confirmed; Workbench refuses the start if the agent resolves to another. */
+  readonly expectedRoute?: { readonly providerId: string; readonly baseURL: string; readonly model: string };
   readonly caseId: string;
   readonly stepId: string;
   readonly expertId: string;
@@ -448,6 +452,7 @@ export async function assign(access: Access, request: AssignRequest): Promise<Wo
     const result = await guarded(access.client.invoke("expert.converse", {
       id, requestId: id, expertId: request.expertId, workspaceId: request.workspaceId, message: request.message,
       ...(request.origin ? { origin: request.origin } : {}),
+      ...(request.expectedRoute ? { expectedRoute: request.expectedRoute } : {}),
       ...(request.taskId ? { taskId: request.taskId } : {}),
       ...(request.reviews ? { reviews: request.reviews } : {}),
       ...(request.caseContext ? {
@@ -593,6 +598,8 @@ export interface DelegatedStepDeps {
 export type DelegatedStepStage = "admit" | "verify" | "workshop-admit" | "start";
 
 export type DelegatedStepOutcome =
+  /** A request was sent and no answer came: it may have taken effect. */
+  | { readonly kind: "unknown"; readonly stage: "admit" | "workshop-admit" | "start"; readonly words: string }
   | {
       readonly kind: "ok";
       readonly value: {
@@ -639,6 +646,7 @@ export async function handOffDelegatedStep(deps: DelegatedStepDeps, input: Deleg
   if (admitted.kind !== "ok") {
     const code = admitted.kind === "refused" ? admitted.error_class : admitted.kind;
     const words = admitted.kind === "refused" ? admitted.words : admitted.words;
+    if (admitted.kind === "unreachable") return { kind: "unknown", stage: "admit", words };
     return { kind: "refused", stage: "admit", code, words: `Assignment admission refused: ${words}` };
   }
   const admission = admitted.value;
@@ -685,6 +693,7 @@ export async function handOffDelegatedStep(deps: DelegatedStepDeps, input: Deleg
     } as unknown as Json, traceOptions), input.timeoutMs ?? DEFAULT_WORKSHOP_TIMEOUT_MS);
   } catch (error) {
     const failure = workshopFailure(error, { write: true });
+    if (failure.kind === "unreachable" && failure.maybe_done) return { kind: "unknown", stage: "workshop-admit", words: failure.words };
     return { kind: "refused", stage: "workshop-admit", code: failure.kind, words: `Workshop admission refused: ${failure.kind === "ok" ? "the workshop did not admit the assignment" : failure.words}` };
   }
 
@@ -699,6 +708,7 @@ export async function handOffDelegatedStep(deps: DelegatedStepDeps, input: Deleg
     runId = typeof got === "string" ? got : null;
   } catch (error) {
     const failure = workshopFailure(error, { write: true });
+    if (failure.kind === "unreachable" && failure.maybe_done) return { kind: "unknown", stage: "start", words: failure.words };
     return { kind: "refused", stage: "start", code: failure.kind, words: `Workshop start refused: ${failure.kind === "ok" ? "the workshop did not start the assigned work" : failure.words}` };
   }
 

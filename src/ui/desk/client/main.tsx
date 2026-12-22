@@ -3,6 +3,7 @@
  * Browser entry. It polls `/desk/state.json` every 2000 ms and hands the result to the reducer, which (rule 2) lets an
  * outside update change only the numbers, list ends and inspector. Drafts and pins are kept in this browser only.
  */
+import { caseAsked } from "../case-link.ts";
 import { useCallback, useEffect, useReducer, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import type { NoteView } from "../../../capabilities/notes.ts";
@@ -265,6 +266,17 @@ function App() {
   }, [ui.view]);
 
   // The first move is built only when the first-run path reaches it, because building it makes a frame.
+  // A link from Workbench names a case: open that one once, when the desk's cases are known.
+  const caseLinkRead = useRef(false);
+  useEffect(() => {
+    if (caseLinkRead.current || ui.data === null) return;
+    caseLinkRead.current = true;
+    const asked = caseAsked(window.location.search, ui.data.cases);
+    if (asked === null) return;
+    if (asked.select !== null) dispatch({ type: "select", id: asked.select });
+    dispatch({ type: "notice", text: asked.words });
+  }, [ui.data]);
+
   const wantsFirstMove = ui.data?.home.onboarding.visible === true && ui.data.home.onboarding.steps.find((step) => !step.done)?.id === "move";
   useEffect(() => {
     if (!wantsFirstMove || latest.current.firstMove !== undefined) return;

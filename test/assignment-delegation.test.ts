@@ -268,6 +268,18 @@ function depsFor(binding: AssignmentBindingView, workshop: ReturnType<typeof rec
 }
 
 describe("#226 desk evaluated path: admit -> verify -> workshop admit -> assigned start", () => {
+  test("no answer after the start was asked for is not a refusal: it is not known yet", async () => {
+    for (const [hang, stage] of [["start", "start"], ["admit", "workshop-admit"]] as const) {
+      const w = recordingWorkshop();
+      const client = (w.access as Extract<Access, { kind: "ready" }>).client;
+      const silent = async () => { throw new Error("__slow__"); };
+      if (hang === "start") client.startAssignedRun = silent;
+      else client.invoke = silent;
+      const result = await handOffDelegatedStep(depsFor(bindingView(), w), delegatedInput);
+      expect(result).toMatchObject({ kind: "unknown", stage });
+    }
+  });
+
   test("happy path starts the assigned run and returns four distinct evidence identities", async () => {
     const w = recordingWorkshop();
     const result = await handOffDelegatedStep(depsFor(bindingView(), w), delegatedInput);
