@@ -87,11 +87,11 @@ describe("cost view", () => {
 });
 
 describe("realityTraceEconomics adapter", () => {
-  test("not configured without a binding", () => {
-    expect(realityTraceEconomics(undefined).read()).toEqual({ state: "not_configured" });
+  test("not configured without a binding", async () => {
+    expect(await realityTraceEconomics(undefined).read()).toEqual({ state: "not_configured" });
   });
 
-  test("runs only the three read-only commands and passes only its own XDG homes", () => {
+  test("runs only the three read-only commands and passes only its own XDG homes", async () => {
     const calls: { args: string[]; env: Record<string, string> }[] = [];
     const run: Runner = (_bin, args, env) => {
       calls.push({ args: [...args], env });
@@ -99,7 +99,7 @@ describe("realityTraceEconomics adapter", () => {
       if (args[0] === "ledger") return { status: 0, stdout: JSON.stringify(sampleLedger()), stderr: "" };
       return { status: 0, stdout: JSON.stringify(projection), stderr: "" };
     };
-    const out = realityTraceEconomics({ realitytrace_bin: "rt", data_home: "/d", state_home: "/s" }, run, () => true).read();
+    const out = await realityTraceEconomics({ realitytrace_bin: "rt", data_home: "/d", state_home: "/s" }, run, () => true).read();
     expect(out.state).toBe("ok");
     expect(calls.map((c) => c.args.slice(0, 2).join(" "))).toEqual(["repo list", "ledger export", "projections export"]);
     for (const call of calls) {
@@ -110,12 +110,12 @@ describe("realityTraceEconomics adapter", () => {
     if (out.state === "ok") expect(out.repos[0]!.model!.totals.observed.total).toBe(model.totals.observed.total);
   });
 
-  test("a failing CLI is a brief error, a failing projection keeps the ledger figures", () => {
-    const failing = realityTraceEconomics({ realitytrace_bin: "rt" }, () => ({ status: 3, stdout: "", stderr: "no such store\n" })).read();
+  test("a failing CLI is a brief error, a failing projection keeps the ledger figures", async () => {
+    const failing = await realityTraceEconomics({ realitytrace_bin: "rt" }, () => ({ status: 3, stdout: "", stderr: "no such store\n" })).read();
     expect(failing).toEqual({ state: "unavailable", message: "realitytrace repo list failed (exit 3): no such store" });
     const run: Runner = (_b, args) =>
       args[0] === "repo" ? { status: 0, stdout: JSON.stringify({ repos: [{ repo_id: "R1" }] }), stderr: "" } : args[0] === "ledger" ? { status: 0, stdout: JSON.stringify(sampleLedger()), stderr: "" } : { status: 1, stdout: "", stderr: "x" };
-    const partial = realityTraceEconomics({ realitytrace_bin: "rt" }, run).read();
+    const partial = await realityTraceEconomics({ realitytrace_bin: "rt" }, run).read();
     expect(partial.state).toBe("ok");
     if (partial.state === "ok") {
       expect(partial.repos[0]!.error).toContain("residuals unavailable");
@@ -123,12 +123,12 @@ describe("realityTraceEconomics adapter", () => {
     }
   });
 
-  test("an enrolled store with no agent events is empty", () => {
+  test("an enrolled store with no agent events is empty", async () => {
     const run: Runner = (_b, args) => ({ status: 0, stdout: JSON.stringify(args[0] === "repo" ? { repos: [{ repo_id: "R1" }] } : []), stderr: "" });
-    expect(realityTraceEconomics({ realitytrace_bin: "rt" }, run).read().state).toBe("empty");
+    expect((await realityTraceEconomics({ realitytrace_bin: "rt" }, run).read()).state).toBe("empty");
   });
 
-  test("skips vanished folders and repos without agent events, and counts both", () => {
+  test("skips vanished folders and repos without agent events, and counts both", async () => {
     const calls: string[] = [];
     const repos = [
       { repo_id: "LIVE", filesystem_path: "/live", state: "enrolled" },
@@ -141,7 +141,7 @@ describe("realityTraceEconomics adapter", () => {
       if (args[0] === "ledger") return { status: 0, stdout: JSON.stringify(args[3] === "LIVE" ? sampleLedger() : []), stderr: "" };
       return { status: 0, stdout: "[]", stderr: "" };
     };
-    const out = realityTraceEconomics({ realitytrace_bin: "rt" }, run, (p) => p !== "/tmp/gone").read();
+    const out = await realityTraceEconomics({ realitytrace_bin: "rt" }, run, (p) => p !== "/tmp/gone").read();
     expect(out.state).toBe("ok");
     if (out.state !== "ok") return;
     expect(out.repos.map((r) => r.repo_id)).toEqual(["LIVE"]);

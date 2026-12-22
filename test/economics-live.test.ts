@@ -67,8 +67,8 @@ afterAll(() => {
 });
 
 describe("case economics against a live RealityTrace store", () => {
-  live("the view's figures equal sums computed directly from ledger export", () => {
-    const readout = realityTraceEconomics({ realitytrace_bin: RT!, data_home: data, state_home: state }).read();
+  live("the view's figures equal sums computed directly from ledger export", async () => {
+    const readout = await realityTraceEconomics({ realitytrace_bin: RT!, data_home: data, state_home: state }).read();
     expect(readout.state).toBe("ok");
     if (readout.state !== "ok") return;
     const repo = readout.repos.find((r) => r.repo_id === repoId)!;

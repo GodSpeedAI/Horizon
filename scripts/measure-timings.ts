@@ -12,7 +12,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readLedgerDay, localDay } from "../src/adapters/ledger-day.ts";
-import { recordReader, type RecordReader } from "../src/adapters/realitytrace-economics.ts";
+import { recordReader, scriptRunner, type RecordReader } from "../src/adapters/realitytrace-economics.ts";
 import { argValue, setupMapping, SETUP_NAMES } from "../src/config/setup.ts";
 import { compareSession, listSessions } from "../src/ui/workspace/compare-model.ts";
 import { recordSourcesOf } from "./setup-health.ts";
@@ -46,8 +46,8 @@ export interface Measured {
   readonly delay: { median_ms: number; p95_ms: number; n: number; threshold_ms: number };
 }
 
-export function measure(reader: RecordReader, repoId: string, timeZone: string): Measured | { error: string } {
-  const exported = reader.ledger(repoId);
+export async function measure(reader: RecordReader, repoId: string, timeZone: string): Promise<Measured | { error: string }> {
+  const exported = await reader.ledger(repoId);
   if (!exported.ok) return { error: exported.message };
   const ledger_bytes = JSON.stringify(exported.rows).length;
   const stamps = exported.rows.flatMap((r) => {
@@ -65,11 +65,11 @@ export function measure(reader: RecordReader, repoId: string, timeZone: string):
   const scratch = mkdtempSync(join(tmpdir(), "horizon-timing-"));
   try {
     let t = performance.now();
-    const cold = readLedgerDay(reader, { repoId, day, timeZone, cacheDir: scratch });
+    const cold = await readLedgerDay(reader, { repoId, day, timeZone, cacheDir: scratch });
     const day_ms = performance.now() - t;
     if (!cold.ok) return { error: cold.message };
     t = performance.now();
-    const warm = readLedgerDay(reader, { repoId, day, timeZone, cacheDir: scratch });
+    const warm = await readLedgerDay(reader, { repoId, day, timeZone, cacheDir: scratch });
     const lookup_ms = performance.now() - t;
     if (!warm.ok) return { error: warm.message };
     t = performance.now();
@@ -126,8 +126,8 @@ export async function run(args: readonly string[], env: Record<string, string | 
     err(`measure-timings: no record source named ${sourceName} in ${mapping.config}`);
     return 2;
   }
-  const reader = recordReader(source, env.REALITYTRACE_BIN?.trim() || "realitytrace");
-  const listed = reader.repos();
+  const reader = recordReader(source, env.REALITYTRACE_BIN?.trim() || "realitytrace", scriptRunner());
+  const listed = await reader.repos();
   if (!listed.ok) {
     err(`measure-timings: ${listed.message}`);
     return 1;
@@ -136,7 +136,7 @@ export async function run(args: readonly string[], env: Record<string, string | 
   if (!repoId) {
     let biggest = -1;
     for (const repo of listed.repos) {
-      const ledger = reader.ledger(repo.repo_id);
+      const ledger = await reader.ledger(repo.repo_id);
       // Only a repository with dated agent events can be measured; among those, the biggest.
       const dated = ledger.ok && ledger.rows.some((r) => typeof (r as { payload?: { extensions?: { agent_event?: { ts?: unknown } } } })?.payload?.extensions?.agent_event?.ts === "string");
       const size = dated ? JSON.stringify(ledger.rows).length : -1;
@@ -148,7 +148,7 @@ export async function run(args: readonly string[], env: Record<string, string | 
     return 1;
   }
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const result = measure(reader, repoId, timeZone);
+  const result = await measure(reader, repoId, timeZone);
   if ("error" in result) {
     err(`measure-timings: ${result.error}`);
     return 1;
