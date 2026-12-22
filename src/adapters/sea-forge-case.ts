@@ -313,12 +313,15 @@ export interface HorizonStep {
 }
 
 /** The steps of one case, each with where it stands (`case_get_horizon`). */
+/** The case keeper files an event of the case itself under this id and lists it with a step's runs. It names no run. */
+const CASE_EVENT_RUN_ID = "case";
+
 export function caseSteps(keeper: CaseKeeper, case_id: string): Promise<Outcome<{ readonly case_state: string; readonly steps: readonly HorizonStep[] }>> {
   return call(keeper, { verb: "case_get_horizon", case_id }, false, (reply) => {
     if (typeof reply.case_state !== "string" || !Array.isArray(reply.items)) return null;
     const steps = reply.items.flatMap((item): HorizonStep[] =>
       isRecord(item) && typeof item.plan_item_id === "string"
-        ? [{ plan_item_id: item.plan_item_id, name: String(item.name ?? item.plan_item_id), item_kind: String(item.item_kind ?? ""), execution: String(item.execution ?? ""), settlement: String(item.settlement ?? ""), last_event_at: typeof item.last_event_at === "string" ? item.last_event_at : null, run_ids: Array.isArray(item.run_ids) ? item.run_ids.filter((id): id is string => typeof id === "string") : [], ...(typeof item.episode_ref === "string" && item.episode_ref !== "" ? { episode_ref: item.episode_ref } : {}), ...(typeof item.assignment_id === "string" && item.assignment_id !== "" ? { assignment_id: item.assignment_id } : {}) }]
+        ? [{ plan_item_id: item.plan_item_id, name: String(item.name ?? item.plan_item_id), item_kind: String(item.item_kind ?? ""), execution: String(item.execution ?? ""), settlement: String(item.settlement ?? ""), last_event_at: typeof item.last_event_at === "string" ? item.last_event_at : null, run_ids: Array.isArray(item.run_ids) ? item.run_ids.filter((id): id is string => typeof id === "string" && id !== CASE_EVENT_RUN_ID) : [], ...(typeof item.episode_ref === "string" && item.episode_ref !== "" ? { episode_ref: item.episode_ref } : {}), ...(typeof item.assignment_id === "string" && item.assignment_id !== "" ? { assignment_id: item.assignment_id } : {}) }]
         : [],
     );
     return { case_state: reply.case_state, steps };
