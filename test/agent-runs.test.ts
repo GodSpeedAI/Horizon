@@ -110,3 +110,28 @@ test("a step run more than once says so, and names how the other runs stand", ()
   expect(view!.words).toContain("given to an agent 2 times");
   expect(view!.words).toContain("answered");
 });
+
+describe("a slow Workbench", () => {
+  test("the page does not wait, keeps what it knew, and a late answer is kept", async () => {
+    let at = 0;
+    const read = agentRuns(() => at, 20);
+    const step = { caseId: "c1", planItemId: "s1" };
+    let answer!: (state: string) => void;
+    let calls = 0;
+    const slow = () => { calls += 1; return new Promise<never>((resolve) => { answer = (state) => resolve([{ ...step, state, link: "" }] as never); }); };
+
+    expect((await read("t", [step], slow))(step)).toEqual({ entry: null, age: null, failing: true });
+    // Still being read: it is not asked for a second time.
+    await read("t", [step], slow);
+    expect(calls).toBe(1);
+    answer("working");
+    await Bun.sleep(1);
+    expect((await read("t", [step], slow))(step)).toMatchObject({ entry: { state: "working" }, failing: false });
+
+    at = 10 * 60_000;
+    expect((await read("t", [step], slow))(step)).toMatchObject({ entry: { state: "working" }, age: 10 * 60_000, failing: true });
+    answer("answered");
+    await Bun.sleep(1);
+    expect((await read("t", [step], slow))(step)).toMatchObject({ entry: { state: "answered" }, failing: false });
+  });
+});

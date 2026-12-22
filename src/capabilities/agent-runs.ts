@@ -49,20 +49,26 @@ const keyOf = (s: StepRef): string => `${s.caseId}\u0000${s.planItemId}`;
 const settled = (state: string): boolean => state === "answered" || state === "failed" || state === "cancelled" || state === "not-found";
 const backoff = (quiet: number, cap: number): number => Math.min(FIRST_WAIT_MS * 2 ** Math.min(quiet, 8), cap);
 
-export function agentRuns(now: () => number) {
+/** How long a page waits for Workbench before showing what it already knows. A slower answer is still kept. */
+const PATIENCE_MS = 4_000;
+
+export function agentRuns(now: () => number, patienceMs = PATIENCE_MS) {
   const known = new Map<string, Known>();
+  const inFlight = new Set<string>();
 
   const read = async function read(tenant: string, steps: readonly StepRef[], reader: ReadRuns | null): Promise<(step: StepRef) => { entry: RunEntry | null; age: number | null; failing: boolean } | undefined> {
     const at = now();
     const key = (s: StepRef): string => `${tenant}\u0000${keyOf(s)}`;
     const wanted = [...new Map(steps.map((s) => [key(s), s])).values()];
-    const due = wanted.filter((s) => (known.get(key(s))?.dueAt ?? 0) <= at).slice(0, BATCH);
-    if (due.length > 0) {
+    const due = wanted.filter((s) => !inFlight.has(key(s)) && (known.get(key(s))?.dueAt ?? 0) <= at).slice(0, BATCH);
+    const take = async (): Promise<void> => {
       let entries: readonly RunEntry[] | null = null;
       try {
         entries = reader === null ? null : await reader(due.map(({ caseId, planItemId }) => ({ caseId, planItemId })));
-      } catch {
+      } catch (error) {
         entries = null;
+        // Once per failing stretch, so the host's log says why the rows went stale.
+        if (due.some((step) => known.get(key(step))?.failing !== true)) console.warn(`horizon: reading ${due.length} agent step(s) from Workbench failed: ${error instanceof Error ? error.message : String(error)}`);
       }
       const byStep = new Map((entries ?? []).map((e) => [keyOf(e), e]));
       for (const step of due) {
@@ -78,10 +84,20 @@ export function agentRuns(now: () => number) {
         known.set(key(step), { entry, readAt: at, dueAt: at + wait, quiet, failing: false });
       }
       while (known.size > 1_000) known.delete(known.keys().next().value!);
+    };
+    if (due.length > 0) {
+      for (const step of due) inFlight.add(key(step));
+      const reading = take().finally(() => {
+        for (const step of due) inFlight.delete(key(step));
+      });
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([reading, new Promise<void>((resolve) => { timer = setTimeout(resolve, patienceMs); })]).finally(() => clearTimeout(timer));
     }
     return (step) => {
       const k = known.get(key(step));
-      return k === undefined ? undefined : { entry: k.entry, age: k.entry === null ? null : at - k.readAt, failing: k.failing };
+      const late = inFlight.has(key(step));
+      if (k === undefined) return late ? { entry: null, age: null, failing: true } : undefined;
+      return { entry: k.entry, age: k.entry === null ? null : at - k.readAt, failing: k.failing || late };
     };
   };
   /** After something was done to a step, what was known about it is read again. */
@@ -110,7 +126,7 @@ function sentence(entry: RunEntry, state: AgentRunState): string {
     case "cancelled": return "The agent was stopped before it finished.";
     case "uncertain": return `The agent was interrupted, and what its last action did is not known. ${entry.needs ?? "Check it in Workbench."}`;
     case "missing": return "It did not arrive: Workbench has no record of this step. You can send it again.";
-    case "unreachable": return "Workbench cannot be reached, so how the agent is doing is not known.";
+    case "unreachable": return "Workbench has not answered, so how the agent is doing is not known.";
   }
 }
 

@@ -8,7 +8,8 @@ import type { Json } from "@godspeedai/cognate-events";
 import type { ReadRuns, RunEntry } from "../capabilities/agent-runs.ts";
 import { guarded, type Access } from "./workshop.ts";
 
-const READ_TIMEOUT_MS = 4_000;
+/** Long, because a busy Workbench answers late rather than never; the page does not wait this long. */
+const READ_TIMEOUT_MS = 30_000;
 
 /** Where a step came from, shown in Workbench with a way back. */
 export interface HandoffOrigin {
