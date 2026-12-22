@@ -275,7 +275,8 @@ export function workshopFailure(error: unknown, options: { readonly write: boole
   // Workbench answered but would not start the work. Known reasons get their own words; the rest say so plainly.
   if (/configure a model|select a model route/i.test(text)) return { kind: "refused", words: `Workbench has no AI model set up, so the agent cannot start. Choose a model in Workbench settings, then hand the step off again.${tail}` };
   if (/active expert not found/i.test(text)) return { kind: "refused", words: `The agent named in Horizon's settings is not in Workbench (or it was archived). Check the agent in Horizon's settings.${tail}` };
-  if (/model changed after it was shown/i.test(text)) return { kind: "refused", words: "The agent's model changed after you looked at the preview. Nothing was handed over." };
+  if (/not the one you were shown|model changed after it was shown/i.test(text)) return { kind: "refused", words: "The agent changed after you looked at the preview. Nothing was started. Look at the preview again." };
+  if (/has since been tried again/i.test(text)) return { kind: "refused", words: "This step has since been tried again. Nothing more was started." };
   if (/already been given to an agent/i.test(text)) return { kind: "refused", words: "This step has already been given to an agent. It was not started again." };
   if (/failed_precondition|invalid_argument/i.test(text)) return { kind: "refused", words: `Workbench answered but would not start this work.${tail}` };
   // Only a failure to connect proves nothing was sent. A connection lost afterwards leaves it unknown, like a timeout.
