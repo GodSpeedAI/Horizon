@@ -32,6 +32,17 @@ export class ConfigError extends Error {
 const LOOPBACK = new Set(["127.0.0.1", "::1", "localhost"]);
 const PROFILES = new Set<DeploymentProfile>(["local_operator", "shared_remote"]);
 
+/** Where Workbench is. Links shown to a person are built from it, so it may carry no name, password, query or fragment. */
+function asWorkshopUrl(value: unknown): string {
+  const text = asString(value, "workshop.url");
+  const url = URL.canParse(text) ? new URL(text) : null;
+  if (url === null || (url.protocol !== "http:" && url.protocol !== "https:")) bounded("workshop.url must be an http or https address, such as http://127.0.0.1:3290");
+  if (url.username !== "" || url.password !== "" || url.search !== "" || url.hash !== "" || text.includes("?") || text.includes("#")) {
+    bounded("workshop.url must be a plain address: remove the user name, password, question mark part and # part. Put the access key in the file named by workshop.key_path");
+  }
+  return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
+}
+
 function bounded(message: string): never {
   throw new ConfigError(`CONFIG: ${message}`);
 }
@@ -247,7 +258,7 @@ function asWorkshop(value: unknown): WorkshopConfig | undefined {
     bounded("workshop.delegate_principal must be a provisionable actor id (^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$)");
   }
   return {
-    url: asString(doc.url, "workshop.url"),
+    url: asWorkshopUrl(doc.url),
     key_path: asString(doc.key_path, "workshop.key_path"),
     ...(doc.expert_id === undefined ? {} : { expert_id: asString(doc.expert_id, "workshop.expert_id") }),
     ...(doc.workspace_id === undefined ? {} : { workspace_id: asString(doc.workspace_id, "workshop.workspace_id") }),
