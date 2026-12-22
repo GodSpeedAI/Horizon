@@ -29,6 +29,8 @@ export interface RunResult {
   readonly stdout: string;
   readonly stderr: string;
   readonly error?: string;
+  /** The runner was stopped before this command could start, so the rest of a read must not be attempted. */
+  readonly closed?: boolean;
 }
 export type Runner = (bin: string, args: readonly string[], env: Record<string, string>) => RunResult | Promise<RunResult>;
 
@@ -37,26 +39,24 @@ export const READ_ONLY_COMMANDS = [["repo", "list"], ["ledger", "export"], ["pro
 
 const MAX_BUFFER_BYTES = 512 * 1024 * 1024;
 
-/** RealityTrace reads still running, each in its own process group, so a shutdown can stop them. */
-const liveReads = new Set<number>();
+/** A runner that can be shut: `stop` ends the commands in flight and refuses every later one. */
+export type StoppableRunner = Runner & {
+  /** Stop every command still in flight, with anything it started. They only read, so nothing is left half-written. Returns how many were stopped. */
+  stop(): number;
+};
 
-/** Stop every RealityTrace read still in flight, with anything it started. They only read, so nothing is left half-written. Returns how many were stopped. */
-export function stopEconomicsReads(): number {
-  let stopped = 0;
-  for (const pid of liveReads) {
-    try {
-      process.kill(-pid, "SIGKILL");
-      stopped += 1;
-    } catch {
-      // already gone
-    }
-  }
-  return stopped;
-}
+const CLOSING = "the desk is closing";
 
 /** The real runner; `timeoutMs` exists so a test can prove a hung binary is stopped without waiting a minute. */
-export const makeSpawnRunner = (timeoutMs = 60_000, maxBuffer = MAX_BUFFER_BYTES): Runner => (bin, args, env) =>
-  new Promise<RunResult>((resolve) => {
+export const makeSpawnRunner = (timeoutMs = 60_000, maxBuffer = MAX_BUFFER_BYTES): StoppableRunner => {
+  // Each command runs in its own process group, so a stop reaches what it started as well as itself.
+  const liveReads = new Set<number>();
+  let stopped = false;
+  const run: Runner = (bin, args, env) => new Promise<RunResult>((resolve) => {
+    if (stopped) {
+      resolve({ status: null, stdout: "", stderr: "", error: CLOSING, closed: true });
+      return;
+    }
     let settled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const finish = (res: RunResult) => {
@@ -67,7 +67,6 @@ export const makeSpawnRunner = (timeoutMs = 60_000, maxBuffer = MAX_BUFFER_BYTES
     };
 
     let child;
-    // In its own process group, so a stop reaches what it started as well as itself.
     let untrack = () => {};
     try {
       child = spawn(bin, [...args], { env, stdio: ["ignore", "pipe", "pipe"], detached: true });
@@ -155,6 +154,23 @@ export const makeSpawnRunner = (timeoutMs = 60_000, maxBuffer = MAX_BUFFER_BYTES
       });
     });
   });
+  return Object.assign(run, {
+    stop(): number {
+      stopped = true;
+      let count = 0;
+      for (const pid of liveReads) {
+        try {
+          process.kill(-pid, "SIGKILL");
+          count += 1;
+        } catch {
+          // already gone
+        }
+      }
+      liveReads.clear();
+      return count;
+    },
+  });
+};
 const spawnRunner: Runner = makeSpawnRunner();
 
 const brief = (text: string): string => redact(text).trim().replace(/\s+/g, " ").slice(0, 240);
@@ -176,9 +192,11 @@ export function realityTraceEconomics(config: EconomicsConfig | undefined, run: 
       if (config.data_home) env.XDG_DATA_HOME = config.data_home;
       if (config.state_home) env.XDG_STATE_HOME = config.state_home;
 
+      let closed = false;
       const call = async (args: string[]): Promise<{ ok: true; json: unknown } | { ok: false; message: string }> => {
         assertReadOnly(args);
         const result = await run(config.realitytrace_bin, args, env);
+        if (result.closed) closed = true;
         if (result.error) return { ok: false, message: `realitytrace ${args.slice(0, 2).join(" ")}: ${explain(result.error)}` };
         if (result.status !== 0) return { ok: false, message: `realitytrace ${args.slice(0, 2).join(" ")} failed (exit ${result.status}): ${brief(result.stderr || result.stdout)}` };
         try {
@@ -221,6 +239,8 @@ export function realityTraceEconomics(config: EconomicsConfig | undefined, run: 
         const error = !projection.ok ? `${projection.message} (residuals unavailable)` : residualRows === null ? "unavailable: unexpected answer from the record keeper (residuals unavailable)" : null;
         repos.push({ repo_id, path, model, error });
       }
+      // A read cut short by a shutdown is not a short answer: none of it is shown.
+      if (closed) return { state: "unavailable", message: CLOSING };
       return { state: repos.some((repo) => repo.model !== null) ? "ok" : "empty", repos, skipped };
     },
   };

@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RealityTraceError, RealityTraceObligation } from "../src/adapters/realitytrace-obligation.ts";
-import { makeSpawnRunner, realityTraceEconomics, recordReader, stopEconomicsReads } from "../src/adapters/realitytrace-economics.ts";
+import { makeSpawnRunner, realityTraceEconomics, recordReader, type StoppableRunner } from "../src/adapters/realitytrace-economics.ts";
 import { createApplication } from "../src/app.ts";
 import { horizonDocument, writeConfig } from "./support/config.ts";
 import { agentEvent, sampleLedger, tok } from "./support/economics-fixture.ts";
@@ -38,6 +38,7 @@ function fake(script: string) {
     bin,
     ...paths,
     econ: (timeoutMs?: number, exists: (p: string) => boolean = () => true) => realityTraceEconomics({ realitytrace_bin: bin, ...paths }, timeoutMs ? makeSpawnRunner(timeoutMs) : undefined, exists),
+    econWith: (run: StoppableRunner) => realityTraceEconomics({ realitytrace_bin: bin, ...paths }, run),
     reader: (timeoutMs?: number) => recordReader(paths, bin, timeoutMs ? makeSpawnRunner(timeoutMs) : undefined),
     obligation: (timeoutMs?: number) => new RealityTraceObligation({ bin, dataHome: paths.data_home, stateHome: paths.state_home, repoDir: join(dir, "repo"), ...(timeoutMs ? { timeoutMs } : {}) }),
   };
@@ -126,25 +127,49 @@ describe("record keeper: the program itself", () => {
   };
 
   test("shutdown: a read still in flight is stopped, with anything it started", async () => {
+    const run = makeSpawnRunner(60_000);
     const f = fake(`echo $$ > "$0.pid"; sleep 30 & echo $! > "$0.child"; wait`);
-    const read = f.econ(60_000).read(); // a minute: only a shutdown ends it early
+    const read = f.econWith(run).read(); // a minute: only a stop ends it early
     expect(await settled(() => existsSync(`${f.bin}.pid`) && existsSync(`${f.bin}.child`))).toBe(true);
     const started = Date.now();
-    expect(stopEconomicsReads()).toBe(1);
+    expect(run.stop()).toBe(1);
     const pid = Number(readFileSync(`${f.bin}.pid`, "utf8").trim());
     const child = Number(readFileSync(`${f.bin}.child`, "utf8").trim());
     expect(await settled(() => gone(pid) && gone(child))).toBe(true);
     expect(Date.now() - started).toBeLessThan(5_000);
     expect(await read).toMatchObject({ state: "unavailable" });
-    expect(stopEconomicsReads()).toBe(0); // nothing is left to stop
+    expect(run.stop()).toBe(0); // nothing is left to stop
+  });
+
+  // One read is a sequence of commands: a listing, then one export per repository. Killing the command in
+  // flight must not let the sequence start its next one, which no later stop would reach.
+  const TWO_REPOS_FIRST_EXPORT_HANGS = `case "$1 $2" in
+  "repo list") echo '{"repos":[{"repo_id":"R1","filesystem_path":"/tmp"},{"repo_id":"R2","filesystem_path":"/tmp"}]}';;
+  "ledger export") echo "$4" >> "$0.asked"; [ "$4" != R1 ] || { echo $$ > "$0.pid"; exec sleep 30; };;
+esac`;
+
+  test("shutdown: the rest of a read never starts after the stop", async () => {
+    const run = makeSpawnRunner(60_000);
+    const f = fake(TWO_REPOS_FIRST_EXPORT_HANGS);
+    const read = f.econWith(run).read();
+    expect(await settled(() => existsSync(`${f.bin}.pid`))).toBe(true);
+    expect(run.stop()).toBe(1);
+    const out = (await read) as { state: string; message?: string };
+    expect(out.state).toBe("unavailable");
+    expect(readFileSync(`${f.bin}.asked`, "utf8").trim()).toBe("R1"); // the second repository was never asked for
+    // And nothing the desk asks of the record keeper from here on starts a program.
+    expect(await run(f.bin, ["repo", "list", "--json"], { PATH: "/usr/bin:/bin" })).toMatchObject({ error: expect.stringContaining("the desk is closing") });
+    expect(readFileSync(`${f.bin}.asked`, "utf8").trim()).toBe("R1");
   });
 
   test("closing the application stops a RealityTrace read that is still in flight", async () => {
-    const f = fake(`echo $$ > "$0.pid"; exec sleep 30`);
+    const f = fake(TWO_REPOS_FIRST_EXPORT_HANGS);
     const configPath = await writeConfig(join(f.dir, "horizon.toml"), {
       ...horizonDocument({ storePath: join(f.dir, "workbench.sqlite"), secretPath: join(f.dir, "launch.secret") }),
       records: { sources: [{ name: "personal", kind: "personal" }] },
       ui: { timezone: "UTC" },
+      // The application builds its own cost reader, so `close` is what has to stop it.
+      economics: { realitytrace_bin: f.bin, data_home: f.data_home, state_home: f.state_home },
     });
     const application = await createApplication({
       configPath,
@@ -153,7 +178,6 @@ describe("record keeper: the program itself", () => {
         ledger: () => ({ ok: true as const, rows: [] }),
         verify: () => ({ ok: true as const, intact: true, records: 0, divergence: null }),
       }),
-      economics: f.econ(60_000),
       deskRoot: join(f.dir, "desk"),
     });
     const server = application.startServer(0);
@@ -162,6 +186,7 @@ describe("record keeper: the program itself", () => {
     const pid = Number(readFileSync(`${f.bin}.pid`, "utf8").trim());
     await application.close();
     expect(gone(pid)).toBe(true);
+    expect(readFileSync(`${f.bin}.asked`, "utf8").trim()).toBe("R1"); // the rest of the read never started
     // The request that waited on the read is answered before the stores close under it, and its answer says so.
     const answer = await work;
     if (answer === null) throw new Error("the request that waited on the read did not answer");

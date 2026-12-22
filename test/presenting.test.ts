@@ -303,3 +303,51 @@ describe("presenting races with the asynchronous record reads (#108)", () => {
     expect(repoCalls).toBe(2);
   });
 });
+
+describe("presenting with more than one record keeper (#108)", () => {
+  test("the names of a record keeper that stops answering stay hidden", async () => {
+    let clockNow = new Date("2026-10-30T20:00:00Z").getTime();
+    let teamDown: "no" | "refuses" | "throws" = "no";
+    const root = mkdtempSync(join(tmpdir(), "presenting-keepers-"));
+    const configPath = await writeConfig(join(root, "horizon.toml"), {
+      ...horizonDocument({ storePath: join(root, "p.sqlite"), secretPath: join(root, "launch.secret") }),
+      records: { sources: [{ name: "personal", kind: "personal" }, { name: "team", kind: "workshop", data_home: join(root, "d"), state_home: join(root, "s") }] },
+      ui: { timezone: "UTC" },
+    });
+    const keeper = (name: string, down: () => typeof teamDown): RecordReader => ({
+      repos: () => {
+        if (down() === "throws") throw new Error("the record keeper cannot be asked");
+        if (down() === "refuses") return { ok: false as const, message: "the record keeper could not be asked just now" };
+        return { ok: true as const, repos: [{ repo_id: name, path: `/home/someone/projects/${name}` }] };
+      },
+      ledger: () => ({ ok: true as const, rows: [] }),
+      verify: () => ({ ok: true as const, intact: true, records: 0, divergence: null }),
+    });
+    const application = await createApplication({
+      configPath,
+      recordReader: (source) => (source.name === "team" ? keeper("TeamSecretRepo", () => teamDown) : keeper("OwnRepo", () => "no")),
+      deskRoot: join(root, "desk"),
+      now: () => new Date(clockNow),
+    });
+    const server = application.startServer(0);
+    try {
+      const base = `http://${server.hostname}:${server.port}`;
+      const post = (path: string, fields: Record<string, string>) =>
+        fetch(`${base}${path}`, { method: "POST", redirect: "manual", body: new URLSearchParams(fields), headers: { "content-type": "application/x-www-form-urlencoded" } });
+      await post("/desk/presenting", { on: "1", return: "" });
+      await fetch(`${base}/desk/note`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ body: "Look at TeamSecretRepo again" }) });
+      const search = async () => (await (await fetch(`${base}/desk/search?q=Look`)).text());
+      expect(await search()).not.toContain("TeamSecretRepo"); // both keepers answered
+      for (const down of ["refuses", "throws"] as const) {
+        teamDown = down;
+        clockNow += 61_000; // the names are asked for again, and only one keeper answers
+        const found = await search();
+        expect(found).toContain("Look at");
+        expect(found).not.toContain("TeamSecretRepo");
+      }
+    } finally {
+      await server.stop(true);
+      await application.close();
+    }
+  });
+});

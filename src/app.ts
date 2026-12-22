@@ -27,7 +27,7 @@ import { CONTRACT_VERSION, contractVersionOf } from "./capabilities/capacity-led
 import { activateContract } from "./capabilities/contract-upgrade.ts";
 import { decideLesson, listLessons, proposeLesson } from "./capabilities/lessons.ts";
 import { RealityTraceObligation } from "./adapters/realitytrace-obligation.ts";
-import { realityTraceEconomics, stopEconomicsReads, type EconomicsSource } from "./adapters/realitytrace-economics.ts";
+import { makeSpawnRunner, realityTraceEconomics, type EconomicsSource } from "./adapters/realitytrace-economics.ts";
 import { singleFlight } from "./adapters/single-flight.ts";
 import { listPending, readPending, terminate, updatePending, type PendingIntent } from "./capabilities/pending-intent.ts";
 import { type ObligationDeps, ObligationRefusal, bindingGates, close as closeWindow, prepare as prepareObligation, verifyRun } from "./settlement/obligation.ts";
@@ -609,7 +609,9 @@ export async function createApplication(
   const projectsPath = options.projectsPath ?? defaultProjectsPath();
   const activeProjectRoot = projectRootResolver(projectsPath);
   const fdePaths: FdeSourcePaths = options.fdeSources ?? fdePathsFromEnv(process.env);
-  const economics = options.economics ?? realityTraceEconomics(economicsFromEnv(process.env, loaded.config.economics));
+  // Every RealityTrace read of this application goes through one runner, so `close` can stop them and refuse later ones.
+  const recordRuns = makeSpawnRunner();
+  const economics = options.economics ?? realityTraceEconomics(economicsFromEnv(process.env, loaded.config.economics), recordRuns);
   const world = loadWorld(loaded.config.world_ref);
   const research = await observeResearch(loaded.config.research_command);
   const caller: Caller = { actor: loaded.operator.principal, tenant: loaded.operator.tenant };
@@ -1744,7 +1746,7 @@ export async function createApplication(
   const rtBin = economicsConfig?.realitytrace_bin ?? "realitytrace";
   const recordSources: readonly RecordSource[] =
     loaded.config.records?.sources ?? (economicsConfig ? [{ name: "default", kind: "personal", ...(economicsConfig.data_home ? { data_home: economicsConfig.data_home } : {}), ...(economicsConfig.state_home ? { state_home: economicsConfig.state_home } : {}) }] : []);
-  const readerFor = options.recordReader ?? ((source: RecordSource) => recordReader(source, rtBin));
+  const readerFor = options.recordReader ?? ((source: RecordSource) => recordReader(source, rtBin, recordRuns));
   const deskTimeZone = loaded.config.ui?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   /** The Presenting key: created once (32 random bytes, mode 0600) if the setup script has not made it. Never printed. */
@@ -1761,13 +1763,16 @@ export async function createApplication(
     return new Intl.DateTimeFormat("en-CA", { timeZone: deskTimeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(clock());
   }
 
+  /** The repositories each record keeper last listed. One that does not answer keeps its entry, so its names stay hidden. */
+  const knownRepos = new Map<RecordSource, readonly { repo_id: string; path: string | null }[]>();
+  const knownRepoNames = (): string[] => namesOfRepos([...knownRepos.values()].flat());
+
   async function compareData(params: URLSearchParams): Promise<{ props: ComparePageProps; view: CompareView | null; repoNames: string[]; labels: RunLabel[] }> {
     const sourceName = params.get("source") ?? recordSources[0]?.name ?? null;
     const source = recordSources.find((candidate) => candidate.name === sourceName) ?? null;
-    const allRepos: { repo_id: string; path: string | null }[] = [];
     for (const each of recordSources) {
       const listed = await readerFor(each).repos();
-      if (listed.ok) allRepos.push(...listed.repos);
+      if (listed.ok) knownRepos.set(each, listed.repos);
     }
     const labels = await listLabels(runtime.runtime.store, caller.tenant);
     const day = dayOf(params.get("day"));
@@ -1821,40 +1826,34 @@ export async function createApplication(
       notice,
       labelError: params.get("label_error"),
     };
-    return { props, view, repoNames: namesOfRepos(allRepos), labels };
+    return { props, view, repoNames: knownRepoNames(), labels };
   }
 
 
   // ---- Stage 2: the notebook and the live desk. Notes are the operator's own writing and are not sent to the record keeper. ----
   const deskWho: Who = { tenant: caller.tenant, operator: caller.actor.id };
   const deskDist = resourcePath("dist", "desk");
-  let repoNameCache: { at: number; names: string[] } = { at: 0, names: [] };
+  let repoNamesAt = 0;
   /** Asks every record keeper once and refreshes the names to hide. One flight: concurrent asks wait on it instead of asking again. */
   const refreshRepoNames = singleFlight(async (): Promise<string[]> => {
-    const all: { repo_id: string; path: string | null }[] = [];
-    let answered = false;
     for (const each of recordSources) {
       try {
         const listed = await readerFor(each).repos();
-        if (listed.ok) {
-          answered = true;
-          all.push(...listed.repos);
-        }
+        // An answer replaces what that record keeper listed before, even with nothing.
+        if (listed.ok) knownRepos.set(each, listed.repos);
       } catch {
-        // A record keeper that cannot be asked contributes no names; the desk still hides the ones it knows.
+        // A record keeper that cannot be asked contributes no new names; the desk still hides the ones it knows.
       }
     }
-    const names = namesOfRepos(all);
-    // A refresh that reached no record keeper keeps the names it already hides (one that reached one
-    // accepts its answer, even an empty one); either way the next ask is a minute away.
-    repoNameCache = { at: clock().getTime(), names: answered || repoNameCache.names.length === 0 ? names : repoNameCache.names };
-    return repoNameCache.names;
+    // The next ask is a minute away, whether or not anyone answered.
+    repoNamesAt = clock().getTime();
+    return knownRepoNames();
   });
 
   /** Repository names to hide while Presenting is on. The record keeper is asked at most once a minute. */
   async function deskRepoNames(): Promise<string[]> {
     options.repoNamesAsked?.();
-    if (clock().getTime() - repoNameCache.at < 60_000 && repoNameCache.at !== 0) return repoNameCache.names;
+    if (repoNamesAt !== 0 && clock().getTime() - repoNamesAt < 60_000) return knownRepoNames();
     return refreshRepoNames();
   }
 
@@ -4920,8 +4919,8 @@ export async function createApplication(
     migrated: answersMigrated,
     async close() {
       closing = true;
-      // A RealityTrace read that is still running ends here: with the parent gone its timeout would never fire.
-      stopEconomicsReads();
+      // A RealityTrace read that is still running ends here, and none starts after it: with the parent gone its timeout would never fire.
+      recordRuns.stop();
       operatorTerminal?.stop();
       await conflictsListed;
       if (remote.listening) await remote.stop();
