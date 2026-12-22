@@ -250,6 +250,8 @@ function isInvalidCursorFailure(error: unknown): boolean {
 }
 
 /** Words for a failed call. The error text is read for its kind only and is never copied into the words (it could echo a key). */
+const NEVER_SENT = /unable to connect|ECONNREFUSED|connection ?refused|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|FailedToOpenSocket/i;
+
 export function workshopFailure(error: unknown, options: { readonly write: boolean }): WorkshopOutcome<never> {
   const text = `${(error as { code?: unknown } | null)?.code ?? ""} ${error instanceof Error ? error.message : String(error)}`;
   const tail = options.write ? " Nothing was handed over." : "";
@@ -276,6 +278,10 @@ export function workshopFailure(error: unknown, options: { readonly write: boole
   if (/model changed after it was shown/i.test(text)) return { kind: "refused", words: "The agent's model changed after you looked at the preview. Nothing was handed over." };
   if (/already been given to an agent/i.test(text)) return { kind: "refused", words: "This step has already been given to an agent. It was not started again." };
   if (/failed_precondition|invalid_argument/i.test(text)) return { kind: "refused", words: `Workbench answered but would not start this work.${tail}` };
+  // Only a failure to connect proves nothing was sent. A connection lost afterwards leaves it unknown, like a timeout.
+  if (options.write && !NEVER_SENT.test(text)) {
+    return { kind: "unreachable", why: "down", maybe_done: true, words: "Workbench stopped answering part way. The work may or may not have been handed over." };
+  }
   return { kind: "unreachable", why: "down", maybe_done: false, words: `Workbench is not answering, so agent work cannot be reached.${tail}` };
 }
 
