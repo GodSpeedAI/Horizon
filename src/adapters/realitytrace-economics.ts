@@ -55,7 +55,8 @@ const GROUP_WAIT = { tries: 200, ms: 5 };
  *
  * One owner per command: each runs in its own process group and is tracked from spawn until it settles, which is when its direct child
  * has exited, its pipes are closed and nothing is left in the group. So `stop()` and the time limit still reach a descendant that
- * outlived the direct child. The outcome is decided once, at settlement: an answer, or why there is none.
+ * outlived the direct child. If the desk itself is killed by force nobody is left to call `stop()`: a command, which only reads, then
+ * runs to its own end. The outcome is decided once, at settlement: an answer, or why there is none.
  */
 export const makeSpawnRunner = (timeoutMs = 60_000, maxBuffer = MAX_BUFFER_BYTES): StoppableRunner => {
   /** The commands not yet settled: each entry ends one, and answers whether it was this call that did. */

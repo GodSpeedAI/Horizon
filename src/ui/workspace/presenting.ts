@@ -67,6 +67,7 @@ const FIELD = /^[a-z][A-Za-z0-9_]*$/;
 /** Fields whose one-word value is this code's own tag (`state: "unknown"`), which the page branches on. */
 const TAGS: ReadonlySet<string> = new Set(["kind", "schema", "state", "type"]);
 const TAG = /^[A-Za-z][A-Za-z0-9_@.]*$/;
+const isTag = (field: string, value: unknown): boolean => typeof value === "string" && TAGS.has(field) && (field === "schema" || TAG.test(value));
 
 /**
  * Applies stand-ins to every value of a JSON-like view, and to the keys that are data. Field names and tags stay: a repository
@@ -80,7 +81,7 @@ export function applyStandIns<T>(view: T, key: string | Uint8Array, names: reado
     if (value !== null && typeof value === "object") {
       return Object.fromEntries(Object.entries(value).map(([k, v]) => {
         const field = !dataKeys && FIELD.test(k);
-        return [field ? k : standInText(k, map), field && TAGS.has(k) && typeof v === "string" && TAG.test(v) ? v : walk(v, KEYED_BY_DATA.has(k))];
+        return [field ? k : standInText(k, map), field && isTag(k, v) ? v : walk(v, KEYED_BY_DATA.has(k))];
       }));
     }
     return value;

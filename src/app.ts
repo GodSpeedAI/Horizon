@@ -1880,12 +1880,12 @@ export async function createApplication(
 
   /**
    * The one place a view is hidden for Presenting. Call it last, when every read the view needs is done: Presenting is read here,
-   * after them, so switching it on during a slow read still hides the names. `flagged` gives the view that says Presenting is on.
+   * after them, so switching it on during a slow read still hides the names. `flagged` writes that answer into the view, both ways.
    */
-  async function asShown<T>(view: T, flagged: (view: T) => T = (same) => same): Promise<T> {
-    if (!(await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id))) return view;
+  async function asShown<T>(view: T, flagged: (view: T, presenting: boolean) => T = (same) => same): Promise<T> {
+    if (!(await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id))) return flagged(view, false);
     const names = await deskRepoNames();
-    return applyStandIns(flagged(view), presentingKey(), names);
+    return applyStandIns(flagged(view, true), presentingKey(), names);
   }
 
   /** The case keeper's cases, asked at most every two seconds so one poll and one view agree. */
@@ -2172,7 +2172,7 @@ export async function createApplication(
       home: await homeState(params, openCaseNow !== null || keeperOpen !== null, allMoves),
       panels: await panelsData(),
     };
-    const shown = await asShown(base, (view) => ({ ...view, status: { ...view.status, presenting: true } }));
+    const shown = await asShown(base, (view, presenting) => ({ ...view, status: { ...view.status, presenting } }));
     return { ...shown, rev: createHash("sha256").update(JSON.stringify(shown)).digest("hex").slice(0, 16) };
   }
 
@@ -2971,7 +2971,7 @@ export async function createApplication(
       cases,
       cost: costSource(await readCost(), knowledge),
     };
-    return asShown(work, (view) => ({ ...view, compare: { ...view.compare, presenting: true } }));
+    return asShown(work, (view, presenting) => ({ ...view, compare: { ...view.compare, presenting } }));
   }
 
   /** The desk page holds no secret. A browser pairs with the code the terminal printed at start; the session cookie it gets then goes with every write. */
@@ -4663,7 +4663,7 @@ export async function createApplication(
           if (url.pathname === "/desk/compare" && request.method === "GET") {
             // Read-only: RealityTrace is read through its allow-listed CLI; labels and the Presenting switch are Horizon's own records.
             const data = await compareData(url.searchParams);
-            const props = await asShown(data.props, (view) => ({ ...view, presenting: true }));
+            const props = await asShown(data.props, (view, presenting) => ({ ...view, presenting }));
             const theme = themeOf(url.searchParams.get("theme"));
             return new Response(renderComparePage({ ...props, ...(theme === undefined ? {} : { theme }) }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
           }

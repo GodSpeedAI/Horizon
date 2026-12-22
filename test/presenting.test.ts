@@ -52,6 +52,7 @@ describe("stand-ins", () => {
     expect(shown.compare.repos).toHaveLength(1);
     expect(shown.compare.repos[0].path).toBe(standIn(KEY, "/projects/repos"));
     expect(applyStandIns({ state: "unknown", why: "unknown failed" }, KEY, ["unknown"])).toEqual({ state: "unknown", why: `${standIn(KEY, "unknown")} failed` });
+    expect(applyStandIns({ schema: "horizon-economics/v1", state: "~/economics/x" }, KEY, ["economics"])).toEqual({ schema: "horizon-economics/v1", state: `~/${standIn(KEY, "economics")}/x` });
     expect(Object.keys(shown.journeys)).toEqual([standIn(KEY, "repos")]); // a key that is data is still hidden
     expect(Object.keys(shown)).toEqual(["compare", "journeys", standIn(KEY, "/projects/repos")]);
   });
@@ -246,12 +247,26 @@ describe("presenting races with the asynchronous record reads (#108)", () => {
     expect(html).toContain('data-presenting="on"');
   });
 
+  test("turning Presenting off while the cost is being read leaves no flag that says names are hidden", async () => {
+    await presenting(true);
+    const before = econCalls;
+    holdEconomics = true;
+    const work = fetch(`${base}/desk/work.json`);
+    await until(() => econCalls > before); // the comparison half has already seen Presenting on
+    await presenting(false);
+    holdEconomics = false;
+    release(heldEconomics);
+    const body = await (await work).text();
+    expect(body).toContain(SECRET_NAME);
+    expect(JSON.parse(body).compare.presenting).toBe(false);
+  });
+
   test("turning Presenting on while the cost is being read still hides names on the work view", async () => {
     await presenting(false);
     holdRepos = false;
     holdEconomics = true;
     const work = fetch(`${base}/desk/work.json`);
-    await until(() => econCalls >= 1); // the cost read is in flight
+    await until(() => heldEconomics.length > 0); // the cost read is in flight
     await presenting(true); // the switch flips while the read is outstanding
     holdEconomics = false;
     release(heldEconomics);
