@@ -27,7 +27,7 @@ describe("stage 1 scripts", () => {
     expect(summarizePage(html)).toEqual({ outcome: "matched", labelled: true, presenting: true });
   });
 
-  test("measure-timings reports the fields and a delay from observed_at minus ts", () => {
+  test("measure-timings reports the fields and a delay from observed_at minus ts", async () => {
     const withDelay = (ordinal: number, ts: string, observed: string) => {
       const row = observation(ordinal, { name: `e${ordinal}`, ts }) as { payload: { extensions: { agent_event: Record<string, unknown> } } };
       row.payload.extensions.agent_event.observed_at = observed;
@@ -37,7 +37,7 @@ describe("stage 1 scripts", () => {
     expect(delaysOf(rows)).toEqual([1000, 3000]);
     expect(percentile([1000, 3000], 50)).toBe(1000);
     const reader: RecordReader = { repos: () => ({ ok: true, repos: [] }), ledger: () => ({ ok: true, rows }), verify: () => ({ ok: true, intact: true, records: 2, divergence: null }) };
-    const result = measure(reader, "R1", "UTC");
+    const result = await measure(reader, "R1", "UTC");
     if ("error" in result) throw new Error(result.error);
     expect(result).toMatchObject({ repo: "R1", day: "2026-10-30", delay: { n: 2, median_ms: 1000, p95_ms: 3000, threshold_ms: 2000 } });
     expect(result.ledger_bytes).toBeGreaterThan(0);

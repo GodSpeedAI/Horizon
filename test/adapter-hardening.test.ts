@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { redact } from "../src/adapters/redact.ts";
 import { RealityTraceObligation } from "../src/adapters/realitytrace-obligation.ts";
-import { realityTraceEconomics, recordReader } from "../src/adapters/realitytrace-economics.ts";
+import { makeSpawnRunner, realityTraceEconomics, recordReader } from "../src/adapters/realitytrace-economics.ts";
 
 const dirs: string[] = [];
 afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -34,8 +34,8 @@ describe("redaction", () => {
 
   test("14 economics and obligation errors do not carry credentials", async () => {
     const f = fake(`echo "boom ${PROBES.join(" ")}" >&2; exit 1`);
-    const econ = realityTraceEconomics({ realitytrace_bin: f.bin, data_home: join(f.dir, "d") }).read() as { message: string };
-    const reader = recordReader({}, f.bin).repos() as { message: string };
+    const econ = (await realityTraceEconomics({ realitytrace_bin: f.bin, data_home: join(f.dir, "d") }).read()) as { message: string };
+    const reader = (await recordReader({}, f.bin).repos()) as { message: string };
     const thrown = await f.obligation().repo().then(() => "", (e) => String(e.message));
     for (const text of [econ.message, reader.message, thrown]) expect(text).not.toMatch(/abc\.def|AAAAAAAA|ghp_|gho_|github_pat_|hunter/);
     expect(thrown).toContain("boom");
@@ -92,13 +92,24 @@ describe("obligation child process", () => {
 });
 
 describe("projection shape", () => {
-  test("18 a projection export of an unsupported shape reads as unavailable, not empty", () => {
+  test("18 a projection export of an unsupported shape reads as unavailable, not empty", async () => {
     const f = fake(`case "$1 $2" in
   "repo list") echo '{"repos":[{"repo_id":"R1","state":"enrolled"}]}';;
   "ledger export") echo '[{"append_ordinal":1,"record_kind":"observation.recorded","payload":{"extensions":{"agent_event":{"event_id":"e","runtime":"claude","native_session_id":"s","kind":"usage","owner":"native"}}}}]';;
   "projections export") echo '{"unexpected":true}';;
 esac`);
-    const read = realityTraceEconomics({ realitytrace_bin: f.bin }).read() as unknown as { repos: { error: string | null }[] };
+    const read = (await realityTraceEconomics({ realitytrace_bin: f.bin }).read()) as unknown as { repos: { error: string | null }[] };
     expect(read.repos[0]!.error).toContain("unavailable: unexpected answer from the record keeper");
+  });
+});
+
+describe("spawn runner", () => {
+  test("a record keeper that cannot be spawned at all answers an error, not a rejection (#108)", async () => {
+    // An empty executable name makes `spawn` throw synchronously. The runner must still resolve
+    // with the error it can explain in words, whatever state the timeout handle is in.
+    const result = await makeSpawnRunner(60_000)("", [], { PATH: "/usr/bin:/bin" });
+    expect(result.status).toBeNull();
+    expect(result.stdout).toBe("");
+    expect(result.error ?? "").toContain("empty");
   });
 });
