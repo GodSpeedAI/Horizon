@@ -4104,6 +4104,8 @@ export async function createApplication(
       if (recorded !== null) route = recorded;
       else {
         const [now, shown] = [await resolveRoute(reviewAsked), await previewedRoute(store, caller.tenant, caller.actor.id, draftId)];
+        // A read that failed is not a changed agent: say which of the two it was.
+        if (now.unread && shown !== null && shown.model !== null) return fail(409, "preview_out_of_date", "Workbench did not answer, so what you looked at could not be checked. Nothing was sent. Send again when it answers.");
         if (shown === null || !sameRoute(now.route, shown)) return fail(409, "preview_out_of_date", ROUTE_CHANGED);
         route = shown;
         unshown = now.unread;

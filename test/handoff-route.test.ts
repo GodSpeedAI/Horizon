@@ -19,6 +19,7 @@ const planDigest = (r: Record<string, unknown>, id: string): string => digestOf(
 let model = "model-a";
 let invoked: Record<string, any>[] = [];
 let status: Record<string, unknown> = { state: "not-found" };
+let unreadable = false;
 const rows: Record<string, unknown[]> = {
   experts: [{ key: "current", value: { experts: { builder: { name: "Builder" } } } }],
   workspaces: [],
@@ -32,7 +33,7 @@ const workshop = (): Access => ({
       invoked.push({ capability, ...(input as Record<string, unknown>) });
       return { assignmentId: (input as { id: string }).id } as never;
     },
-    async readRows(name: string) { return name === "model-config" ? [{ key: "current", value: { providerId: "p", baseURL: "http://m", model } }] : rows[name] ?? []; },
+    async readRows(name: string) { if (unreadable) throw new Error("down"); return name === "model-config" ? [{ key: "current", value: { providerId: "p", baseURL: "http://m", model } }] : rows[name] ?? []; },
   },
 });
 
@@ -146,4 +147,15 @@ test("a step that never arrived is sent again under the same identity, and an en
   expect((await again("working:run-3")).status).toBe(409);
   expect(invoked).toEqual([]);
   status = { state: "not-found" };
+});
+
+test("a Workbench that cannot be read at send time sends nothing and does not claim the agent changed", async () => {
+  model = "model-a";
+  const { send } = await preview("Down when I confirm");
+  unreadable = true;
+  const sent = await send();
+  unreadable = false;
+  expect(sent.status).toBe(409);
+  expect(sent.body.message).toContain("Workbench did not answer");
+  expect(plan).toEqual([]);
 });
