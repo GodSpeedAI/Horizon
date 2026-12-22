@@ -2,6 +2,7 @@
  * Run a review (stage 6): a review is a step added through Hand off with the review marker. When an agent is given the step,
  * the workshop is told which assignment is under review, so the reviewer starts without the author's memory.
  */
+import { readRows } from "./workshop-reads.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Access } from "../src/adapters/workshop.ts";
 import { startDeskApp, type DeskApp } from "./support/desk-app.ts";
@@ -17,6 +18,7 @@ const adds: Record<string, any>[] = [];
 const workshop = (): Access => ({
   kind: "ready",
   client: {
+    readRows: readRows(),
     async invoke(_capability, input) {
       converse.push(input as Record<string, unknown>);
       return { assignmentId: (input as { id: string }).id };
@@ -60,7 +62,7 @@ const review = async (assign: boolean, stepId: string) => {
   const { draftId } = (await app.get("/desk/draft")) as { draftId: string };
   const preview = await (await app.post("/desk/handoff/preview", { draft_id: draftId, text: "Check the rollback note", review: {} })).json();
   expect(preview.preview.review.reviewable).toEqual([{ step_id: "draft_note", name: "Draft the rollback note" }]);
-  const sent = await app.post("/desk/handoff", { draft_id: draftId, text: "Check the rollback note", plan_precondition: preview.preview.plan_precondition, assign, review: { step_id: stepId } });
+  const sent = await app.post("/desk/handoff", { draft_id: draftId, text: "Check the rollback note", preview_id: preview.preview.preview_id, plan_precondition: preview.preview.plan_precondition, assign, review: { step_id: stepId } });
   return { status: sent.status, body: (await sent.json()) as Record<string, any> };
 };
 
@@ -99,7 +101,7 @@ describe("Run a review", () => {
     adds.length = 0;
     const { draftId } = (await app.get("/desk/draft")) as { draftId: string };
     const preview = await (await app.post("/desk/handoff/preview", { draft_id: draftId, text: "Fix the checkout total" })).json();
-    const sent = await app.post("/desk/handoff", { draft_id: draftId, text: "Fix the checkout total", plan_precondition: preview.preview.plan_precondition, assign: true });
+    const sent = await app.post("/desk/handoff", { draft_id: draftId, text: "Fix the checkout total", preview_id: preview.preview.preview_id, plan_precondition: preview.preview.plan_precondition, assign: true });
     expect(sent.status).toBe(200);
     expect(adds).toHaveLength(1);
     expect(converse).toHaveLength(1);

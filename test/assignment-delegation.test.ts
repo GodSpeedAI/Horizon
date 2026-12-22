@@ -6,6 +6,7 @@
  * `session.caseAssignment.admit` invoke and every assigned start so a refusal can
  * prove nothing reached the workshop (not merely that words came back).
  */
+import { readRows } from "./workshop-reads.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -235,6 +236,7 @@ function recordingWorkshop() {
   const access: Access = {
     kind: "ready",
     client: {
+      readRows: readRows(),
       async invoke(capability, input, options) {
         invokes.push({ capability, input: input as Record<string, unknown>, ...(options?.traceparent === undefined ? {} : { traceparent: options.traceparent }) });
         return { sessionId: "session-1", assignmentId: ASSIGNMENT, alreadyAdmitted: false };
@@ -845,7 +847,7 @@ describe("#226 HTTP evaluated send: POST /desk/handoff assign:true admits, verif
     const previewResponse = await app.post("/desk/handoff/preview", { draft_id: draftId, text });
     expect(previewResponse.status).toBe(200);
     const preview = (await previewResponse.json()) as Record<string, any>;
-    const request = { draft_id: draftId, text, plan_precondition: preview.preview.plan_precondition, assign: true };
+    const request = { draft_id: draftId, text, plan_precondition: preview.preview.plan_precondition, assign: true, preview_id: preview.preview.preview_id };
     const sent = await app.post("/desk/handoff", request);
     return { status: sent.status, body: (await sent.json()) as Record<string, any>, request };
   };
@@ -883,6 +885,7 @@ describe("#226 HTTP evaluated send: POST /desk/handoff assign:true admits, verif
       input: {
         assignmentRef: { caseId: CASE, assignmentId, episodeRef: body.episode_ref, linkId: body.link_id },
         sessionId: "session-1",
+        expectedRoute: { providerId: "p", model: "model-a" },
       },
     });
     expect(w.starts).toHaveLength(1);

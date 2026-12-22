@@ -27,6 +27,9 @@ export interface RunEntry extends StepRef {
   readonly runId?: string;
   /** Workbench will start an ended step again when asked. */
   readonly retry?: boolean;
+  readonly attempt?: number;
+  /** What the agent given the step may do in the folder. */
+  readonly access?: string;
 }
 
 export type ReadRuns = (steps: readonly StepRef[]) => Promise<readonly RunEntry[] | null>;

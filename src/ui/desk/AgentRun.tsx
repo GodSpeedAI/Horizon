@@ -14,12 +14,13 @@ function Again({ again }: { readonly again: NonNullable<AgentRunView["again"]> }
       const response = await fetch("/desk/handoff/again", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ case_id: again.caseId, step_id: again.planItemId, ...(confirm === undefined ? {} : { confirm }) }),
+        body: JSON.stringify({ case_id: again.caseId, step_id: again.planItemId, ...(confirm === undefined ? {} : { preview_id: confirm }) }),
       });
-      const body = (await response.json()) as { readonly message?: string; readonly confirm?: string };
-      setAsked({ words: body.message ?? "That did not work.", ...(body.confirm === undefined ? {} : { confirm: body.confirm }) });
+      const body = (await response.json()) as { readonly message?: string; readonly preview_id?: string };
+      setAsked({ words: body.message ?? "That did not work.", ...(body.preview_id === undefined ? {} : { confirm: body.preview_id }) });
     } catch {
-      setAsked({ words: "The desk did not answer. It is not known whether anything was sent." });
+      // Confirming the same preview again is the same attempt, so it stays offered.
+      setAsked({ words: "The desk did not answer. It is not known whether anything was sent.", ...(confirm === undefined ? {} : { confirm }) });
     } finally {
       setBusy(false);
     }

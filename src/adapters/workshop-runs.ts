@@ -35,22 +35,26 @@ export interface AgentChoice {
   readonly task: string;
 }
 
-const UNKNOWN = "Workbench did not say";
+export const UNKNOWN = "Workbench did not say";
 
 type Row = { readonly key: string; readonly value: any };
 
 /** The agent, model, folder and task a hand-off would go to, by name. Null when Workbench cannot be read. */
-export async function describeAgent(access: Access, ids: { readonly expertId?: string; readonly workspaceId?: string; readonly taskId?: string }): Promise<(AgentChoice & { readonly route: ModelRoute | null }) | null> {
+export async function describeAgent(access: Access, ids: { readonly expertId?: string; readonly workspaceId?: string; readonly taskId?: string; readonly sessionId?: string }): Promise<(AgentChoice & { readonly route: ModelRoute | null; readonly access: string; readonly workspaceId: string }) | null> {
   if (access.kind !== "ready" || access.client.readRows === undefined) return null;
   const read = access.client.readRows;
   try {
-    const [experts, workspaces, workbench, models] = (await guarded(
-      Promise.all(["experts", "workspaces", "workbench", "model-config"].map((name) => read(name))),
+    const [experts, workspaces, workbench, models, sessions] = (await guarded(
+      Promise.all(["experts", "workspaces", "workbench", "model-config", ...(ids.sessionId === undefined ? [] : ["sessions"])].map((name) => read(name))),
       READ_TIMEOUT_MS,
-    )) as [Row[], Row[], Row[], Row[]];
+    )) as [Row[], Row[], Row[], Row[], Row[] | undefined];
     const row = (rows: Row[], key: string) => rows.find((r) => r.key === key || r.key.endsWith(`/${key}`))?.value;
     const expert = row(experts, "current")?.experts?.[ids.expertId ?? ""];
-    const folder = row(workspaces, `record/${ids.workspaceId ?? ""}`);
+    // A delegate works in the folder of the session it was given.
+    const workspaceId: string = ids.sessionId === undefined ? ids.workspaceId ?? "" : String(row(sessions ?? [], ids.sessionId)?.workspaceId ?? "");
+    const folder = row(workspaces, `record/${workspaceId}`);
+    const tools: unknown = expert?.definition?.tools;
+    const may = !Array.isArray(tools) ? "Not stated" : tools.some((t) => t === "edit" || t === "bash" || t === "run_code") ? "Can change files and run commands" : "Can read, not change";
     const task = ids.taskId === undefined ? undefined : row(workbench, `task/${ids.taskId}`);
     const resolved = expert?.definition?.route ?? row(models, "current");
     const route = typeof resolved?.providerId === "string" && typeof resolved.baseURL === "string" && typeof resolved.model === "string"
@@ -58,6 +62,8 @@ export async function describeAgent(access: Access, ids: { readonly expertId?: s
       : null;
     return {
       route,
+      access: may,
+      workspaceId,
       agent: String(expert?.name ?? UNKNOWN),
       model: String(expert?.definition?.route?.model ?? row(models, "current")?.model ?? UNKNOWN),
       folder: String(folder?.root ?? folder?.title ?? UNKNOWN),

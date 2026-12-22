@@ -1,5 +1,6 @@
 // What was confirmed is one record: who takes the step and which model. Confirming sends exactly that, a repeat of the
 // same draft sends it again, and the way back to the case names the case.
+import { readRows } from "./workshop-reads.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Access } from "../src/adapters/workshop.ts";
 import { startDeskApp, type DeskApp } from "./support/desk-app.ts";
@@ -19,21 +20,41 @@ const planDigest = (r: Record<string, unknown>, id: string): string => digestOf(
 let model = "model-a";
 let invoked: Record<string, any>[] = [];
 let status: Record<string, unknown> = { state: "not-found" };
+/** Which reads fail, the model in force, and what a fake Workbench does with a retry. */
 let unreadable = false;
-const rows: Record<string, unknown[]> = {
-  experts: [{ key: "current", value: { experts: { builder: { name: "Builder" } } } }],
-  workspaces: [],
-  workbench: [],
-};
+let missingFolder = false;
+let refuseStart = false;
+let dropAnswer = false;
+let started: string[] = [];
+const receipts = new Map<string, number>();
+const reads = readRows(() => model, ["ws-1"]);
 const workshop = (): Access => ({
   kind: "ready",
   client: {
     async invoke(capability, input) {
-      if (capability === "case.handoff.status") return { handoffs: (input as { handoffs: { caseId: string; planItemId: string }[] }).handoffs.map((h) => ({ ...h, link: "#handoffs/c/s", ...status })) } as never;
-      invoked.push({ capability, ...(input as Record<string, unknown>) });
-      return { assignmentId: (input as { id: string }).id } as never;
+      const asked = input as Record<string, any>;
+      if (capability === "case.handoff.status") return { handoffs: (asked.handoffs as { caseId: string; planItemId: string }[]).map((h) => ({ ...h, link: "#handoffs/c/s", ...status })) } as never;
+      invoked.push({ capability, ...asked });
+      if (capability === "team.retry") {
+        let attempt = receipts.get(asked.requestId);
+        if (attempt === undefined) {
+          attempt = Number(status.attempt) + 1;
+          receipts.set(asked.requestId, attempt);
+          if (refuseStart) status = { ...status, state: "failed", attempt, runId: undefined, reason: "The start was refused: the folder is gone." };
+          else {
+            started.push(`run-${attempt}`);
+            status = { ...status, state: "working", attempt, runId: `run-${attempt}` };
+          }
+        }
+        if (dropAnswer) throw new Error("The socket connection was closed unexpectedly.");
+        return { attempt } as never;
+      }
+      return { assignmentId: asked.id } as never;
     },
-    async readRows(name: string) { if (unreadable) throw new Error("down"); return name === "model-config" ? [{ key: "current", value: { providerId: "p", baseURL: "http://m", model } }] : rows[name] ?? []; },
+    async readRows(name: string) {
+      if (unreadable) throw new Error("down");
+      return name === "workspaces" && missingFolder ? [] : reads(name);
+    },
   },
 });
 
@@ -71,91 +92,161 @@ async function preview(text: string) {
   replies.clear();
   invoked = [];
   const { draftId } = await app.get("/desk/draft");
-  const body = (await (await app.post("/desk/handoff/preview", { draft_id: draftId, text })).json()) as Record<string, any>;
-  const send = async () => {
-    const reply = await app.post("/desk/handoff", { draft_id: draftId, text, plan_precondition: body.preview.plan_precondition, assign: true });
+  const look = async () => (await (await app.post("/desk/handoff/preview", { draft_id: draftId, text })).json()) as Record<string, any>;
+  const body = await look();
+  const confirm = async (seen: Record<string, any>, extra: Record<string, unknown> = {}) => {
+    const reply = await app.post("/desk/handoff", { draft_id: draftId, text, plan_precondition: seen.preview.plan_precondition, assign: true, preview_id: seen.preview.preview_id, ...extra });
     return { status: reply.status, body: (await reply.json()) as Record<string, any> };
   };
-  return { body, send };
+  return { body, look, confirm, send: () => confirm(body) };
 }
 
-test("a model that changed after the preview sends nothing", async () => {
+test("two tabs: each confirmation gets exactly what its own preview showed, never the other's", async () => {
   model = "model-a";
-  const { body, send } = await preview("Model changes under me");
-  expect(body.preview.agent_choice.model).toBe("model-a");
+  const { body: first, look, confirm } = await preview("Two tabs");
   model = "model-b";
-  const sent = await send();
-  expect(sent.status).toBe(409);
-  expect(sent.body.outcome).toBe("preview_out_of_date");
-  expect(plan).toEqual([]);
+  const second = await look();
+  expect([first.preview.agent_choice.model, second.preview.agent_choice.model]).toEqual(["model-a", "model-b"]);
+  // The first tab confirms what it saw. The model is now b, so nothing goes: it is not quietly sent with b.
+  const stale = await confirm(first);
+  expect(stale.status).toBe(409);
   expect(invoked).toEqual([]);
-});
-
-test("confirming sends the confirmed model, and the way back names the case", async () => {
   model = "model-a";
-  const { send } = await preview("Send what I saw");
-  expect((await send()).status).toBe(200);
+  expect((await confirm(second)).status).toBe(409);
+  expect((await confirm(first)).status).toBe(200);
   expect(invoked[0]!.expectedRoute).toEqual({ providerId: "p", baseURL: "http://m", model: "model-a" });
   expect(new URL(invoked[0]!.origin.returnUrl).searchParams.get("case")).toBe(CASE);
 });
 
-test("the same draft sent again goes to the recorded model, not the one set now", async () => {
+test("a model changed between preview and confirm sends nothing", async () => {
+  model = "model-a";
+  const { send } = await preview("Model changes under me");
+  model = "model-b";
+  const sent = await send();
+  expect(sent.status).toBe(409);
+  expect(sent.body.outcome).toBe("preview_out_of_date");
+  expect([plan, invoked]).toEqual([[], []]);
+});
+
+test("what could not be read cannot be confirmed: at preview, at confirm, both, and replayed", async () => {
+  model = "model-a";
+  unreadable = true;
+  const { body, look, confirm } = await preview("Unreadable");
+  expect(body.preview.preview_id).toBeUndefined();
+  expect(body.preview.agent_unconfirmable).toContain("Workbench could not be read");
+  // Unread at preview and at confirm, then replayed, then with Workbench back: never a way through.
+  for (const readable of [false, false, true]) {
+    unreadable = !readable;
+    expect((await confirm(body)).status).toBe(409);
+    expect((await confirm(body, { preview_id: "made-up" })).status).toBe(409);
+  }
+  // Unread only at preview.
+  unreadable = false;
+  expect((await confirm(body)).status).toBe(409);
+  // Unread only at confirm.
+  const good = await look();
+  unreadable = true;
+  const sent = await confirm(good);
+  expect(sent.body.message).toContain("Workbench did not answer");
+  unreadable = false;
+  // A folder Workbench does not name is as unconfirmable as no answer.
+  missingFolder = true;
+  expect((await look()).preview.preview_id).toBeUndefined();
+  missingFolder = false;
+  expect([plan, invoked]).toEqual([[], []]);
+});
+
+test("the same confirmation after a failed start is checked again, not sent to a changed model", async () => {
   model = "model-a";
   const { send } = await preview("Retry me");
   advanceFails = true;
   expect((await send()).body.outcome).toBe("not_started");
   advanceFails = false;
   model = "model-b";
-  const again = await send();
-  expect(again.status).toBe(200);
+  expect((await send()).status).toBe(409);
+  expect(invoked).toEqual([]);
+  model = "model-a";
+  expect((await send()).status).toBe(200);
   expect(invoked[0]!.expectedRoute.model).toBe("model-a");
 });
 
-test("a step that never arrived is sent again under the same identity, and an ended run is followed by name", async () => {
+async function handedOff(text: string) {
   model = "model-a";
-  const { send } = await preview("Send me twice");
+  const { send } = await preview(text);
   const sent = (await send()).body;
-  const first = invoked[0]!;
   const step = { case_id: sent.case_id, step_id: sent.step_id };
-  const again = async (confirm?: string) => {
-    const reply = await app.post("/desk/handoff/again", { ...step, ...(confirm === undefined ? {} : { confirm }) });
+  const again = async (previewId?: string) => {
+    const reply = await app.post("/desk/handoff/again", { ...step, ...(previewId === undefined ? {} : { preview_id: previewId }) });
     return { status: reply.status, body: (await reply.json()) as Record<string, any> };
   };
+  return { first: invoked[0]!, again };
+}
 
+test("a step that never arrived is sent again under the same identity, on the model shown", async () => {
   status = { state: "not-found" };
+  const { first, again } = await handedOff("Send me twice");
   invoked = [];
   const looked = await again();
   expect(looked.body.message).toContain("never arrived");
   expect(looked.body.message).toContain("model-a");
   expect(invoked).toEqual([]);
-  expect((await again(looked.body.confirm)).status).toBe(200);
+  model = "model-b";
+  expect((await again(looked.body.preview_id)).status).toBe(409);
+  expect(invoked).toEqual([]);
+  model = "model-a";
+  expect((await again(looked.body.preview_id)).status).toBe(200);
   expect(invoked).toEqual([first]);
-
-  status = { state: "failed", retry: true, runId: "run-1", model: "model-a", reason: "The model did not answer." };
-  invoked = [];
-  const ended = await again();
-  expect(ended.body.message).toContain("The earlier run failed: The model did not answer.");
-  status = { ...status, runId: "run-2" };
-  expect((await again(ended.body.confirm)).status).toBe(409);
-  expect(invoked).toEqual([]);
-  expect((await again((await again()).body.confirm)).status).toBe(200);
-  expect(invoked[0]).toMatchObject({ capability: "team.retry", assignmentId: first.id, follows: "run-2" });
-
-  status = { state: "working", runId: "run-3" };
-  invoked = [];
-  expect((await again()).status).toBe(409);
-  expect((await again("working:run-3")).status).toBe(409);
-  expect(invoked).toEqual([]);
-  status = { state: "not-found" };
 });
 
-test("a Workbench that cannot be read at send time sends nothing and does not claim the agent changed", async () => {
-  model = "model-a";
-  const { send } = await preview("Down when I confirm");
-  unreadable = true;
-  const sent = await send();
-  unreadable = false;
-  expect(sent.status).toBe(409);
-  expect(sent.body.message).toContain("Workbench did not answer");
-  expect(plan).toEqual([]);
+const ended = { state: "failed", retry: true, attempt: 1, model: "model-a", agent: "Builder", workspace: "web", reason: "The model did not answer." };
+
+test("each confirmed retry is its own attempt, and only a run made for it is reported", async () => {
+  status = { state: "not-found" };
+  const { again } = await handedOff("Refused starts");
+  receipts.clear();
+  status = { ...ended };
+  invoked = [];
+  started = [];
+  refuseStart = true;
+  const one = await again((await again()).body.preview_id);
+  expect(one.body.message).toContain("could not: The start was refused");
+  const two = await again((await again()).body.preview_id);
+  expect(two.body.message).toContain("could not");
+  refuseStart = false;
+  const third = (await again()).body.preview_id;
+  // A double click is one run.
+  const both = await Promise.all([again(third), again(third)]);
+  expect(both.map((r) => r.body.message)).toContain("A new run was started.");
+  expect(started).toEqual(["run-4"]);
+  expect(new Set(invoked.map((i) => i.requestId)).size).toBe(3);
+});
+
+test("a retry whose answer was lost is confirmed again and starts one run", async () => {
+  status = { state: "not-found" };
+  const { again } = await handedOff("Dropped answer");
+  receipts.clear();
+  status = { ...ended, runId: "run-1" };
+  started = [];
+  const looked = (await again()).body.preview_id;
+  dropAnswer = true;
+  const lost = await again(looked);
+  expect(lost.body.message).toContain("not known whether");
+  expect(lost.body.preview_id).toBe(looked);
+  dropAnswer = false;
+  expect((await again(looked)).body.message).toBe("A new run was started.");
+  expect(started).toEqual(["run-2"]);
+});
+
+test("a run that changed since the person looked sends nothing", async () => {
+  status = { state: "not-found" };
+  const { again } = await handedOff("Changed since");
+  status = { ...ended, runId: "run-1" };
+  const looked = (await again()).body.preview_id;
+  status = { ...ended, attempt: 2, runId: "run-2" };
+  invoked = [];
+  expect((await again(looked)).status).toBe(409);
+  status = { state: "working", runId: "run-3" };
+  expect((await again()).status).toBe(409);
+  expect(invoked).toEqual([]);
+  status = { state: "not-found" };
 });

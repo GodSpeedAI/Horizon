@@ -450,14 +450,17 @@ export interface AssignRequest {
  * `assign:<caseId>:<stepId>` (CF7: the workshop does not derive the id from the request id), so sending the same step again
  * replays the first answer, and a different request for the same step is refused as "Assignment identity already exists".
  */
-/** Starts an ended Expert step again, naming the run it follows; Workbench refuses if a newer one exists. */
-export async function retryStep(access: Access, request: { readonly assignmentId: string; readonly follows: string; readonly timeoutMs?: number }): Promise<WorkshopOutcome<null>> {
+/**
+ * Starts an ended Expert step again, naming the run it follows; Workbench refuses if a newer one exists. `requestId` is
+ * the confirmation's own: repeating it is the same attempt, answered with what was done the first time.
+ */
+export async function retryStep(access: Access, request: { readonly assignmentId: string; readonly follows: string; readonly requestId: string; readonly expectedRoute?: { readonly providerId: string; readonly baseURL: string; readonly model: string }; readonly timeoutMs?: number }): Promise<WorkshopOutcome<{ readonly attempt: number | null }>> {
   if (access.kind !== "ready") return { kind: "refused", words: access.words };
   try {
-    await guarded(access.client.invoke("team.retry", {
-      assignmentId: request.assignmentId, follows: request.follows, requestId: `retry:${request.assignmentId}:${request.follows}`,
-    } as unknown as Json), request.timeoutMs ?? DEFAULT_WORKSHOP_TIMEOUT_MS);
-    return { kind: "ok", value: null };
+    const { timeoutMs, ...input } = request;
+    const result = await guarded(access.client.invoke("team.retry", input as unknown as Json), timeoutMs ?? DEFAULT_WORKSHOP_TIMEOUT_MS);
+    const attempt = (result as { attempt?: unknown } | null)?.attempt;
+    return { kind: "ok", value: { attempt: typeof attempt === "number" ? attempt : null } };
   } catch (error) {
     return workshopFailure(error, { write: true });
   }

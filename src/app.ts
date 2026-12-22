@@ -118,7 +118,7 @@ import { acceptanceBlocked, AGREED_COLLECTION, agreedFingerprint, agreedFingerpr
 import { CATALOGUE, vocabulary } from "./ui/surface2/catalog.ts";
 import { ANSWER_NEEDS_REVISION, ANSWERED_CANNOT_CHANGE, NO_PANELS, UNNAMED_AGENT, checkAgentOp, moveQuestion, openPanelId, reduceAgent, reduceHuman, type AgentOp, type AskBlock, type HumanOp, type Panel, type Panels as PanelsBoard } from "./ui/desk/panels-model.ts";
 import { boardWrites, deskScopeOf, loadBoard, movedStoredQuestion, PANEL_LOAD_WORDS, PANEL_UNREADABLE_WORDS, readsBack, stateWrites, withStored, type CommitRecord } from "./capabilities/panel-records.ts";
-import { previewedRoute, rememberPreviewRoute, sameRoute, type AgentRoute } from "./capabilities/handoff-route.ts";
+import { attempted, markAttempted, readPreview, sameAgent, savePreview, type ShownAgent, type AgentRoute } from "./capabilities/handoff-route.ts";
 import { currentDraft, handoffItem, handoffRequestId, handoffStepId, nextDraft, rememberSentHandoff, rememberSentTrace, saveDraft, sentHandoff, type SentHandoff, sentTraceparent, stepNameOf, validDraftId, DRAFT_TEXT_MAX } from "./capabilities/handoff.ts";
 import { readableTitle } from "./ui/desk/banned-words.ts";
 import { agentRowsOf, agentSearchOf, agentStateOf, WITHHELD_WORDS } from "./ui/desk/agent-view.ts";
@@ -128,7 +128,7 @@ import { buildDecide, waitingCount, type CaseApprovals, type HumanStepInput } fr
 import { agentRuns } from "./capabilities/agent-runs.ts";
 import { agentStepOf, agentViewKey, agentViews, withAgentRuns, type DeskRunsDeps } from "./capabilities/desk-runs.ts";
 import type { RunEntry } from "./capabilities/agent-runs.ts";
-import { describeAgent, runReader, type AgentChoice } from "./adapters/workshop-runs.ts";
+import { describeAgent, runReader, UNKNOWN } from "./adapters/workshop-runs.ts";
 import { forPhone, type AgentRunView } from "./ui/desk/agent-run.ts";
 import { conflictLogLines } from "./ui/desk/conflict-model.ts";
 import { addItem, advance as caseAdvance, assignmentBindingGet, assignmentDelegateAdmit, commit as caseCommit, detailsOf, entryOptions, approvalList, caseDigest, caseSteps, decide as caseKeeperDecide, humanTaskComplete, listCases, preflight as casePreflight, reasonOf, runGet, type CaseKeeper, type CaseLine, type RecordDigest, type TemplateLine } from "./adapters/sea-forge-case.ts";
@@ -3860,7 +3860,7 @@ export async function createApplication(
   async function deskAgain(request: Request): Promise<Response> {
     const headers = { "cache-control": "no-store" };
     const say = (status: number, message: string, more: Record<string, unknown> = {}) => Response.json({ ok: status === 200, message, ...more }, { status, headers });
-    let body: { case_id?: unknown; step_id?: unknown; confirm?: unknown };
+    let body: { case_id?: unknown; step_id?: unknown; preview_id?: unknown };
     try {
       body = (await request.json()) as typeof body;
     } catch {
@@ -3873,38 +3873,100 @@ export async function createApplication(
       const of = agentStepOf(r);
       return of?.caseId === step.caseId && of.planItemId === step.planItemId;
     });
-    const sent = row?.refs.draft_id === undefined ? undefined : await sentHandoff(store, caller.tenant, caller.actor.id, row.refs.draft_id);
+    const draftId = row?.refs.draft_id;
+    const sent = draftId === undefined ? undefined : await sentHandoff(store, caller.tenant, caller.actor.id, draftId);
     const asked = sent?.agentRequest;
-    if (asked === undefined) return say(409, "This step cannot be sent again from here. Open it in Workbench, or do the step yourself.");
+    if (draftId === undefined || sent === undefined || asked === undefined) return say(409, "This step cannot be sent again from here. Open it in Workbench, or do the step yourself.");
     const access = options.workshop?.() ?? workshopAccess(loaded.config.workshop, caller, clock());
-    let entry: RunEntry | undefined;
-    try {
-      entry = (await runReader(access)?.([step]))?.[0];
-    } catch {
-      entry = undefined;
+    const read = async (): Promise<RunEntry | undefined> => {
+      try {
+        return (await runReader(access)?.([step]))?.[0];
+      } catch {
+        return undefined;
+      }
+    };
+    const lookedAt = (entry: RunEntry): string => `${entry.state}:${entry.runId ?? ""}:${entry.attempt ?? ""}`;
+    /** What Workbench would do with this step now, and who would do it; a string says why nothing is offered. */
+    const offer = async (entry: RunEntry): Promise<{ readonly kind: "resend" | "retry"; readonly route: AgentRoute; readonly shown: ShownAgent } | string> => {
+      const missing = entry.state === "not-found";
+      if (!missing && !((entry.state === "failed" || entry.state === "cancelled") && entry.retry === true)) return "Workbench already has this step with an agent, or will not start it again. Nothing was sent.";
+      // Nothing was admitted (it never arrived, or was refused on arrival): the same request is made again, on what is current.
+      if (missing || entry.model === undefined) {
+        const now = await resolveRoute(asked.reviews !== undefined, asked);
+        return now.kind === "ready" ? { kind: "resend", route: now.route, shown: now.shown } : now.words;
+      }
+      // An admitted step runs what was frozen for it.
+      const frozen = asked.expectedRoute;
+      if (frozen === undefined || frozen.model !== entry.model || entry.agent === undefined || entry.workspace === undefined) return "Workbench did not say what this step would run, so it cannot be tried from here. Open it in Workbench.";
+      return {
+        kind: "retry",
+        route: { kind: "expert", expertId: asked.expertId, workspaceId: asked.workspaceId, taskId: asked.taskId ?? null, model: frozen },
+        shown: { agent: entry.agent, model: entry.model, folder: entry.workspace, access: entry.access ?? "Not stated", task: "The same as before" },
+      };
+    };
+
+    const previewId = typeof body.preview_id === "string" ? body.preview_id : undefined;
+    const before = await read();
+    if (previewId === undefined) {
+      if (before === undefined) return say(409, "Workbench did not answer, so nothing was sent. Try again in a moment.");
+      const offered = await offer(before);
+      if (typeof offered === "string") return say(409, offered);
+      const id = await savePreview(store, caller.tenant, caller.actor.id, {
+        draftId, caseId: step.caseId, text: sent.text, review: sent.review, route: offered.route, shown: offered.shown,
+        again: { kind: offered.kind, planItemId: step.planItemId, looked: lookedAt(before), follows: before.runId ?? "" },
+      });
+      const who = `${offered.shown.agent} · ${offered.shown.model} · folder ${offered.shown.folder} · ${offered.shown.access}`;
+      const words = before.state === "not-found"
+        ? `It never arrived in Workbench. Send "${sent.text}" again (${who})?`
+        : `The earlier run ${before.state === "cancelled" ? "was stopped before it finished" : `failed: ${(before.reason ?? "no reason was recorded").replace(/\.$/, "")}`}. A new attempt will follow it at "${sent.text}" (${who}). Start it?`;
+      return say(200, words, { preview_id: id });
     }
-    if (entry === undefined) return say(409, "Workbench did not answer, so nothing was sent. Try again in a moment.");
-    const missing = entry.state === "not-found";
-    if (!missing && !((entry.state === "failed" || entry.state === "cancelled") && entry.retry === true)) {
-      return say(409, "Workbench already has this step with an agent, or will not start it again. Nothing was sent.");
+
+    const shown = await readPreview(store, caller.tenant, caller.actor.id, previewId);
+    if (shown?.again === undefined || shown.draftId !== draftId || shown.caseId !== step.caseId || shown.again.planItemId !== step.planItemId) {
+      return say(409, "That preview is gone or was for another step. Nothing was sent. Look again.");
     }
-    // Names what was looked at: a run that has started or ended since makes the confirmation stale.
-    const looked = `${entry.state}:${entry.runId ?? ""}`;
-    if (body.confirm !== looked) {
-      if (body.confirm !== undefined) return say(409, "Things changed since you looked. Look again before sending.");
-      const who = [asked.expectedRoute?.model ?? entry.model, entry.workspace === undefined ? undefined : `folder ${entry.workspace}`].filter((x) => x !== undefined && x !== "").join(" · ");
-      const words = missing
-        ? `It never arrived in Workbench. Send the same step again${who === "" ? "" : ` (${who})`}?`
-        : `The earlier run ${entry.state === "cancelled" ? "was stopped before it finished" : `failed: ${(entry.reason ?? "no reason was recorded").replace(/\.$/, "")}`}. A new run will follow it${who === "" ? "" : ` (${who})`}. Start it?`;
-      return say(200, words, { confirm: looked });
+    // Pressed again after being acted on: the same request goes out, and Workbench answers it with what it did the first time.
+    if (!(await attempted(store, caller.tenant, caller.actor.id, previewId))) {
+      if (before === undefined) return say(409, "Workbench did not answer, so what you looked at could not be checked. Nothing was sent.");
+      const offered = lookedAt(before) === shown.again.looked ? await offer(before) : "";
+      if (typeof offered === "string" || !sameAgent(offered, shown)) {
+        return say(409, offered !== "" && typeof offered === "string" ? offered : "Things changed since you looked. Nothing was sent. Look again before sending.");
+      }
+      await markAttempted(store, caller.tenant, caller.actor.id, previewId);
     }
-    // An arrival Workbench refused has no run to follow: the same request is made again.
-    const outcome = missing || entry.model === undefined
-      ? await assignToAgent(access, asked)
-      : await retryStep(access, { assignmentId: assignmentId(step.caseId, step.planItemId), follows: entry.runId ?? "" });
+    const model = shown.route.model!;
+    const assignment = assignmentId(step.caseId, step.planItemId);
+    if (shown.again.kind === "resend") {
+      const request = { ...asked, expectedRoute: model };
+      await rememberSentHandoff(store, caller.tenant, caller.actor.id, draftId, { ...sent, agentRequest: request });
+      const outcome = await assignToAgent(access, request);
+      deskRuns.runs.refresh(deskRuns.tenant, step);
+      if (outcome.kind !== "ok") {
+        if (outcome.kind === "unreachable" && outcome.maybe_done) return say(409, "Workbench did not answer, so it is not known whether it arrived. Confirm again: it cannot be given twice.", { preview_id: previewId });
+        return say(409, outcome.words);
+      }
+      const now = await read();
+      return say(200, now?.runId !== undefined ? "Sent again. A run was started." : now?.state === "failed" ? `Sent again, and Workbench could not start it: ${now.reason ?? "no reason was recorded"}` : "Sent again. Workbench has the step; no run has started yet.");
+    }
+    const outcome = await retryStep(access, { assignmentId: assignment, follows: shown.again.follows, requestId: `retry:${assignment}:${previewId}`, expectedRoute: model });
     deskRuns.runs.refresh(deskRuns.tenant, step);
-    if (outcome.kind === "ok") return say(200, missing ? "Sent again. It was given to an agent." : "A new run was started.");
-    return say(409, outcome.words);
+    if (outcome.kind !== "ok") {
+      if (outcome.kind === "unreachable" && outcome.maybe_done) return say(409, "Workbench did not answer, so it is not known whether a new attempt was taken. Confirm again: it cannot start a second one.", { preview_id: previewId });
+      return say(409, outcome.words);
+    }
+    // Only Workbench's own record of this attempt says whether a run exists for it.
+    const made = outcome.value.attempt;
+    let now = await read();
+    for (let tries = 0; tries < 10 && made !== null && now?.attempt === made && now.runId === undefined && now.state === "queued"; tries++) {
+      await Bun.sleep(300);
+      now = await read();
+    }
+    if (made === null || now?.attempt === undefined) return say(200, "Workbench took the request. Whether a run started is not known yet.");
+    if (now.attempt !== made) return say(200, "That confirmation was already used, and a later try exists. Nothing more was started.");
+    if (now.runId !== undefined) return say(200, "A new run was started.");
+    if (now.state === "failed") return say(200, `Workbench tried to start it and could not: ${now.reason ?? "no reason was recorded"}`);
+    return say(200, "Workbench has the new attempt. No run has started yet.");
   }
 
   async function deskHandoff(request: Request, phase: "preview" | "send", page: PageAgent | null = null): Promise<Response> {
@@ -4048,10 +4110,12 @@ export async function createApplication(
       // The approval an agent hand-off would be admitted under is shown before anything is sent
       // (#226 R6): the configured domain meaning, delegate principal and ceilings, operator-visible
       // in this preview exactly as the step itself is.
-      // Recorded with the draft: confirming sends to exactly this. A draft already sent keeps who it was sent to.
-      const resolved = sameRequest && earlier?.route ? null : agent.offered ? await resolveRoute(reviewAsked) : null;
-      const route = (sameRequest ? earlier?.route : null) ?? resolved?.route ?? null;
-      await rememberPreviewRoute(store, caller.tenant, caller.actor.id, draftId, route);
+      // Kept under its own id, with everything shown: confirming names it, and nothing later changes it.
+      const resolved = agent.offered ? await resolveRoute(reviewAsked) : null;
+      const route = resolved?.kind === "ready" ? resolved.route : null;
+      const previewId = resolved?.kind !== "ready" ? null : await savePreview(store, caller.tenant, caller.actor.id, {
+        draftId, caseId: target.case_id, text, review: reviewAsked ? reviewStepId : null, route: resolved.route, shown: resolved.shown,
+      });
       const assignmentPreview =
         route?.kind === "delegate"
           ? {
@@ -4061,18 +4125,14 @@ export async function createApplication(
               delegate_session_id: route.sessionId,
             }
           : null;
-      const choice = route?.kind !== "expert" ? null : resolved?.choice ?? await describeAgent(options.workshop?.() ?? workshopAccess(loaded.config.workshop, caller, clock()), { expertId: route.expertId, workspaceId: route.workspaceId, ...(route.taskId === null ? {} : { taskId: route.taskId }) })
-        .then((found) => (found === null ? null : { agent: found.agent, model: route.model?.model ?? found.model, folder: found.folder, task: found.task }));
-      return out({ ok: true, preview: { ...(choice === null ? {} : { agent_choice: choice }), draft_id: draftId, case_id: target.case_id, case_title: caseTitleNow, step_name: item.name, step_id: handoffStepId(draftId), check: landed ? "This step is already in the case from an earlier try. Sending it again starts it and adds nothing twice." : "The case keeper checked this step against the case and it fits.", plan_precondition: pin, also_starts: alsoStarts, agent, ...(assignmentPreview ? { assignment: assignmentPreview } : {}), review: reviewAsked ? { reviewable } : null } }, headers);
+      return out({ ok: true, preview: { ...(resolved?.kind === "ready" ? { agent_choice: resolved.shown, preview_id: previewId } : {}), ...(resolved?.kind === "unreadable" ? { agent_unconfirmable: resolved.words } : {}), draft_id: draftId, case_id: target.case_id, case_title: caseTitleNow, step_name: item.name, step_id: handoffStepId(draftId), check: landed ? "This step is already in the case from an earlier try. Sending it again starts it and adds nothing twice." : "The case keeper checked this step against the case and it fits.", plan_precondition: pin, also_starts: alsoStarts, agent, ...(assignmentPreview ? { assignment: assignmentPreview } : {}), review: reviewAsked ? { reviewable } : null } }, headers);
     }
     const pre = body.plan_precondition;
     if (typeof pre !== "object" || pre === null || typeof (pre as { ref?: unknown }).ref !== "string" || typeof (pre as { expected_digest?: unknown }).expected_digest !== "string") {
       return fail(400, "unreadable", "This hand off did not carry the version you looked at, so it was not sent. Nothing was done.");
     }
     const wantsAgent = body.assign === true;
-    // The same draft sent again goes to whom it was first sent; only a first send is checked against the settings.
-    const recorded = sameRequest ? earlier?.route ?? null : null;
-    if (wantsAgent && recorded === null && !agent.offered) return fail(409, "not_connected", `${agent.words} Nothing was sent.`);
+    if (wantsAgent && !agent.offered) return fail(409, "not_connected", `${agent.words} Nothing was sent.`);
     // The catalog gate stays, fail-closed, after the checks above: the handoff.send row is
     // lifted (owner ruling 2026-12-11, Slice A), so it now returns "run" for every send and the
     // effect proceeds pinned to the preview's plan precondition. An unloadable catalog still
@@ -4098,20 +4158,21 @@ export async function createApplication(
       if (version === null || (version !== pin && !(earlier?.pin === pin && earlier.left === version))) return fail(409, "preview_out_of_date", STALE_HANDOFF_WORDS);
       left = version;
     }
+    // Whoever takes the step is exactly who the confirmed preview showed, and still is.
     let route: AgentRoute | null = null;
-    let unshown = false;
     if (wantsAgent) {
-      if (recorded !== null) route = recorded;
-      else {
-        const [now, shown] = [await resolveRoute(reviewAsked), await previewedRoute(store, caller.tenant, caller.actor.id, draftId)];
-        // A read that failed is not a changed agent: say which of the two it was.
-        if (now.unread && shown !== null && shown.model !== null) return fail(409, "preview_out_of_date", "Workbench did not answer, so what you looked at could not be checked. Nothing was sent. Send again when it answers.");
-        if (shown === null || !sameRoute(now.route, shown)) return fail(409, "preview_out_of_date", ROUTE_CHANGED);
-        route = shown;
-        unshown = now.unread;
+      const shown = await readPreview(store, caller.tenant, caller.actor.id, body.preview_id);
+      const reviewed = reviewAsked ? reviewStepId : null;
+      if (shown === undefined || shown.again !== undefined || shown.draftId !== draftId || shown.text !== text || shown.caseId !== target.case_id
+        || (shown.review === null) !== (reviewed === null) || (shown.review !== "" && shown.review !== reviewed)) {
+        return fail(409, "preview_out_of_date", "Preview out of date. There is no preview of exactly this hand off to an agent. Nothing was sent. Look at the preview again.");
       }
+      const now = await resolveRoute(reviewAsked);
+      if (now.kind !== "ready") return fail(409, "preview_out_of_date", "Workbench did not answer, so what you looked at could not be checked. Nothing was sent. Look at the preview again when it answers.");
+      if (!sameAgent(now, shown)) return fail(409, "preview_out_of_date", ROUTE_CHANGED);
+      route = shown.route;
     }
-    const asked: SentHandoff = { text, caseId: target.case_id, review: reviewAsked ? reviewStepId : null, pin, left, started: replays, route: route ?? recorded };
+    const asked: SentHandoff = { text, caseId: target.case_id, review: reviewAsked ? reviewStepId : null, pin, left, started: replays };
     const remember = (record: SentHandoff | null): Promise<void> => rememberSentHandoff(store, caller.tenant, caller.actor.id, draftId, record);
     await remember(asked);
     const sentId = await requestIdFor(store, caller.tenant, handoffRequestId(draftId));
@@ -4166,10 +4227,7 @@ export async function createApplication(
     // today), as does an unconfigured delegate. `assign` is the boolean the frozen params schema
     // declares; there is no string form.
     let delegatedEvidence: { readonly sea_assignment_id: string; readonly episode_ref: string; readonly link_id: string; readonly binding_digest: string; readonly case_step_correlation: string; readonly run_id: string | null } | null = null;
-    if (unshown) {
-      // Nobody has seen which model this would be, so it is not handed over.
-      assigned = { done: false, words: "Workbench could not be read, so the agent's model was never shown. Nothing was handed over." };
-    } else if (route?.kind === "delegate") {
+    if (route?.kind === "delegate") {
       const workshopConfig = { ...loaded.config.workshop!, delegate_principal: route.principal, delegate_session_id: route.sessionId };
       const approval = route.approval;
       const access = options.workshop?.() ?? delegateWorkshopAccess(workshopConfig, clock());
@@ -4249,21 +4307,28 @@ export async function createApplication(
    *  operator access stands: a ready operator key with a missing or expired delegate key must
    *  not advertise delegated work the selected connection would refuse. A review keeps the
    *  classic offer (and its expert/workspace checks), as does an unconfigured delegate. */
-  /** Who an agent hand off would go to as things are now. `unread` when Workbench should have said the model and did not. */
-  async function resolveRoute(reviewAsked: boolean): Promise<{ readonly route: AgentRoute; readonly choice: AgentChoice | null; readonly unread: boolean }> {
+  type Resolved = { readonly kind: "ready"; readonly route: AgentRoute; readonly shown: ShownAgent } | { readonly kind: "unreadable"; readonly words: string };
+  /** Who an agent hand off would go to as things are now. Anything Workbench did not say makes it unconfirmable. */
+  async function resolveRoute(reviewAsked: boolean, asked?: AssignRequest): Promise<Resolved> {
     const config = loaded.config.workshop;
-    const delegate = !reviewAsked && delegatedHandoffConfigured(config);
+    const delegate = asked === undefined && !reviewAsked && delegatedHandoffConfigured(config);
     const approval = delegate ? assignmentApprovalOf(config) : null;
     const access = options.workshop?.() ?? workshopAccess(config, caller, clock());
-    // A delegate runs on the current default model, not an Expert's own, so that is the one to show.
-    const described = await describeAgent(access, { expertId: delegate ? undefined : config?.expert_id, workspaceId: config?.workspace_id, taskId: config?.task_id });
-    const unread = described === null && access.kind === "ready" && access.client.readRows !== undefined;
-    const model = described?.route ?? null;
-    const choice = described === null || delegate ? null : { agent: described.agent, model: described.model, folder: described.folder, task: described.task };
+    const expertId = asked?.expertId ?? config?.expert_id;
+    const workspaceId = asked?.workspaceId ?? config?.workspace_id;
+    const taskId = asked === undefined ? (delegate ? config?.delegate_task_id : config?.task_id) : asked.taskId;
+    // A delegate runs on the current default model, in its session's folder.
+    const described = await describeAgent(access, delegate ? { sessionId: config?.delegate_session_id ?? "", taskId } : { expertId, workspaceId, taskId });
+    const agentName = delegate ? config?.delegate_principal ?? UNKNOWN : described?.agent ?? UNKNOWN;
+    if (described === null || described.route === null || agentName === UNKNOWN || described.folder === UNKNOWN || (delegate && approval === null)) {
+      const missing = described === null ? "Workbench could not be read" : described.route === null ? "Workbench did not say which model" : described.folder === UNKNOWN ? "Workbench did not say which folder" : "Workbench did not say which agent";
+      return { kind: "unreadable", words: `${missing}, so this cannot be handed to an agent yet. Look at the preview again when it can.` };
+    }
+    const model = described.route;
     const route: AgentRoute = delegate && approval !== null
       ? { kind: "delegate", principal: config?.delegate_principal ?? "", sessionId: config?.delegate_session_id ?? "", taskId: config?.delegate_task_id ?? null, approval, model }
-      : { kind: "expert", expertId: config?.expert_id ?? "", workspaceId: config?.workspace_id ?? "", taskId: config?.task_id ?? null, model };
-    return { route, choice, unread };
+      : { kind: "expert", expertId: expertId ?? "", workspaceId: workspaceId ?? "", taskId: taskId ?? null, model };
+    return { kind: "ready", route, shown: { agent: agentName, model: model.model, folder: described.folder, access: delegate ? "Under its case assignment" : described.access, task: described.task } };
   }
   const ROUTE_CHANGED = "Preview out of date. The agent, its model or its folder is not what you looked at. Nothing was sent. Look at the new preview and send again.";
 
