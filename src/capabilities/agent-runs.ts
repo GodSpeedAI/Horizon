@@ -100,8 +100,13 @@ export function agentRuns(now: () => number, patienceMs = PATIENCE_MS) {
       return { entry: k.entry, age: k.entry === null ? null : at - k.readAt, failing: k.failing || late };
     };
   };
-  /** After something was done to a step, what was known about it is read again. */
-  return Object.assign(read, { forget: (tenant: string, step: StepRef): void => void known.delete(`${tenant}\u0000${keyOf(step)}`) });
+  /** After something was done to a step, it is read again at once; what was known stays until then. */
+  return Object.assign(read, {
+    refresh: (tenant: string, step: StepRef): void => {
+      const k = known.get(`${tenant}\u0000${keyOf(step)}`);
+      if (k !== undefined) k.dueAt = 0;
+    },
+  });
 }
 
 const LABEL: Readonly<Record<AgentRunState, string>> = {

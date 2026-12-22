@@ -3902,7 +3902,7 @@ export async function createApplication(
     const outcome = missing || entry.model === undefined
       ? await assignToAgent(access, asked)
       : await retryStep(access, { assignmentId: assignmentId(step.caseId, step.planItemId), follows: entry.runId ?? "" });
-    deskRuns.runs.forget(deskRuns.tenant, step);
+    deskRuns.runs.refresh(deskRuns.tenant, step);
     if (outcome.kind === "ok") return say(200, missing ? "Sent again. It was given to an agent." : "A new run was started.");
     return say(409, outcome.words);
   }
