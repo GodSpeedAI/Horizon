@@ -1878,6 +1878,16 @@ export async function createApplication(
     return refreshRepoNames();
   }
 
+  /**
+   * The one place a view is hidden for Presenting. Call it last, when every read the view needs is done: Presenting is read here,
+   * after them, so switching it on during a slow read still hides the names. `flagged` gives the view that says Presenting is on.
+   */
+  async function asShown<T>(view: T, flagged: (view: T) => T = (same) => same): Promise<T> {
+    if (!(await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id))) return view;
+    const names = await deskRepoNames();
+    return applyStandIns(flagged(view), presentingKey(), names);
+  }
+
   /** The case keeper's cases, asked at most every two seconds so one poll and one view agree. */
   let keeperCaseCache: { at: number; value: Awaited<ReturnType<typeof listCases>> } | null = null;
   async function keeperCases(): Promise<Awaited<ReturnType<typeof listCases>> | null> {
@@ -2122,7 +2132,6 @@ export async function createApplication(
     // The newest case still running at the case keeper is the open case; a legacy local case (kept readable
     // and labelled) is the open case only while no keeper case is running (#224: it must not shadow one).
     const keeperOpen = casesNow.find((c) => c.source === "case keeper" && (c.state === "Running" || c.state === "Waiting for your approval")) ?? null;
-    const presenting = await presentingOn(store, caller.tenant, caller.actor.id);
     const workshop = loaded.config.workshop ? keyState(loaded.config.workshop, now) : ({ state: "missing", days_left: null } as const);
     const health = partsOf({ rules: world.worldRef !== "", cases: status.governed, records: recordSources.length > 0 || status.realitytrace, workshop: { state: workshop.state, days_left: "days_left" in workshop ? workshop.days_left : null }, library: library.connected() });
     const sources = sourcesOf({ cases: status.governed, agentWork: workshop.state === "ok" || workshop.state === "expiring", records: recordSources.length > 0 || status.realitytrace });
@@ -2144,7 +2153,7 @@ export async function createApplication(
         parts: health.parts,
         keyWarning: health.keyWarning,
         owner: JSON.stringify([caller.tenant, caller.actor.id]),
-        presenting,
+        presenting: false,
         reconciliation: await notRecordedWarnings(store, caller.tenant),
         rulebookWarning: obligationRt !== null && obligationRt.rulebookConnected() === false ? "Rulebook not connected for records: new records are made without a rulebook edition." : null,
       },
@@ -2163,7 +2172,7 @@ export async function createApplication(
       home: await homeState(params, openCaseNow !== null || keeperOpen !== null, allMoves),
       panels: await panelsData(),
     };
-    const shown = presenting ? applyStandIns(base, presentingKey(), await deskRepoNames()) : base;
+    const shown = await asShown(base, (view) => ({ ...view, status: { ...view.status, presenting: true } }));
     return { ...shown, rev: createHash("sha256").update(JSON.stringify(shown)).digest("hex").slice(0, 16) };
   }
 
@@ -2186,7 +2195,7 @@ export async function createApplication(
       tags: filtered || forAgent ? [] : (await listTags(store, deskWho)).filter((t) => matches(t.name, q)),
       records,
     };
-    return (await presentingOn(store, caller.tenant, caller.actor.id)) ? applyStandIns(result, presentingKey(), await deskRepoNames()) : result;
+    return asShown(result);
   }
 
   // ---- Stage 3: Decide, Work, and the home panels that used to live on the old workspace page ----
@@ -2942,7 +2951,6 @@ export async function createApplication(
 
   async function deskWork(params: URLSearchParams): Promise<WorkData> {
     const data = await compareData(params);
-    const presenting = await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id);
     let cases: WorkData["cases"] = { connected: false, words: "Cases are not connected, so running work cannot be shown.", items: [], unreadable: 0 };
     let knowledge: AcceptedKnowledge = { kind: "unknown", why: "Cases are not connected, so no outcome can be counted as accepted." };
     if (caseKeeper !== null) {
@@ -2963,10 +2971,7 @@ export async function createApplication(
       cases,
       cost: costSource(await readCost(), knowledge),
     };
-    const presentingNow = presenting || (await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id));
-    if (!presentingNow) return work;
-    // The page's own flag says what was applied to its text: Presenting was read again after the cost read.
-    return applyStandIns(presenting ? work : { ...work, compare: { ...work.compare, presenting: true } }, presentingKey(), knownRepoNames());
+    return asShown(work, (view) => ({ ...view, compare: { ...view.compare, presenting: true } }));
   }
 
   /** The desk page holds no secret. A browser pairs with the code the terminal printed at start; the session cookie it gets then goes with every write. */
@@ -3781,8 +3786,7 @@ export async function createApplication(
 
   /** A hand off answer that shows case and step names: while Presenting is on, repository names in it get their stand-ins. */
   async function presentedJson(body: unknown, headers: Record<string, string>): Promise<Response> {
-    const on = await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id);
-    return Response.json(on ? applyStandIns(body, presentingKey(), await deskRepoNames()) : body, { headers });
+    return Response.json(await asShown(body), { headers });
   }
 
   /** What came of each stage of a hand off that was sent. A stage that was not tried is not shown; the result is "Not seen yet" until it is observed. */
@@ -4579,8 +4583,7 @@ export async function createApplication(
             return deskPage();
           }
           if (url.pathname === "/desk/decide.json" && request.method === "GET") {
-            const state = await decideState(await recentMoves());
-            const shown = (await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) ? applyStandIns(state, presentingKey(), await deskRepoNames()) : state;
+            const shown = await asShown(await decideState(await recentMoves()));
             return Response.json(shown, { headers: { "cache-control": "no-store", "x-content-type-options": "nosniff" } });
           }
           if (url.pathname === "/desk/decide" && request.method === "POST") return deskDecide(request);
@@ -4653,15 +4656,14 @@ export async function createApplication(
             // Read-only: RealityTrace is read through its CLI on every request; nothing is stored or written.
             if ((request.headers.get("accept") ?? "").includes("application/json")) {
               const body = { schema: ECONOMICS_SCHEMA, ...(await readCost()) };
-              const hide = await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id);
-              return Response.json(hide ? applyStandIns(body, presentingKey(), await deskRepoNames()) : body, { headers: { "cache-control": "no-store" } });
+              return Response.json(await asShown(body), { headers: { "cache-control": "no-store" } });
             }
             return deskPage();
           }
           if (url.pathname === "/desk/compare" && request.method === "GET") {
             // Read-only: RealityTrace is read through its allow-listed CLI; labels and the Presenting switch are Horizon's own records.
             const data = await compareData(url.searchParams);
-            const props = data.props.presenting ? applyStandIns(data.props, presentingKey(), data.repoNames) : data.props;
+            const props = await asShown(data.props, (view) => ({ ...view, presenting: true }));
             const theme = themeOf(url.searchParams.get("theme"));
             return new Response(renderComparePage({ ...props, ...(theme === undefined ? {} : { theme }) }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
           }

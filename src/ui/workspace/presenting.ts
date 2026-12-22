@@ -60,13 +60,29 @@ export function standInText(text: string, map: ReadonlyMap<string, string>): str
   return text.replace(new RegExp(`(?<![A-Za-z0-9])(?:${names.map(escapeRe).join("|")})(?![A-Za-z0-9])`, "gi"), (hit) => lookup.get(hit.toLowerCase()) ?? hit);
 }
 
-/** Applies stand-ins to every string (keys and values) of a JSON-like view. Returns a new value; the input is untouched. */
+/** The maps of a view whose keys come from the record rather than from this code. */
+const KEYED_BY_DATA: ReadonlySet<string> = new Set(["journeys", "by_kind"]);
+/** A field this code reads by name, such as `repos`. Anything else in a key's place (a path, a title) is data. */
+const FIELD = /^[a-z][A-Za-z0-9_]*$/;
+/** Fields whose one-word value is this code's own tag (`state: "unknown"`), which the page branches on. */
+const TAGS: ReadonlySet<string> = new Set(["kind", "schema", "state", "type"]);
+const TAG = /^[A-Za-z][A-Za-z0-9_@.]*$/;
+
+/**
+ * Applies stand-ins to every value of a JSON-like view, and to the keys that are data. Field names and tags stay: a repository
+ * called `repos` must not rename the field `repos` that the page reads. Returns a new value; the input is untouched.
+ */
 export function applyStandIns<T>(view: T, key: string | Uint8Array, names: readonly string[]): T {
   const map = standInMap(key, names);
-  const walk = (value: unknown): unknown => {
+  const walk = (value: unknown, dataKeys = false): unknown => {
     if (typeof value === "string") return standInText(value, map);
-    if (Array.isArray(value)) return value.map(walk);
-    if (value !== null && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [standInText(k, map), walk(v)]));
+    if (Array.isArray(value)) return value.map((each) => walk(each));
+    if (value !== null && typeof value === "object") {
+      return Object.fromEntries(Object.entries(value).map(([k, v]) => {
+        const field = !dataKeys && FIELD.test(k);
+        return [field ? k : standInText(k, map), field && TAGS.has(k) && typeof v === "string" && TAG.test(v) ? v : walk(v, KEYED_BY_DATA.has(k))];
+      }));
+    }
     return value;
   };
   return walk(view) as T;

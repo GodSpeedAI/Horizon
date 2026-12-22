@@ -12,7 +12,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readLedgerDay, localDay } from "../src/adapters/ledger-day.ts";
-import { recordReader, type RecordReader } from "../src/adapters/realitytrace-economics.ts";
+import { recordReader, scriptRunner, type RecordReader } from "../src/adapters/realitytrace-economics.ts";
 import { argValue, setupMapping, SETUP_NAMES } from "../src/config/setup.ts";
 import { compareSession, listSessions } from "../src/ui/workspace/compare-model.ts";
 import { recordSourcesOf } from "./setup-health.ts";
@@ -126,7 +126,7 @@ export async function run(args: readonly string[], env: Record<string, string | 
     err(`measure-timings: no record source named ${sourceName} in ${mapping.config}`);
     return 2;
   }
-  const reader = recordReader(source, env.REALITYTRACE_BIN?.trim() || "realitytrace");
+  const reader = recordReader(source, env.REALITYTRACE_BIN?.trim() || "realitytrace", scriptRunner());
   const listed = await reader.repos();
   if (!listed.ok) {
     err(`measure-timings: ${listed.message}`);

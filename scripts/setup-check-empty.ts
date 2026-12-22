@@ -9,7 +9,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { listCases } from "../src/adapters/sea-forge-case.ts";
 import { argValue, setupMapping } from "../src/config/setup.ts";
 import { gh } from "./setup-github.ts";
-import { recordReader, type RecordReader } from "../src/adapters/realitytrace-economics.ts";
+import { recordReader, scriptRunner, type RecordReader } from "../src/adapters/realitytrace-economics.ts";
 import { recordSourcesOf, repoList } from "./setup-health.ts";
 
 type Env = Record<string, string | undefined>;
@@ -69,6 +69,7 @@ export async function run(args: readonly string[], env: Env, out: (line: string)
   }
 
   if (existsSync(mapping.config)) {
+    const runner = scriptRunner();
     for (const source of recordSourcesOf(mapping)) {
       if (source.kind === "personal" && exclude === "personal") continue;
       const result = repoList(source, env);
@@ -77,7 +78,7 @@ export async function run(args: readonly string[], env: Env, out: (line: string)
         continue;
       }
       // Every start enrolls the setup's own rulebook folder. It is machinery, not data, so it is left out while it holds only what a start writes.
-      const reader = recordReader(source, env.REALITYTRACE_BIN?.trim() || "realitytrace");
+      const reader = recordReader(source, env.REALITYTRACE_BIN?.trim() || "realitytrace", runner);
       const listed = await reader.repos();
       // Count from the raw list, so an entry in a shape the reader does not know still counts; subtract only a rulebook folder that is positively identified.
       let startOnly = 0;

@@ -97,7 +97,8 @@ describe("one command, from spawn until it settles", () => {
       }
       if (row.closed === null) expect(out).toEqual({ status: 0, stdout: "answer\n", stderr: "" });
       else {
-        expect(out).toMatchObject({ status: null, stdout: "", closed: true });
+        expect(out).toMatchObject({ status: null, stdout: "" });
+        expect(out.closed === true).toBe(row.end !== "time limit"); // running out of time ends one command, not the reader
         expect(out.error).toMatch(row.closed);
       }
       expect(run.stop()).toBe(0); // settled: nothing is left to end
@@ -108,7 +109,9 @@ describe("one command, from spawn until it settles", () => {
   // The same ends, on the last command of a whole cost read: the one place a partial answer could pass for a full one.
   for (const at of ["repo list", "ledger export", "projections export"] as const) {
     for (const end of ["stop", "time limit"] as const) {
-      test(`a cost read ended by ${end} during ${at} is unavailable, never ok or empty`, async () => {
+      // Closing ends the whole read. Running out of time ends one command: what it was for says so, and the rest is still shown.
+      const shown = end === "stop" || at === "repo list" ? "unavailable" : at === "ledger export" ? "an error on that repository" : "shown without residuals";
+      test(`a cost read ended by ${end} during ${at} is ${shown}`, async () => {
         const f = program(`case "$1 $2" in
   "${at}") echo $$ > "$0.pid"; exec sleep 30;;
   "repo list") echo '${REPOS}';;
@@ -119,12 +122,29 @@ esac`);
         const read = Promise.resolve(realityTraceEconomics({ realitytrace_bin: f.bin }, run, () => true).read());
         expect(await Promise.race([settled(() => existsSync(`${f.bin}.pid`)), read.then(() => false)])).toBe(true);
         if (end === "stop") run.stop();
-        expect((await read).state).toBe("unavailable");
+        const out = await read;
+        if (out.state === "unavailable" || out.state === "not_configured") expect([out.state, shown]).toEqual(["unavailable", "unavailable"]);
+        else {
+          expect(out.repos).toHaveLength(1);
+          expect(out.repos[0]!.model !== null).toBe(shown === "shown without residuals");
+          expect(out.repos[0]!.error).toContain("did not answer in time");
+          expect(shown).not.toBe("unavailable");
+        }
         expect(await settled(() => gone(pidIn(`${f.bin}.pid`)), 1_000)).toBe(true);
       }, 30_000);
     }
   }
 });
+
+test("a script told to stop ends the command it is waiting for", async () => {
+  const f = program(`echo $$ > "$0.pid"; exec sleep 30`);
+  const script = Bun.spawn(["bun", "-e", `import { scriptRunner } from ${JSON.stringify(join(import.meta.dir, "../src/adapters/realitytrace-economics.ts"))}; await scriptRunner()(${JSON.stringify(f.bin)}, [], { PATH: process.env.PATH });`], { stdout: "ignore", stderr: "ignore" });
+  expect(await settled(() => existsSync(`${f.bin}.pid`))).toBe(true);
+  script.kill("SIGINT");
+  expect(await script.exited).toBe(130);
+  expect(await settled(() => gone(pidIn(`${f.bin}.pid`)), 1_000)).toBe(true);
+  rmSync(f.dir, { recursive: true, force: true });
+}, 30_000);
 
 type Answer = "both" | "fewer" | "empty" | "refuses" | "throws";
 

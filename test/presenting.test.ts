@@ -46,6 +46,15 @@ describe("stand-ins", () => {
     expect(a.startsWith(standIn(KEY, pair![0], 4))).toBe(true);
     expect(JSON.stringify(applyStandIns({ x: `${pair![0]} and ${pair![1]}` }, KEY, pair!))).not.toContain(pair![0]);
   });
+  test("a repository named like a field hides the name and keeps the field", () => {
+    const view = { compare: { repos: [{ path: "/projects/repos" }] }, journeys: { repos: { checks: 1 } }, "/projects/repos": 1 };
+    const shown = applyStandIns(view, KEY, ["/projects/repos", "repos"]) as Record<string, any>;
+    expect(shown.compare.repos).toHaveLength(1);
+    expect(shown.compare.repos[0].path).toBe(standIn(KEY, "/projects/repos"));
+    expect(applyStandIns({ state: "unknown", why: "unknown failed" }, KEY, ["unknown"])).toEqual({ state: "unknown", why: `${standIn(KEY, "unknown")} failed` });
+    expect(Object.keys(shown.journeys)).toEqual([standIn(KEY, "repos")]); // a key that is data is still hidden
+    expect(Object.keys(shown)).toEqual(["compare", "journeys", standIn(KEY, "/projects/repos")]);
+  });
 });
 
 const rows = [
@@ -254,10 +263,37 @@ describe("presenting races with the asynchronous record reads (#108)", () => {
     expect(JSON.parse(body).compare.presenting).toBe(true);
   });
 
+  test("turning Presenting on while the desk state is being read still hides names, and the flag says so", async () => {
+    await presenting(false);
+    await fetch(`${base}/desk/note`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ body: `state of ${SECRET_NAME}` }) });
+    expect(await (await fetch(`${base}/desk/state.json`)).text()).toContain(SECRET_NAME);
+    // Hold the lessons read: the desk state makes it well after the first point where it could look at Presenting.
+    const store = application.runtime.runtime.store;
+    const real = store.listRecords;
+    let letGo = () => {};
+    let held = 0;
+    const gate = new Promise<void>((resolve) => { letGo = resolve; });
+    store.listRecords = async function (this: typeof store, ...args: Parameters<typeof real>) {
+      if (args[0] === "horizon-lessons") {
+        held += 1;
+        await gate;
+      }
+      return real.apply(store, args);
+    } as typeof real;
+    const state = fetch(`${base}/desk/state.json`);
+    await until(() => held > 0);
+    expect(held).toBeGreaterThan(0);
+    store.listRecords = real;
+    await presenting(true);
+    letGo();
+    const body = await (await state).text();
+    expect(body).not.toContain(SECRET_NAME);
+    expect(JSON.parse(body).status.presenting).toBe(true);
+  });
+
   test("concurrent Presenting-mode reads ask the record keeper for names once, not once per request", async () => {
     await presenting(true);
-    repoCalls = 0;
-    holdRepos = true;
+    clockNow += 61_000; // the names an earlier read asked for are a minute old
     repoCalls = 0;
     nameAsks = 0;
     holdRepos = true;

@@ -29,7 +29,7 @@ export interface RunResult {
   readonly stdout: string;
   readonly stderr: string;
   readonly error?: string;
-  /** `stop()` or the time limit ended the command, or a stopped runner refused it: there is no answer to read, and the rest of a read must not be attempted. */
+  /** `stop()` ended the command, or a stopped runner refused it: the reader is closing, so the rest of a read must not be attempted. A command that ran out of time is an ordinary failure of that command alone. */
   readonly closed?: boolean;
 }
 export type Runner = (bin: string, args: readonly string[], env: Record<string, string>) => RunResult | Promise<RunResult>;
@@ -59,7 +59,7 @@ const GROUP_WAIT = { tries: 200, ms: 5 };
  */
 export const makeSpawnRunner = (timeoutMs = 60_000, maxBuffer = MAX_BUFFER_BYTES): StoppableRunner => {
   /** The commands not yet settled: each entry ends one, and answers whether it was this call that did. */
-  const unsettled = new Set<(reason: string) => boolean>();
+  const unsettled = new Set<() => boolean>();
   let stopped = false;
   const none = (error: string, closed: boolean): RunResult => ({ status: null, stdout: "", stderr: "", error, ...(closed ? { closed } : {}) });
   const run: Runner = (bin, args, env) => new Promise<RunResult>((resolve) => {
@@ -128,10 +128,10 @@ export const makeSpawnRunner = (timeoutMs = 60_000, maxBuffer = MAX_BUFFER_BYTES
       settle();
       return true;
     };
-    const cutShort = (reason: string) => fail(reason, true);
+    const cutShort = () => fail(CLOSING, true);
     unsettled.add(cutShort);
 
-    if (timeoutMs > 0) timer = setTimeout(() => cutShort("ETIMEDOUT"), timeoutMs);
+    if (timeoutMs > 0) timer = setTimeout(() => fail("ETIMEDOUT", false), timeoutMs);
 
     child.stdout?.on("data", (chunk: Buffer) => {
       if (failure !== null) return;
@@ -163,12 +163,27 @@ export const makeSpawnRunner = (timeoutMs = 60_000, maxBuffer = MAX_BUFFER_BYTES
     stop(): number {
       stopped = true;
       let count = 0;
-      for (const end of [...unsettled]) if (end(CLOSING)) count += 1;
+      for (const end of [...unsettled]) if (end()) count += 1;
       return count;
     },
   });
 };
 const spawnRunner: Runner = makeSpawnRunner();
+
+/**
+ * For a script: a runner whose commands end with it. Each command has its own process group, so Ctrl-C in the terminal reaches the
+ * script and not the command.
+ */
+export function scriptRunner(): StoppableRunner {
+  const run = makeSpawnRunner();
+  for (const [signal, exitCode] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]] as const) {
+    process.once(signal, () => {
+      run.stop();
+      process.exit(exitCode);
+    });
+  }
+  return run;
+}
 
 const brief = (text: string): string => redact(text).trim().replace(/\s+/g, " ").slice(0, 240);
 
@@ -192,7 +207,7 @@ export function realityTraceEconomics(config: EconomicsConfig | undefined, run: 
       if (config.data_home) env.XDG_DATA_HOME = config.data_home;
       if (config.state_home) env.XDG_STATE_HOME = config.state_home;
 
-      /** A command with no answer ends the whole read: a partial one would be shown as `ok` or `empty`. */
+      /** Closing ends the whole read: a partial one would be shown as `ok` or `empty`. */
       class ReadCut extends Error {}
       const call = async (args: string[]): Promise<{ ok: true; json: unknown } | { ok: false; message: string }> => {
         assertReadOnly(args);
