@@ -450,7 +450,7 @@ export function Composer({ ui, dispatch, io, request = null }: ComposerProps): R
   const sendLabel = mode === "write" ? "Save note" : mode === "find" ? "Find" : mode === "ask" ? "Ask" : "Preview hand off";
   const shownNotice = ui.notice !== null && ui.notice !== "" ? ui.notice : null;
   // The notice carries successes too (Saved, Handed off); only a problem is shown as an alert.
-  const noticeIsGood = shownNotice !== null && noticeTone === "ok";
+  const noticeIsGood = shownNotice !== null && (ui.noticeGood ?? noticeTone === "ok");
   const statusText = busy ? "Sending…" : askBlocked ? "Ask is not connected: no reference library is set up." : hint ?? (latest !== undefined ? latest.outcome : "Ready");
   const stateWord = MODE_LABEL[mode];
   const tone = busy ? "wait" : (shownNotice !== null && !noticeIsGood) || (hint !== null && !askBlocked) || askBlocked ? "bad" : hint === null && latest !== undefined ? STATUS_TONE[latest.status] : "ok";

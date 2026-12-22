@@ -274,7 +274,7 @@ function App() {
     const asked = caseAsked(window.location.search, ui.data.cases);
     if (asked === null) return;
     if (asked.select !== null) dispatch({ type: "select", id: asked.select });
-    dispatch({ type: "notice", text: asked.words });
+    dispatch({ type: "notice", text: asked.words, good: asked.select !== null });
   }, [ui.data]);
 
   const wantsFirstMove = ui.data?.home.onboarding.visible === true && ui.data.home.onboarding.steps.find((step) => !step.done)?.id === "move";

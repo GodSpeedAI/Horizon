@@ -183,6 +183,7 @@ export interface UiState {
   readonly results: SearchResult | null;
   readonly pins: readonly Pin[];
   readonly notice: string | null;
+  readonly noticeGood?: boolean | undefined;
   readonly editing: string | null;
   readonly data: DeskState | null;
   readonly decision: OpenDecision | null;
@@ -245,7 +246,8 @@ export type Action =
   | { readonly type: "pin"; readonly pin: Omit<Pin, "pinned_at" | "changed">; readonly now: Date }
   | { readonly type: "unpin"; readonly id: string }
   | { readonly type: "pins"; readonly pins: readonly Pin[] }
-  | { readonly type: "notice"; readonly text: string | null }
+  /** `good` says whether it is news of something done; without it the place that raised it decides. */
+  | { readonly type: "notice"; readonly text: string | null; readonly good?: boolean }
   | { readonly type: "edit"; readonly id: string | null }
   | { readonly type: "draft"; readonly text: string }
   | { readonly type: "preview-open"; readonly cardId: string; readonly choice: OpenDecision["choice"] }
@@ -330,7 +332,7 @@ export function deskReducer(ui: UiState, action: Action): UiState {
     case "pins":
       return { ...ui, pins: action.pins };
     case "notice":
-      return { ...ui, notice: action.text };
+      return { ...ui, notice: action.text, noticeGood: action.good };
     case "edit":
       return { ...ui, editing: action.id };
     case "preview-open": {
