@@ -421,8 +421,8 @@ export function deriveCaseHandoff(input: CaseHandoff): DerivedHandoff {
 }
 
 export interface AssignRequest {
-  /** The model the person confirmed; Workbench refuses the start if the agent resolves to another. */
-  readonly expectedRoute?: { readonly providerId: string; readonly baseURL: string; readonly model: string };
+  /** The digest of the definition the person was shown; Workbench refuses the start if what would run differs. */
+  readonly expectedDefinition?: string;
   readonly caseId: string;
   readonly stepId: string;
   readonly expertId: string;
@@ -451,10 +451,10 @@ export interface AssignRequest {
  * replays the first answer, and a different request for the same step is refused as "Assignment identity already exists".
  */
 /**
- * Starts an ended Expert step again, naming the run it follows; Workbench refuses if a newer one exists. `requestId` is
+ * Starts an ended Expert step again, naming the try it follows; Workbench refuses if the step is on another one. `requestId` is
  * the confirmation's own: repeating it is the same attempt, answered with what was done the first time.
  */
-export async function retryStep(access: Access, request: { readonly assignmentId: string; readonly follows: string; readonly requestId: string; readonly expectedRoute?: { readonly providerId: string; readonly baseURL: string; readonly model: string }; readonly timeoutMs?: number }): Promise<WorkshopOutcome<{ readonly attempt: number | null }>> {
+export async function retryStep(access: Access, request: { readonly assignmentId: string; readonly attempt: number; readonly requestId: string; readonly expectedDefinition: string; readonly timeoutMs?: number }): Promise<WorkshopOutcome<{ readonly attempt: number | null }>> {
   if (access.kind !== "ready") return { kind: "refused", words: access.words };
   try {
     const { timeoutMs, ...input } = request;
@@ -474,7 +474,7 @@ export async function assign(access: Access, request: AssignRequest): Promise<Wo
     const result = await guarded(access.client.invoke("expert.converse", {
       id, requestId: id, expertId: request.expertId, workspaceId: request.workspaceId, message: request.message,
       ...(request.origin ? { origin: request.origin } : {}),
-      ...(request.expectedRoute ? { expectedRoute: request.expectedRoute } : {}),
+      ...(request.expectedDefinition ? { expectedDefinition: request.expectedDefinition } : {}),
       ...(request.taskId ? { taskId: request.taskId } : {}),
       ...(request.reviews ? { reviews: request.reviews } : {}),
       ...(request.caseContext ? {
@@ -595,8 +595,8 @@ export interface DelegatedStepInput {
   /** The existing Workbench session the assignment is admitted to; Horizon creates no session. */
   readonly delegateSessionId: string;
   /** Optional task the delegate session is already bound to in the workshop. */
-  /** The model the person confirmed; Workbench refuses the start if the delegate would use another. */
-  readonly expectedRoute?: { readonly providerId: string; readonly baseURL: string; readonly model: string };
+  /** The digest of what the person was shown; Workbench refuses if the delegate would now use another model or folder. */
+  readonly expectedDefinition?: string;
   readonly delegateTaskId?: string;
   /** The episode counter proposed at admission (SEA validates it against the freeze). */
   readonly episodeNumber?: number;
@@ -713,7 +713,7 @@ export async function handOffDelegatedStep(deps: DelegatedStepDeps, input: Deleg
       assignmentRef,
       sessionId: input.delegateSessionId,
       ...(input.origin ? { origin: input.origin } : {}),
-      ...(input.expectedRoute ? { expectedRoute: input.expectedRoute } : {}),
+      ...(input.expectedDefinition ? { expectedDefinition: input.expectedDefinition } : {}),
       ...(input.delegateTaskId !== undefined && input.delegateTaskId !== "" ? { taskId: input.delegateTaskId } : {}),
     } as unknown as Json, traceOptions), input.timeoutMs ?? DEFAULT_WORKSHOP_TIMEOUT_MS);
   } catch (error) {

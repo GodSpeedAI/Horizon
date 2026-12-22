@@ -3,7 +3,7 @@
  * reads them live and never keeps them as its own. The agent's answer is a claim: only the case keeper
  * can say that a step finished.
  */
-export type AgentRunState = "queued" | "working" | "waiting" | "answered" | "failed" | "cancelled" | "uncertain" | "missing" | "unreachable";
+export type AgentRunState = "queued" | "working" | "waiting" | "stopping" | "answered" | "failed" | "cancelled" | "uncertain" | "missing" | "unreachable";
 
 export interface AgentRunView {
   readonly state: AgentRunState;
@@ -33,6 +33,7 @@ export const AGENT_RUN_TONE: Readonly<Record<AgentRunState, "unseen" | "partial"
   waiting: "partial",
   answered: "partial",
   failed: "refused",
+  stopping: "partial",
   cancelled: "refused",
   uncertain: "partial",
   unreachable: "unseen",

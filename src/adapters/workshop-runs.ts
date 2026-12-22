@@ -39,33 +39,34 @@ export const UNKNOWN = "Workbench did not say";
 
 type Row = { readonly key: string; readonly value: any };
 
-/** The agent, model, folder and task a hand-off would go to, by name. Null when Workbench cannot be read. */
-export async function describeAgent(access: Access, ids: { readonly expertId?: string; readonly workspaceId?: string; readonly taskId?: string; readonly sessionId?: string }): Promise<(AgentChoice & { readonly route: ModelRoute | null; readonly access: string; readonly workspaceId: string }) | null> {
+/** What Workbench says would run, and the digest that goes back with the request so it can check. */
+export interface AgentDefinition {
+  readonly digest: string;
+  readonly name: string;
+  readonly instructions: string;
+  readonly tools: readonly string[];
+  readonly model: ModelRoute;
+  readonly workspaceId: string;
+  readonly access: string;
+}
+
+/** The agent, its definition, the folder and task a hand-off would go to. Null when Workbench cannot be read. */
+export async function describeAgent(access: Access, ids: { readonly expertId?: string; readonly workspaceId?: string; readonly taskId?: string; readonly sessionId?: string }): Promise<{ readonly definition: AgentDefinition; readonly folder: string; readonly task: string } | null> {
   if (access.kind !== "ready" || access.client.readRows === undefined) return null;
   const read = access.client.readRows;
   try {
-    const [experts, workspaces, workbench, models, sessions] = (await guarded(
-      Promise.all(["experts", "workspaces", "workbench", "model-config", ...(ids.sessionId === undefined ? [] : ["sessions"])].map((name) => read(name))),
+    const agent = ids.sessionId === undefined ? { expertId: ids.expertId ?? "", workspaceId: ids.workspaceId ?? "" } : { sessionId: ids.sessionId };
+    const [answer, workspaces, workbench] = (await guarded(
+      Promise.all([access.client.invoke("case.handoff.status", { handoffs: [], agent } as unknown as Json), read("workspaces"), read("workbench")]),
       READ_TIMEOUT_MS,
-    )) as [Row[], Row[], Row[], Row[], Row[] | undefined];
+    )) as [{ agent?: AgentDefinition } | null, Row[], Row[]];
+    const definition = answer?.agent;
+    if (typeof definition?.digest !== "string" || typeof definition.model?.model !== "string") return null;
     const row = (rows: Row[], key: string) => rows.find((r) => r.key === key || r.key.endsWith(`/${key}`))?.value;
-    const expert = row(experts, "current")?.experts?.[ids.expertId ?? ""];
-    // A delegate works in the folder of the session it was given.
-    const workspaceId: string = ids.sessionId === undefined ? ids.workspaceId ?? "" : String(row(sessions ?? [], ids.sessionId)?.workspaceId ?? "");
-    const folder = row(workspaces, `record/${workspaceId}`);
-    const tools: unknown = expert?.definition?.tools;
-    const may = !Array.isArray(tools) ? "Not stated" : tools.some((t) => t === "edit" || t === "bash" || t === "run_code") ? "Can change files and run commands" : "Can read, not change";
+    const folder = row(workspaces, `record/${definition.workspaceId}`);
     const task = ids.taskId === undefined ? undefined : row(workbench, `task/${ids.taskId}`);
-    const resolved = expert?.definition?.route ?? row(models, "current");
-    const route = typeof resolved?.providerId === "string" && typeof resolved.baseURL === "string" && typeof resolved.model === "string"
-      ? { providerId: resolved.providerId, baseURL: resolved.baseURL, model: resolved.model }
-      : null;
     return {
-      route,
-      access: may,
-      workspaceId,
-      agent: String(expert?.name ?? UNKNOWN),
-      model: String(expert?.definition?.route?.model ?? row(models, "current")?.model ?? UNKNOWN),
+      definition,
       folder: String(folder?.root ?? folder?.title ?? UNKNOWN),
       task: ids.taskId === undefined ? "No task is named" : String(task?.title ?? UNKNOWN),
     };

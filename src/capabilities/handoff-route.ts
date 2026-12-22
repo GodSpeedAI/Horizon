@@ -12,8 +12,8 @@ export interface ModelRoute {
 }
 
 export type AgentRoute =
-  | { readonly kind: "expert"; readonly expertId: string; readonly workspaceId: string; readonly taskId: string | null; readonly model: ModelRoute | null }
-  | { readonly kind: "delegate"; readonly principal: string; readonly sessionId: string; readonly taskId: string | null; readonly approval: AssignmentApproval; readonly model: ModelRoute | null };
+  | { readonly kind: "expert"; readonly expertId: string; readonly workspaceId: string; readonly taskId: string | null; readonly model: ModelRoute | null; readonly definition: string }
+  | { readonly kind: "delegate"; readonly principal: string; readonly sessionId: string; readonly taskId: string | null; readonly approval: AssignmentApproval; readonly model: ModelRoute | null; readonly definition: string };
 
 const stable = (value: unknown): string =>
   JSON.stringify(value, (_key, v) => (typeof v === "object" && v !== null && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b))) : v));
@@ -25,50 +25,84 @@ export interface ShownAgent {
   readonly folder: string;
   readonly access: string;
   readonly task: string;
+  /** What the Expert is told and may use, as Workbench would run it; "" for a delegate, which is the person's own. */
+  readonly instructions: string;
+  readonly tools: string;
 }
 
 /**
- * One preview, exactly as it was shown. It is written once under its own id and never changed; a confirmation names
- * the id, so another preview (the same draft, another tab) changes nothing about it.
+ * One preview, as it was shown. Safety does not rest on it: the digest of what was shown travels with the request and
+ * Workbench checks it when it admits the act. This is only so that a confirmation can say which preview it confirms.
  */
 export interface PreviewRecord {
   readonly draftId: string;
   readonly caseId: string;
+  /** A digest of the words handed off; the words themselves are not kept. */
   readonly text: string;
   /** null when it is not a review; "" while the step to review was not yet picked. */
   readonly review: string | null;
   readonly route: AgentRoute;
-  readonly shown: ShownAgent;
-  /** Set for "send it again" and "try again": the step, and what Workbench had last said of it. */
-  readonly again?: { readonly kind: "resend" | "retry"; readonly planItemId: string; readonly looked: string; readonly follows: string };
+  /** Dropped once the preview is confirmed: a repeat needs only what is sent. */
+  readonly shown?: ShownAgent;
+  /** Set for "send it again" and "try again": the step, what Workbench had last said of it, and the try it follows. */
+  readonly again?: { readonly kind: "resend" | "retry"; readonly planItemId: string; readonly looked: string; readonly attempt: number };
 }
 
-export const sameAgent = (a: { readonly route: AgentRoute; readonly shown: ShownAgent }, b: { readonly route: AgentRoute; readonly shown: ShownAgent }): boolean =>
+export const sameAgent = (a: { readonly route: AgentRoute; readonly shown?: ShownAgent }, b: { readonly route: AgentRoute; readonly shown?: ShownAgent }): boolean =>
   stable([a.route, a.shown]) === stable([b.route, b.shown]);
 
-const previewKey = (tenant: string, operator: string, id: string): string => `handoff-preview:${tenant}:${operator}:${id}`;
-const attemptKey = (tenant: string, operator: string, id: string): string => `handoff-attempt:${tenant}:${operator}:${id}`;
+export const textDigest = (text: string): string => new Bun.CryptoHasher("sha256").update(text).digest("hex");
 
-export async function savePreview(store: DurableStore, tenant: string, operator: string, record: PreviewRecord): Promise<string> {
-  const id = crypto.randomUUID();
-  await store.commit({ appends: [], records: [{ collection: UI_STATE_COLLECTION, id: previewKey(tenant, operator, id), expectedVersion: 0, value: record as never }] });
+export const PREVIEW_LIFE_MS = 60 * 60 * 1000;
+export const PREVIEW_TOO_OLD = "This preview is too old: open it again.";
+
+interface Kept { readonly slot: string; readonly at: number; readonly record: PreviewRecord }
+type Previews = { readonly value?: { readonly open?: Record<string, Kept> }; readonly version?: number } | null | undefined;
+
+const previewsKey = (tenant: string, operator: string): string => `handoff-previews:${tenant}:${operator}`;
+
+/** Changes the person's previews in one write, dropping the expired ones with it. */
+async function changePreviews(store: DurableStore, tenant: string, operator: string, now: number, change: (open: Record<string, Kept>) => void): Promise<void> {
+  const id = previewsKey(tenant, operator);
+  for (let tries = 0; ; tries++) {
+    const found = (await store.getRecord(UI_STATE_COLLECTION, id)) as Previews;
+    const open = Object.fromEntries(Object.entries(found?.value?.open ?? {}).filter(([, kept]) => now - kept.at <= PREVIEW_LIFE_MS));
+    change(open);
+    try {
+      await store.commit({ appends: [], records: [{ collection: UI_STATE_COLLECTION, id, expectedVersion: found?.version ?? 0, value: { open } as never }] });
+      return;
+    } catch (error) {
+      if (tries >= 20) throw error;
+    }
+  }
+}
+
+/** One open preview for each draft or step, purpose and tab: a new one takes the place of the last. */
+export async function savePreview(store: DurableStore, tenant: string, operator: string, record: PreviewRecord, tab: string, now: number): Promise<string> {
+  const slot = JSON.stringify(record.again ? ["again", record.caseId, record.again.planItemId, tab] : ["send", record.draftId, tab]);
+  // The id carries its time, so an expired one that is already gone can still be told from one that never was.
+  const id = `${now.toString(36)}.${crypto.randomUUID()}`;
+  await changePreviews(store, tenant, operator, now, (open) => {
+    for (const [other, kept] of Object.entries(open)) if (kept.slot === slot && kept.record.shown !== undefined) delete open[other];
+    open[id] = { slot, at: now, record };
+  });
   return id;
 }
 
-export async function readPreview(store: DurableStore, tenant: string, operator: string, id: unknown): Promise<PreviewRecord | undefined> {
+/** The preview, "too-old", or undefined. One without `shown` has already been confirmed. */
+export async function readPreview(store: DurableStore, tenant: string, operator: string, id: unknown, now: number): Promise<PreviewRecord | "too-old" | undefined> {
   if (typeof id !== "string" || id === "") return undefined;
-  const found = (await store.getRecord(UI_STATE_COLLECTION, previewKey(tenant, operator, id))) as { readonly value?: PreviewRecord } | null | undefined;
-  return found?.value;
+  const at = Number.parseInt(id.split(".")[0] ?? "", 36);
+  if (now - at > PREVIEW_LIFE_MS) return "too-old";
+  return ((await store.getRecord(UI_STATE_COLLECTION, previewsKey(tenant, operator))) as Previews)?.value?.open?.[id]?.record;
 }
 
-/** Whether this confirmation has already been acted on, so that repeating it is the same attempt. */
-export async function attempted(store: DurableStore, tenant: string, operator: string, id: string): Promise<boolean> {
-  return (await store.getRecord(UI_STATE_COLLECTION, attemptKey(tenant, operator, id))) != null;
-}
-
-export async function markAttempted(store: DurableStore, tenant: string, operator: string, id: string): Promise<void> {
-  if (await attempted(store, tenant, operator, id)) return;
-  await store.commit({ appends: [], records: [{ collection: UI_STATE_COLLECTION, id: attemptKey(tenant, operator, id), expectedVersion: 0, value: { at: new Date().toISOString() } }] })
-    // A second press at the same moment wrote it first.
-    .catch(() => {});
+/** From here on repeating this confirmation is the same attempt, and only what that needs is kept. */
+export async function markConfirmed(store: DurableStore, tenant: string, operator: string, id: string, now: number): Promise<void> {
+  await changePreviews(store, tenant, operator, now, (open) => {
+    const kept = open[id];
+    if (!kept) return;
+    const { shown: _shown, ...record } = kept.record;
+    open[id] = { ...kept, record };
+  });
 }

@@ -2,7 +2,7 @@
  * Hand off (stage 4): words become one step in a case, previewed first with a dry run, sent with the preview's plan digest and a
  * request number made from the draft. Run against a stand-in case keeper that replays a request number and refuses a changed plan.
  */
-import { readRows } from "./workshop-reads.ts";
+import { agentAnswer, readRows } from "./workshop-reads.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createMemoryStore } from "@godspeedai/cognate-store-memory";
 import type { Access } from "../src/adapters/workshop.ts";
@@ -43,6 +43,8 @@ const workshop = (): Access =>
         client: {
     readRows: readRows(),
           async invoke(_capability, input, options) {
+      const told = agentAnswer(_capability, input);
+      if (told) return told as never;
             assignCalls += 1;
             invokeOptions.push(options);
             const i = input as { id: string; requestId: string };

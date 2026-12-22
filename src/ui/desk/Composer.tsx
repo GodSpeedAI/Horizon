@@ -32,7 +32,7 @@ export interface HandoffPreview {
   readonly plan_precondition: { readonly ref: string; readonly expected_digest: string };
   readonly agent: { readonly offered: boolean; readonly words: string };
   /** Who would take the step, by name, when Workbench could be asked. */
-  readonly agent_choice?: { readonly agent: string; readonly model: string; readonly folder: string; readonly access?: string; readonly task: string };
+  readonly agent_choice?: { readonly agent: string; readonly model: string; readonly folder: string; readonly access?: string; readonly task: string; readonly tools?: string; readonly instructions?: string };
   /** Names this preview; confirming an agent hand off sends it back. Absent when the agent could not be read. */
   readonly preview_id?: string;
   readonly agent_unconfirmable?: string;
@@ -187,6 +187,19 @@ export function HandoffPreviewCard({ pv, assign, outOfDate, busy, onCancel, onCo
                 <dd>{pv.agent_choice.access}</dd>
               </>
             )}
+            {pv.agent_choice.instructions ? (
+              <>
+                <dt>Tools</dt>
+                <dd>{pv.agent_choice.tools}</dd>
+                <dt>Told</dt>
+                <dd>
+                  <details>
+                    <summary>Its instructions</summary>
+                    <p>{pv.agent_choice.instructions}</p>
+                  </details>
+                </dd>
+              </>
+            ) : null}
             <dt>Task</dt>
             <dd>{pv.agent_choice.task}</dd>
           </>

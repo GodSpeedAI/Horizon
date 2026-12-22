@@ -1,6 +1,6 @@
 /** @jsxImportSource react */
 /** A hand off shows what came of each stage on its own: Sent, Started, Given to an agent, Result seen. */
-import { readRows } from "./workshop-reads.ts";
+import { agentAnswer, readRows } from "./workshop-reads.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Access } from "../src/adapters/workshop.ts";
@@ -25,7 +25,7 @@ const digestOf = (ids: string[]): string => `sha256:${ids.join(",")}`;
 const resulting = (id: string): string[] => (plan.includes(id) ? plan : [...plan, id]);
 const proposerOf = (r: Record<string, unknown>): string => String((r.on_behalf_of as { actor_id?: string } | undefined)?.actor_id ?? (r.actor as { actor_id?: string } | undefined)?.actor_id ?? "");
 const planDigest = (r: Record<string, unknown>, id: string): string => digestOf([...resulting(id), `proposed_by:${proposerOf(r)}`]);
-const workshop = (): Access => ({ kind: "ready", client: { readRows: readRows(), async invoke(_c, input) { if (assignSilent) throw new Error("__slow__"); if (assignFails) throw new Error("the agent service is down"); return { assignmentId: (input as { id: string }).id }; } } });
+const workshop = (): Access => ({ kind: "ready", client: { readRows: readRows(), async invoke(_c, input) { const told = agentAnswer(_c, input); if (told) return told as never; if (assignSilent) throw new Error("__slow__"); if (assignFails) throw new Error("the agent service is down"); return { assignmentId: (input as { id: string }).id }; } } });
 
 beforeAll(async () => {
   keeper = fakeCaseKeeper((r) => {

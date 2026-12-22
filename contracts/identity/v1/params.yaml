@@ -207,6 +207,8 @@ schemas:
       - { name: also_starts, wire: also_starts, type: string_array, optional: true, note: "The other steps the person saw waiting to start; a mismatch refuses the hand off as out of date." }
       - { name: plan_precondition, wire: plan_precondition, type: object, object_fields: [{ name: ref, type: string }, { name: expected_digest, type: string }], note: "The case version the person looked at; without it the hand off is not tied to what they saw." }
       - { name: assign, wire: assign, type: boolean, optional: true, note: "Whether the handed-off step is assigned to an agent." }
+      - { name: preview_id, wire: preview_id, type: string, optional: true, note: "The preview of the agent being confirmed; required when the step is given to an agent." }
+      - { name: tab, wire: tab, type: string, optional: true, note: "Which open page asked, so its preview is not replaced by another page's." }
 
   # The decision route carries one body and several effects. The card kind is resolved by the
   # server from the card the decision names, and the choice comes from the body; the pair chooses

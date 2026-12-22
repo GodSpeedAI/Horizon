@@ -3,6 +3,7 @@
  * Browser entry. It polls `/desk/state.json` every 2000 ms and hands the result to the reducer, which (rule 2) lets an
  * outside update change only the numbers, list ends and inspector. Drafts and pins are kept in this browser only.
  */
+import { TAB_ID } from "../tab.ts";
 import { caseAsked } from "../case-link.ts";
 import { useCallback, useEffect, useReducer, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
@@ -512,7 +513,7 @@ function App() {
       },
       preview: async (input) => {
         try {
-          const response = await fetch("/desk/handoff/preview", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) });
+          const response = await fetch("/desk/handoff/preview", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...input, tab: TAB_ID }) });
           const body = (await response.json().catch(() => ({}))) as { ok?: boolean; message?: string; details?: string; preview?: never };
           void loadRows();
           return response.ok && body.ok === true && body.preview ? { ok: true, preview: body.preview } : { ok: false, message: withDetails(body.message ?? "Horizon could not show a preview. Nothing was sent.", body.details) };
@@ -522,7 +523,7 @@ function App() {
       },
       send: async (input) => {
         try {
-          const response = await fetch("/desk/handoff", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) });
+          const response = await fetch("/desk/handoff", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...input, tab: TAB_ID }) });
           const body = (await response.json().catch(() => ({}))) as { ok?: boolean; message?: string; details?: string; outcome?: string; draft_id?: string; recorded?: boolean; recorded_words?: string };
           rev.current = "";
           void poll();

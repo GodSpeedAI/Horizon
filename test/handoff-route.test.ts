@@ -1,6 +1,6 @@
 // What was confirmed is one record: who takes the step and which model. Confirming sends exactly that, a repeat of the
 // same draft sends it again, and the way back to the case names the case.
-import { readRows } from "./workshop-reads.ts";
+import { agentAnswer, definitionFor, readRows } from "./workshop-reads.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Access } from "../src/adapters/workshop.ts";
 import { startDeskApp, type DeskApp } from "./support/desk-app.ts";
@@ -32,6 +32,9 @@ const workshop = (): Access => ({
   kind: "ready",
   client: {
     async invoke(capability, input) {
+      if (unreadable && capability === "case.handoff.status") throw new Error("down");
+      const told = agentAnswer(capability, input, model);
+      if (told) return told as never;
       const asked = input as Record<string, any>;
       if (capability === "case.handoff.status") return { handoffs: (asked.handoffs as { caseId: string; planItemId: string }[]).map((h) => ({ ...h, link: "#handoffs/c/s", ...status })) } as never;
       invoked.push({ capability, ...asked });
@@ -92,10 +95,10 @@ async function preview(text: string) {
   replies.clear();
   invoked = [];
   const { draftId } = await app.get("/desk/draft");
-  const look = async () => (await (await app.post("/desk/handoff/preview", { draft_id: draftId, text })).json()) as Record<string, any>;
+  const look = async (extra: Record<string, unknown> = {}) => (await (await app.post("/desk/handoff/preview", { draft_id: draftId, text, ...extra })).json()) as Record<string, any>;
   const body = await look();
   const confirm = async (seen: Record<string, any>, extra: Record<string, unknown> = {}) => {
-    const reply = await app.post("/desk/handoff", { draft_id: draftId, text, plan_precondition: seen.preview.plan_precondition, assign: true, preview_id: seen.preview.preview_id, ...extra });
+    const reply = await app.post("/desk/handoff", { draft_id: draftId, text, plan_precondition: seen.preview.plan_precondition, assign: true, preview_id: seen.preview.preview_id, tab: "a-tab", ...extra });
     return { status: reply.status, body: (await reply.json()) as Record<string, any> };
   };
   return { body, look, confirm, send: () => confirm(body) };
@@ -105,7 +108,7 @@ test("two tabs: each confirmation gets exactly what its own preview showed, neve
   model = "model-a";
   const { body: first, look, confirm } = await preview("Two tabs");
   model = "model-b";
-  const second = await look();
+  const second = await look({ tab: "other" });
   expect([first.preview.agent_choice.model, second.preview.agent_choice.model]).toEqual(["model-a", "model-b"]);
   // The first tab confirms what it saw. The model is now b, so nothing goes: it is not quietly sent with b.
   const stale = await confirm(first);
@@ -114,7 +117,7 @@ test("two tabs: each confirmation gets exactly what its own preview showed, neve
   model = "model-a";
   expect((await confirm(second)).status).toBe(409);
   expect((await confirm(first)).status).toBe(200);
-  expect(invoked[0]!.expectedRoute).toEqual({ providerId: "p", baseURL: "http://m", model: "model-a" });
+  expect(invoked[0]!.expectedDefinition).toBe(definitionFor("model-a").digest);
   expect(new URL(invoked[0]!.origin.returnUrl).searchParams.get("case")).toBe(CASE);
 });
 
@@ -156,18 +159,15 @@ test("what could not be read cannot be confirmed: at preview, at confirm, both, 
   expect([plan, invoked]).toEqual([[], []]);
 });
 
-test("the same confirmation after a failed start is checked again, not sent to a changed model", async () => {
+test("the same confirmation after a failed start carries what was shown, so Workbench refuses a changed agent", async () => {
   model = "model-a";
   const { send } = await preview("Retry me");
   advanceFails = true;
   expect((await send()).body.outcome).toBe("not_started");
   advanceFails = false;
   model = "model-b";
-  expect((await send()).status).toBe(409);
-  expect(invoked).toEqual([]);
-  model = "model-a";
-  expect((await send()).status).toBe(200);
-  expect(invoked[0]!.expectedRoute.model).toBe("model-a");
+  await send();
+  expect(invoked[0]!.expectedDefinition).toBe(definitionFor("model-a").digest);
 });
 
 async function handedOff(text: string) {
@@ -176,7 +176,7 @@ async function handedOff(text: string) {
   const sent = (await send()).body;
   const step = { case_id: sent.case_id, step_id: sent.step_id };
   const again = async (previewId?: string) => {
-    const reply = await app.post("/desk/handoff/again", { ...step, ...(previewId === undefined ? {} : { preview_id: previewId }) });
+    const reply = await app.post("/desk/handoff/again", { ...step, tab: "a-tab", ...(previewId === undefined ? {} : { preview_id: previewId }) });
     return { status: reply.status, body: (await reply.json()) as Record<string, any> };
   };
   return { first: invoked[0]!, again };
@@ -198,7 +198,7 @@ test("a step that never arrived is sent again under the same identity, on the mo
   expect(invoked).toEqual([first]);
 });
 
-const ended = { state: "failed", retry: true, attempt: 1, model: "model-a", agent: "Builder", workspace: "web", reason: "The model did not answer." };
+const ended = { state: "failed", retry: true, attempt: 1, model: "model-a", agent: "Builder", workspace: "web", reason: "The model did not answer.", definition: { ...definitionFor("model-a"), changed: false } };
 
 test("each confirmed retry is its own attempt, and only a run made for it is reported", async () => {
   status = { state: "not-found" };

@@ -30,6 +30,8 @@ export interface RunEntry extends StepRef {
   readonly attempt?: number;
   /** What the agent given the step may do in the folder. */
   readonly access?: string;
+  /** For a step that may be tried again: what that would run. */
+  readonly definition?: { readonly digest: string; readonly name: string; readonly instructions: string; readonly tools: readonly string[]; readonly model: { readonly providerId: string; readonly baseURL: string; readonly model: string }; readonly access: string; readonly changed: boolean };
 }
 
 export type ReadRuns = (steps: readonly StepRef[]) => Promise<readonly RunEntry[] | null>;
@@ -118,6 +120,7 @@ const LABEL: Readonly<Record<AgentRunState, string>> = {
   waiting: "Agent needs you",
   answered: "Agent answered",
   failed: "Agent failed",
+  stopping: "Agent stopping",
   cancelled: "Agent stopped",
   uncertain: "Check the agent's work",
   missing: "Agent did not get it",
@@ -131,6 +134,7 @@ function sentence(entry: RunEntry, state: AgentRunState): string {
     case "waiting": return `The agent is waiting for you. ${entry.needs ?? "Open it in Workbench."}`;
     case "answered": return "The agent has answered. That is its own account: check it before you mark the step done.";
     case "failed": return `The agent failed. ${entry.reason ?? "Workbench recorded no reason."} ${entry.retry === true ? "You can try again, or do the step yourself." : "You can do the step yourself."}`;
+    case "stopping": return "You stopped it. The run has not ended yet.";
     case "cancelled": return "The agent was stopped before it finished.";
     case "uncertain": return `The agent was interrupted, and what its last action did is not known. ${entry.needs ?? "Check it in Workbench."}`;
     case "missing": return "It did not arrive: Workbench has no record of this step. You can send it again.";

@@ -2,7 +2,7 @@
  * Run a review (stage 6): a review is a step added through Hand off with the review marker. When an agent is given the step,
  * the workshop is told which assignment is under review, so the reviewer starts without the author's memory.
  */
-import { readRows } from "./workshop-reads.ts";
+import { agentAnswer, readRows } from "./workshop-reads.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Access } from "../src/adapters/workshop.ts";
 import { startDeskApp, type DeskApp } from "./support/desk-app.ts";
@@ -20,6 +20,8 @@ const workshop = (): Access => ({
   client: {
     readRows: readRows(),
     async invoke(_capability, input) {
+      const told = agentAnswer(_capability, input);
+      if (told) return told as never;
       converse.push(input as Record<string, unknown>);
       return { assignmentId: (input as { id: string }).id };
     },

@@ -6,7 +6,7 @@
  * `session.caseAssignment.admit` invoke and every assigned start so a refusal can
  * prove nothing reached the workshop (not merely that words came back).
  */
-import { readRows } from "./workshop-reads.ts";
+import { agentAnswer, readRows } from "./workshop-reads.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -238,6 +238,8 @@ function recordingWorkshop() {
     client: {
       readRows: readRows(),
       async invoke(capability, input, options) {
+      const told = agentAnswer(capability, input);
+      if (told) return told as never;
         invokes.push({ capability, input: input as Record<string, unknown>, ...(options?.traceparent === undefined ? {} : { traceparent: options.traceparent }) });
         return { sessionId: "session-1", assignmentId: ASSIGNMENT, alreadyAdmitted: false };
       },
@@ -885,7 +887,7 @@ describe("#226 HTTP evaluated send: POST /desk/handoff assign:true admits, verif
       input: {
         assignmentRef: { caseId: CASE, assignmentId, episodeRef: body.episode_ref, linkId: body.link_id },
         sessionId: "session-1",
-        expectedRoute: { providerId: "p", model: "model-a" },
+        expectedDefinition: expect.any(String),
       },
     });
     expect(w.starts).toHaveLength(1);
