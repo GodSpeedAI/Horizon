@@ -1,0 +1,34 @@
+candidate_revision:
+  id: SPEC-CR-004
+  issue: "GodSpeedAI/Horizon#77 (parent #76, unblocks #78)"
+  prepared_at: "2026-12-23"
+  prepared_by: builder (Claude session)
+  status: proposed. NOT applied, NOT frozen.
+  approve:
+    spec_id: HORIZON-001
+    version: "1.3.0"
+    file: .agents/candidates/horizon/SPEC-CR-004/horizon.agent.spec.yaml
+    sha256: f854e2c73e4f3e11e2525fb7fd805008f35e3c05aa0cef81c96df55226386c10
+  authorization:
+    decision: "The owner approved starting #77 on 2026-12-23. That is not an approval of this version."
+    owner_approval: null
+  active_pins:
+    freeze_id: HORIZON-001-1.2.0@2026-11-02
+    spec: { path: .agents/specs/horizon.agent.spec.yaml, sha256: 7b06f6b813462e08432b6e020e9266bdec625b2fee7140d4f2f52a774f9fa435 }
+    plan: { path: .agents/plans/horizon.plan.yaml, sha256: a03331ce6ccd34eaf4345d9cce256d566c0aa517871dfcd1f4f55bfd61bf8596 }
+    ledger: { path: requirements/ledger.yaml, sha256: a11a190e3319a451c611480d7796a2ca162ea8cdcad829265621a325c7996f71 }
+  binding_check:
+    result: "The plan names spec 1.2.0 with this sha256, and the active file has it."
+    note: "Plan and ledger differ from the hashes in SPEC-CR-003, which was written before both were extended. The spec does not."
+  adds_requirements: [REQ-SRC-001, REQ-SRC-002, REQ-SRC-003, REQ-SRC-004, REQ-SRC-005, REQ-SRC-006, REQ-SRC-007, REQ-SRC-008, REQ-SRC-009, REQ-DESK-001, REQ-DESK-002, REQ-DESK-003, REQ-DESK-004, REQ-DESK-005, REQ-DESK-006, REQ-DESK-007]
+  changes_requirements: []
+  explanation: DELTA.md
+  preregistration: .agents/prereg/horizon/S1-CAPTURE-NOTE.prereg.yaml
+  order: "S1 (#78) → S2a (#79) → S2b (#80) → S3a (#81) → S3b (#82) → S4a (#83) → S4b (#84)"
+  apply_in_this_order:
+    - "independent ACCEPT of this file and hash, in REVIEW.md"
+    - "owner approval of version and sha256, recorded in owner_approval above"
+    - "copy the candidate file over the active spec, byte for byte; check the hash"
+    - "rebind the plan to the version and hash; add the tasks for S1 to S4b in order"
+    - "regenerate the ledger; then scripts/freeze-formation.sh, which records spec, plan and ledger together; then scripts/check-ledger-freeze.sh"
+    - "model the capture reference and the pinned source in DomainForge, validate, record the new world_ref; only then production code for #78"
