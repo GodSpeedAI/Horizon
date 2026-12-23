@@ -77,15 +77,17 @@ Choose GitHub.com and HTTPS, then follow the prompts.
 
 ## Step 4. Install SEA-Forge (the authority)
 
+Horizon needs SEA-Forge 0.9.0 or later. An older one ignores which version of a case you were looking at, so it could mark a step done on a case that changed after you looked.
+
 Download the release and its checksums into an empty directory, verify them, and install both binaries:
 
 ```bash
 mkdir -p ~/.local/bin /tmp/sea-forge-release && cd /tmp/sea-forge-release
-gh release download v0.8.0 --repo GodSpeedAI/SEA-Forge \
+gh release download v0.9.0 --repo GodSpeedAI/SEA-Forge \
   -p 'sea-forge-*-x86_64-unknown-linux-gnu.tar.gz' -p SHA256SUMS
 sha256sum --ignore-missing -c SHA256SUMS
-tar -xzf sea-forge-0.8.0-x86_64-unknown-linux-gnu.tar.gz
-install -m 755 sea-forge-0.8.0-x86_64-unknown-linux-gnu/sea-forge* ~/.local/bin/
+tar -xzf sea-forge-0.9.0-x86_64-unknown-linux-gnu.tar.gz
+install -m 755 sea-forge-0.9.0-x86_64-unknown-linux-gnu/sea-forge* ~/.local/bin/
 cd ~
 ```
 
@@ -95,7 +97,7 @@ The release also carries a signed build provenance attestation. Verify it with `
 
 ```bash
 (cd /tmp/sea-forge-release && sha256sum --ignore-missing -c SHA256SUMS)   # ...tar.gz: OK
-sea-forge --version                              # sea-forge 0.8.0
+sea-forge --version                              # sea-forge 0.9.0
 command -v sea-forge-server                      # ~/.local/bin/sea-forge-server
 ```
 

@@ -532,6 +532,7 @@ describe("device decide through the application (shared executor, fake keeper)",
     expect(sent.case_id).toBe("case_1");
     expect(sent.item_id).toBe("s1");
     expect(sent.justification).toBe("done from the phone");
+    expect(sent.preconditions).toEqual({ records: [card!.preview.records[0]!] });
     expect(typeof sent.request_id).toBe("string");
     // Replay: recorded outcome, no second keeper verb.
     const replay = await phonePost("/m/api/decide/finish", { pending_id: started.pending_id, credential: proof });

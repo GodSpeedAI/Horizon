@@ -242,7 +242,7 @@ describe("marking a step done from the desk", () => {
     const done = await press(shown, "checked it");
     expect(done.body).toMatchObject({ ok: true });
     expect(completed).toHaveLength(1);
-    expect(completed[0]).toMatchObject({ case_id: CASE, item_id: "signoff", justification: "checked it" });
+    expect(completed[0]).toMatchObject({ case_id: CASE, item_id: "signoff", justification: "checked it", preconditions: { records: [{ ref: `case:${CASE}`, expected_digest: digest }] } });
     expect((await press(shown, "checked it")).status).toBe(404);
     expect(completed).toHaveLength(1);
     person.socket.destroy();

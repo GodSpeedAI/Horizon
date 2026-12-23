@@ -306,11 +306,11 @@ export function caseSteps(keeper: CaseKeeper, case_id: string): Promise<Outcome<
 }
 
 /**
- * Mark a human step done, with the person's reason. `human_task_complete` takes no preconditions, so the caller must
- * compare the case's digest itself before sending (see `src/app.ts`). The request id makes a retry replay, never double.
+ * Mark a human step done, with the person's reason, for the version of the case they looked at: the case keeper compares
+ * it under the case's lock and refuses as stale if anything happened since. The request id makes a retry replay, never double.
  */
-export function humanTaskComplete(keeper: CaseKeeper, request: { readonly case_id: string; readonly item_id: string; readonly justification: string; readonly request_id: string }): Promise<Outcome<Record<string, unknown>>> {
-  return call(keeper, { verb: "human_task_complete", case_id: request.case_id, item_id: request.item_id, justification: request.justification, policy: CELL_POLICY, request_id: request.request_id }, true, (reply) => reply);
+export function humanTaskComplete(keeper: CaseKeeper, request: { readonly case_id: string; readonly item_id: string; readonly justification: string; readonly request_id: string; readonly preconditions: Preconditions }): Promise<Outcome<Record<string, unknown>>> {
+  return call(keeper, { verb: "human_task_complete", case_id: request.case_id, item_id: request.item_id, justification: request.justification, policy: CELL_POLICY, request_id: request.request_id, preconditions: request.preconditions }, true, (reply) => reply);
 }
 
 /** The `case:<id>` digest a decision preview pins ("nothing happened to this case since I looked"). */

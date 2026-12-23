@@ -2525,10 +2525,12 @@ export async function createApplication(
     const [, caseId, itemId] = /^human:([^:]+):(.+)$/.exec(card.id) ?? [];
     if (caseId === undefined || itemId === undefined) return failed(400, "unreadable", "That step is not one Horizon knows. Nothing was done.");
     if (reason === null) return failed(400, "reason_needed", "Type a reason first. It is kept with the decision.");
-    // `human_task_complete` takes no preconditions, so the case keeper cannot refuse a stale request itself. Horizon reads the
-    // case's version again right now and refuses locally if it is not the one the card pinned: on the desk the card resolved
-    // in this request pins it; on the phone the records proved at start pin it.
+    // The version the person looked at goes with the request, and the case keeper refuses it if the case changed since: on the
+    // desk the card resolved in this request pins it; on the phone the records proved at start pin it. Reading the version here
+    // as well only tells them earlier, before a code or a proof is spent.
     const pinned = input.source === "desk" ? card.preview.records[0] : input.sentRecords[0];
+    const outOfDate = "Preview out of date. This case changed after you looked at it. Nothing was done. Look at the new preview and decide again.";
+    if (pinned === undefined) return failed(409, "preview_out_of_date", outOfDate);
     // Reconcile mode (device only): a prior attempt already applied this pending record, so
     // its effect may already be with the keeper. The fresh-digest pin check is skipped and
     // the same keeper request id replays instead of applying twice.
@@ -2537,8 +2539,8 @@ export async function createApplication(
     if (!reconcile) {
       const fresh = await caseDigest(caseKeeper, caseId);
       if (fresh.kind !== "ok") return failed(fresh.kind === "stale" ? 409 : fresh.kind === "refused" ? 409 : 502, fresh.kind, fresh.kind === "stale" ? REFUSED_OLD : fresh.words, detailsOf(fresh));
-      if (pinned === undefined || fresh.value.digest === null || fresh.value.digest.ref !== pinned.ref || fresh.value.digest.expected_digest !== pinned.expected_digest) {
-        return failed(409, "preview_out_of_date", "Preview out of date. This case changed after you looked at it. Nothing was done. Look at the new preview and decide again.");
+      if (fresh.value.digest === null || fresh.value.digest.ref !== pinned.ref || fresh.value.digest.expected_digest !== pinned.expected_digest) {
+        return failed(409, "preview_out_of_date", outOfDate);
       }
     }
     if (input.source === "desk") {
@@ -2555,7 +2557,7 @@ export async function createApplication(
     }
     const humanBase = `horizon:human:${caseId}:${itemId}`;
     const humanId = input.keeperRequestId ?? (await requestIdFor(store, caller.tenant, humanBase));
-    const result = await humanTaskComplete(caseKeeper, { case_id: caseId, item_id: itemId, justification: reason, request_id: humanId });
+    const result = await humanTaskComplete(caseKeeper, { case_id: caseId, item_id: itemId, justification: reason, request_id: humanId, preconditions: { records: [{ ref: pinned.ref, expected_digest: pinned.expected_digest }] } });
     if (result.kind === "stale" || result.kind === "refused") await attemptRefused(store, caller.tenant, humanBase, humanId);
     if (result.kind === "ok") {
       await audit("marked_done");

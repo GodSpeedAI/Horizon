@@ -46,8 +46,8 @@ Nothing runs privileged commands by itself. The only privileged step is the `sud
 
 | Item | Value |
 | --- | --- |
-| SEA-Forge server binary (built from `sea-rs`, PR #73 merged as `6fae052`) | `$SEA_FORGE_BIN`, the release build in your `sea-rs` checkout |
-| SEA-Forge sha256 | `9d2487cd18fceb6c377d5fb26f739c28251862c55663cfde64ab6c6072a32c85` |
+| SEA-Forge server 0.9.0 (from the release archive, see `docs/IGNITION.md` step 4) | `$SEA_FORGE_BIN` |
+| SEA-Forge sha256 | `dd8631f52214f66a44ee06d6c2dc266d07ded218d874fee8a362bbf0e831b14d` |
 | Bun binary (used as `~/.local/bin/bun`, resolves to the nub path) | `$BUN` |
 | Bun sha256 (Bun 1.4.0) | `33d56b070be6a9e3da0ab013038b43d1645d0534ca811ecdba4472599117eb4b` |
 | SEA-Forge CLI 0.6.0 (provides `receipt-relay`) | `$RELAY` |
@@ -77,9 +77,9 @@ Set these once in your login shell. The variables expand before `sudo` runs, so 
 
 ```bash
 export STAGE="$HOME/.cache/godspeed/gateway-stage"
-export SEA_FORGE_BIN="<path to your sea-rs checkout>/target/release/sea-forge-server"
+export SEA_FORGE_BIN="<unpacked sea-forge 0.9.0 archive>/sea-forge-server"
 export BUN="$HOME/.local/bin/bun"
-export RELAY="<path to the checksum-verified sea-forge 0.8.0 CLI>"
+export RELAY="<path to the checksum-verified sea-forge 0.9.0 CLI>"
 ```
 
 1. Stage the bundle, which is unprivileged:
@@ -104,7 +104,7 @@ export RELAY="<path to the checksum-verified sea-forge 0.8.0 CLI>"
    sudo scripts/install-sea-forge-gateway.sh --authorize-privileged \
      --stage "$STAGE" \
      --binary "$SEA_FORGE_BIN" \
-     --sha256 9d2487cd18fceb6c377d5fb26f739c28251862c55663cfde64ab6c6072a32c85 \
+     --sha256 dd8631f52214f66a44ee06d6c2dc266d07ded218d874fee8a362bbf0e831b14d \
      --replace-binary \
      --bun "$BUN" \
      --bun-sha256 33d56b070be6a9e3da0ab013038b43d1645d0534ca811ecdba4472599117eb4b \
@@ -165,6 +165,13 @@ export RELAY="<path to the checksum-verified sea-forge 0.8.0 CLI>"
    ```
 
    The gateway log should include `server listening on /run/godspeed-sea-forge/sea-forge.sock`.
+
+   Check that the installed server is 0.9.0. The server prints no version, and an older one runs normally but does not
+   refuse a step marked done on a case that has changed:
+
+   ```bash
+   sha256sum /usr/local/lib/godspeed-sea-forge/bin/sea-forge-server   # the "SEA-Forge sha256" above
+   ```
 
 6. Confirm the containment. Run this as your login, without `sudo`:
 
