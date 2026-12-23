@@ -2791,7 +2791,7 @@ export async function createApplication(
     const handed = (await listConversation(store, deskWho)).flatMap((row) => agentStepOf(row) ?? []).reverse();
     const agents = [...(await agentViews(deskRuns, handed)).entries()].map(([step, view]) =>
       // All the phone shows of it, but not the age that every look changes.
-      `${step}:${view.state}:${view.stale === undefined ? "" : "stale"}:${Bun.hash(JSON.stringify([view.words, view.answer, view.answerCut, view.href]))}`).join(",");
+      `${step}:${view.state}:${view.stale === undefined ? "" : "stale"}:${Bun.hash(JSON.stringify({ ...view, stale: undefined }))}`).join(",");
     return `${lessons.map((lesson) => lesson.lesson_id).join(",")}|${[...holds.keys()].sort().join(",")}|${decisions.length}:${tail}|${agents}`;
   }
 
