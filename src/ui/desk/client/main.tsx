@@ -268,12 +268,15 @@ function App() {
 
   // The first move is built only when the first-run path reaches it, because building it makes a frame.
   // A link from Workbench names a case: open that one once, when the desk's cases are known.
+  // The list can be missing it for a while (its first read may fail), so the link is used up only once it is found.
   const caseLinkRead = useRef(false);
+  const caseLinkMissed = useRef(false);
   useEffect(() => {
     if (caseLinkRead.current || ui.data === null) return;
-    caseLinkRead.current = true;
     const asked = caseAsked(window.location.search, ui.data.cases);
-    if (asked === null) return;
+    caseLinkRead.current = asked === null || asked.select !== null;
+    if (asked === null || (asked.select === null && caseLinkMissed.current)) return;
+    caseLinkMissed.current = asked.select === null;
     if (asked.select !== null) dispatch({ type: "select", id: asked.select });
     dispatch({ type: "notice", text: asked.words, good: asked.select !== null });
   }, [ui.data]);

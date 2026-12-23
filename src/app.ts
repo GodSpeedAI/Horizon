@@ -2789,7 +2789,9 @@ export async function createApplication(
       .join(",");
     // The one read beyond local records: how handed-over steps are doing, itself batched and backed off.
     const handed = (await listConversation(store, deskWho)).flatMap((row) => agentStepOf(row) ?? []).reverse();
-    const agents = [...(await agentViews(deskRuns, handed)).entries()].map(([step, view]) => `${step}:${view.state}`).join(",");
+    const agents = [...(await agentViews(deskRuns, handed)).entries()].map(([step, view]) =>
+      // All the phone shows of it, but not the age that every look changes.
+      `${step}:${view.state}:${view.stale === undefined ? "" : "stale"}:${Bun.hash(JSON.stringify([view.words, view.answer, view.answerCut, view.href]))}`).join(",");
     return `${lessons.map((lesson) => lesson.lesson_id).join(",")}|${[...holds.keys()].sort().join(",")}|${decisions.length}:${tail}|${agents}`;
   }
 

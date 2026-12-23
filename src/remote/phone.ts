@@ -427,6 +427,7 @@ function renderDecideCards(cards) {
       element.append(el("p", { text: card.agent.words }));
       if (card.agent.stale) element.append(el("p", { class: "muted", text: card.agent.stale }));
       if (card.agent.answer) element.append(el("p", { class: "muted", text: "The agent says (not checked):" }), el("p", { text: card.agent.answer }));
+      if (card.agent.answerCut) element.append(el("p", { class: "muted", text: "Cut short here. The rest is in Workbench." }));
       element.append(card.agent.href ? el("a", { href: card.agent.href, text: "Open in Workbench" }) : el("p", { class: "muted", text: "Open it in Workbench on your desktop." }));
     }
     if (previewChanged) element.append(el("p", { class: "muted", text: "This card changed while you were deciding; your typed reason was cleared. Check the new preview." }));
