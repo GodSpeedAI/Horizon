@@ -3,6 +3,7 @@
  * The stored side is `src/capabilities/conversation.ts`. Rows hold plain words and references, never raw error text or keys.
  */
 
+import type { AgentRunView } from "./agent-run.ts";
 export const CONVERSATION_WINDOW = 200;
 export const WORDS_MAX = 600;
 export const AGENT_NAME_MAX = 60;
@@ -56,6 +57,8 @@ export interface ConversationRow {
   readonly refs: RowRefs;
   /** A hand off shows each stage on its own. Other rows have none. */
   readonly stages?: readonly RowStage[];
+  /** What an agent given this step is doing. Read when the desk is read; never stored. */
+  readonly agent?: AgentRunView;
 }
 
 export type ConversationAction =

@@ -3,6 +3,7 @@
  * One decision card (design 5.5). Only the card at the cursor is highlighted; the others wait as "2 of 3". It shows how long
  * it has waited, the safe choice first, and what each choice does is in the preview, never decided from the card itself.
  */
+import { AgentRun } from "./AgentRun.tsx";
 import type { ReactNode } from "react";
 import type { Action, UiState } from "./attention.ts";
 import { Preview } from "./Preview.tsx";
@@ -51,6 +52,7 @@ export function DecisionCard({ card, position, total, highlighted, nowMs, ui, di
           <li key={fact}>{fact}</li>
         ))}
       </ul>
+      {card.agent === undefined ? null : <AgentRun run={card.agent} />}
       {held ? (
         <p data-held-reason>
           Held: {card.held!.reason}{" "}

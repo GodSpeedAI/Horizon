@@ -3,6 +3,7 @@
  * from what the connected parts report, the browser bundle renders it. An agent can never write into this; the status
  * words come only from the parts themselves.
  */
+import type { AgentRunView } from "./agent-run.ts";
 import type { NoteRevision, NoteView } from "../../capabilities/notes.ts";
 import type { Panels } from "./panels-model.ts";
 import type { ConversationRow } from "./conversation-model.ts";
@@ -167,6 +168,8 @@ export interface DecisionCardData {
   readonly blocked: string | null;
   /** Accepting needs a typed reason (final sign-off and the acceptance check). */
   readonly reason_for_accept: boolean;
+  /** What the agent given this step is doing, when one was. */
+  readonly agent?: AgentRunView;
 }
 export interface DecideState {
   /** Problems reaching the parts that list decisions. A notice waits here; it is never a card. */

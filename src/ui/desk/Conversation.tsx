@@ -4,6 +4,8 @@
  * laid out like the operator's mock. A header, a "Try" line, the rows, and (drawn by Desk) the one composer pinned below.
  * Cards from agents and moves waiting for you are drawn inline. Nothing here sends: Confirm only opens the preview.
  */
+import { AgentRun } from "./AgentRun.tsx";
+import { AGENT_RUN_TONE } from "./agent-run.ts";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { conversationWaiting, type Action, type UiState } from "./attention.ts";
 import type { ConversationRow, RowStage, RowStatus } from "./conversation-model.ts";
@@ -56,11 +58,22 @@ export interface ConversationViewProps {
   readonly onPreviewWords: (words: string) => void;
 }
 
-function StatusMark({ status, kind }: { readonly status: RowStatus; readonly kind: string }): ReactNode {
+/**
+ * A hand off is "Done" only when the case keeper says its step finished. Until then the mark says what is
+ * known of the agent given it, and otherwise only that it was sent.
+ */
+export function rowMark(row: Pick<ConversationRow, "status" | "kind" | "stages" | "agent">): { readonly status: RowStatus; readonly word: string } {
+  const result = row.stages?.find((g) => g.name === "Result seen");
+  if (row.kind !== "handoff" || result === undefined || result.status === "done" || row.status === "refused") return { status: row.status, word: statusWord(row) };
+  if (row.agent !== undefined) return { status: AGENT_RUN_TONE[row.agent.state], word: row.agent.label };
+  return row.status === "done" ? { status: "unseen", word: "Sent, not finished" } : { status: row.status, word: statusWord(row) };
+}
+
+function StatusMark({ status, word }: { readonly status: RowStatus; readonly word: string }): ReactNode {
   return (
     <span className="cv-mark" data-status={status}>
       <span className="cv-dot" aria-hidden="true" />
-      <span className="cv-mark-word">{statusWord({ status, kind })}</span>
+      <span className="cv-mark-word">{word}</span>
     </span>
   );
 }
@@ -258,7 +271,7 @@ export function ConversationView({ ui, dispatch, panels, conversation, onConfirm
               return (
                 <li key={row.row_id} className="cv-row" data-row-kind={row.kind} data-status={row.status} data-cursor={ui.cursor === index && ui.focus === "list" ? "true" : undefined}>
                   <button type="button" className="cv-line" aria-current={selected ? "true" : undefined} onClick={() => dispatch({ type: "select", id: `row:${row.row_id}` })} data-row-select>
-                    <StatusMark status={row.status} kind={row.kind} />
+                    <StatusMark {...rowMark(row)} />
                     <span className="cv-words" dir="auto">
                       {row.words}
                     </span>
@@ -271,6 +284,7 @@ export function ConversationView({ ui, dispatch, panels, conversation, onConfirm
                   </button>
                   {panel === undefined ? <p className="cv-outcome" data-unseen={row.status === "unseen" ? "yes" : undefined}>{row.outcome}</p> : null}
                   <Stages row={row} busy={busyRow === row.row_id} onOpenStep={() => dispatch({ type: "view", view: "work" })} onRetry={() => void retry(row)} />
+                  {row.agent === undefined ? null : <AgentRun run={row.agent} status={false} />}
                   {panel !== undefined ? <PanelCard panel={panel} io={panels} presenting={presenting} {...ctxFor()} /> : null}
                   {isWaitingMove(row) ? <MoveCard row={row} caseTitle={data?.cases.find((c) => c.case_ref === `case:${row.refs.case_id ?? ""}`)?.purpose ?? null} busy={busyRow === row.row_id} onConfirm={() => onConfirm(row)} onDiscard={() => void discard(row)} /> : null}
                 </li>

@@ -113,6 +113,24 @@ function refusedDetails(errorClass: string, reason: string | null): string {
   return reason === null ? errorClass : `${errorClass}: ${reason}`;
 }
 
+/** Refusals a person meets, in their own words, with what they can do. */
+const KNOWN_REFUSALS: readonly (readonly [RegExp, string])[] = [
+  [/(requires|applies to) a Field Case/i, "only a Field Case can take this. Do the step yourself."],
+  [/depends on|unknown dependency/i, "it depends on a step that is not in the case. Add that step first."],
+  [/\b(case|item|step)\b[^.;]*\b(already )?(completed|terminated|terminal|closed)\b|\bnot active\b/i, "the case or step is already finished. Add a new step, or open a new case."],
+  [/\b(case not found|unknown case|no such case)\b/i, "the case keeper no longer has this case. Choose another open case."],
+];
+
+/** The keeper's reason when it can be shown to a person: translated, or already plain words with no codes or paths. */
+function keeperSays(reason: string | null): string | null {
+  if (reason === null) return null;
+  const known = KNOWN_REFUSALS.find(([pattern]) => pattern.test(reason));
+  if (known !== undefined) return known[1];
+  const plain = reason.trim().replace(/[.\s]+$/, "");
+  if (plain.length > 160 || plain.split(/\s+/).length < 3 || /[_{}\[\]\/\\:;<>=]|os error|\[hidden\]|\[removed\]/.test(plain)) return null;
+  return `${plain}.`;
+}
+
 function refusedBase(errorClass: string, reason: string | null = null): string {
   if (errorClass === "authority_denied" || /does not grant/i.test(reason ?? "")) return "The rules for this setup do not allow this. Nothing was changed.";
   if (errorClass === "missing_config_error" || /missing_config_error/.test(reason ?? "")) return "The case keeper's rules file is missing. Nothing was changed.";
@@ -125,8 +143,10 @@ function refusedBase(errorClass: string, reason: string | null = null): string {
       return "The case keeper does not know that decision. Nothing was changed.";
     case "durable_locator_required":
       return "The request had no request number, so the case keeper refused it. Nothing was changed.";
-    default:
-      return "The case keeper refused this. Nothing was changed.";
+    default: {
+      const said = keeperSays(reason);
+      return said === null ? "The case keeper refused this. Nothing was changed." : `The case keeper refused this: ${said} Nothing was changed.`;
+    }
   }
 }
 
@@ -293,12 +313,15 @@ export interface HorizonStep {
 }
 
 /** The steps of one case, each with where it stands (`case_get_horizon`). */
+/** The case keeper files an event of the case itself under this id and lists it with a step's runs. It names no run. */
+const CASE_EVENT_RUN_ID = "case";
+
 export function caseSteps(keeper: CaseKeeper, case_id: string): Promise<Outcome<{ readonly case_state: string; readonly steps: readonly HorizonStep[] }>> {
   return call(keeper, { verb: "case_get_horizon", case_id }, false, (reply) => {
     if (typeof reply.case_state !== "string" || !Array.isArray(reply.items)) return null;
     const steps = reply.items.flatMap((item): HorizonStep[] =>
       isRecord(item) && typeof item.plan_item_id === "string"
-        ? [{ plan_item_id: item.plan_item_id, name: String(item.name ?? item.plan_item_id), item_kind: String(item.item_kind ?? ""), execution: String(item.execution ?? ""), settlement: String(item.settlement ?? ""), last_event_at: typeof item.last_event_at === "string" ? item.last_event_at : null, run_ids: Array.isArray(item.run_ids) ? item.run_ids.filter((id): id is string => typeof id === "string") : [], ...(typeof item.episode_ref === "string" && item.episode_ref !== "" ? { episode_ref: item.episode_ref } : {}), ...(typeof item.assignment_id === "string" && item.assignment_id !== "" ? { assignment_id: item.assignment_id } : {}) }]
+        ? [{ plan_item_id: item.plan_item_id, name: String(item.name ?? item.plan_item_id), item_kind: String(item.item_kind ?? ""), execution: String(item.execution ?? ""), settlement: String(item.settlement ?? ""), last_event_at: typeof item.last_event_at === "string" ? item.last_event_at : null, run_ids: Array.isArray(item.run_ids) ? item.run_ids.filter((id): id is string => typeof id === "string" && id !== CASE_EVENT_RUN_ID) : [], ...(typeof item.episode_ref === "string" && item.episode_ref !== "" ? { episode_ref: item.episode_ref } : {}), ...(typeof item.assignment_id === "string" && item.assignment_id !== "" ? { assignment_id: item.assignment_id } : {}) }]
         : [],
     );
     return { case_state: reply.case_state, steps };

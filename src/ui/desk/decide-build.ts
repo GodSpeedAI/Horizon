@@ -8,6 +8,7 @@
 import { createHash } from "node:crypto";
 import type { InboxItem, InboxReadout } from "../../domain/approval-inbox.ts";
 import type { WorkspaceMove } from "../workspace/model.ts";
+import type { AgentRunView } from "./agent-run.ts";
 import { decidedLine } from "./decision-words.ts";
 import { plainWords, type CaseApprovalRow, type ChoicePreview, type DecideState, type DecisionCardData, type DecisionPreview, type RecordPin } from "./model.ts";
 
@@ -21,6 +22,8 @@ export interface HumanStepInput {
   readonly name: string;
   readonly last_event_at: string | null;
   readonly digest: { readonly ref: string; readonly expected_digest: string } | null;
+  /** What the agent given this step is doing, when one was. */
+  readonly agent?: AgentRunView;
 }
 /** A lesson proposed from a review's findings that no person has decided yet. */
 export interface LessonInput {
@@ -254,6 +257,8 @@ function humanStepCard(step: HumanStepInput): DecisionCardData {
     held: null,
     blocked: records.length === 0 ? "The case keeper did not give a version code for this case, so marking it done cannot be tied to what you see. Try again in a moment." : null,
     reason_for_accept: true,
+    // Shown beside the preview and left out of its code: an agent's account never changes what is confirmed.
+    ...(step.agent === undefined ? {} : { agent: step.agent }),
   };
 }
 

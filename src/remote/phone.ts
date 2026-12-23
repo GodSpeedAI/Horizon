@@ -423,6 +423,13 @@ function renderDecideCards(cards) {
     }
     const element = el("div", { class: "card" });
     element.append(el("p", { text: card.title }), el("p", { class: "muted", text: card.kind === "lesson" ? "A proposed lesson" : "Your own case step" }));
+    if (card.agent) {
+      element.append(el("p", { text: card.agent.words }));
+      if (card.agent.stale) element.append(el("p", { class: "muted", text: card.agent.stale }));
+      if (card.agent.answer) element.append(el("p", { class: "muted", text: "The agent says (not checked):" }), el("p", { text: card.agent.answer }));
+      if (card.agent.answerCut) element.append(el("p", { class: "muted", text: "Cut short here. The rest is in Workbench." }));
+      element.append(card.agent.href ? el("a", { href: card.agent.href, text: "Open in Workbench" }) : el("p", { class: "muted", text: "Open it in Workbench on your desktop." }));
+    }
     if (previewChanged) element.append(el("p", { class: "muted", text: "This card changed while you were deciding; your typed reason was cleared. Check the new preview." }));
     const reasonInput = card.reason_required ? el("input", { type: "text", maxlength: "300", "aria-label": "Reason", placeholder: "Why? It is kept with the decision.", "data-card-id": card.card_id }) : null;
     if (reasonInput) {

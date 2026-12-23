@@ -6,7 +6,8 @@ import { activityReason, dayLabel, emptyDayReason, timeLabel, type DeskState } f
 import { NoteCard, type OpenLink } from "../NoteEditor.tsx";
 import { StateWord } from "../StateWord.tsx";
 import { GeneratedApps, type SandboxedAppProps } from "../../apps/SandboxedApp.tsx";
-import { GettingStarted, Moves, Receipt } from "./Home.tsx";
+import { GettingStarted, stepsOfferCase, Moves, Receipt } from "./Home.tsx";
+import { OpenCaseForm } from "./OpenCaseForm.tsx";
 import { SetupWizard } from "./Wizard.tsx";
 
 export interface ViewProps {
@@ -51,6 +52,12 @@ export function Today({ ui, data, dispatch, onLink, apps }: ViewProps): ReactNod
       {data.home.receipt !== null ? <Receipt receipt={data.home.receipt} dispatch={dispatch} /> : null}
       {data.home.wizard?.visible === true ? <SetupWizard wizard={data.home.wizard} /> : null}
       {data.home.onboarding.visible && data.home.wizard?.visible !== true ? <GettingStarted home={data.home} firstMove={ui.firstMove} /> : null}
+      {stepsOfferCase(data.home) ? null : (
+        <details id="open-case" className="getting-started" open={data.status.openCase === null || data.home.caseError !== null}>
+          <summary>Open a case</summary>
+          <OpenCaseForm home={data.home} />
+        </details>
+      )}
       {data.home.onboarding.skipped ? (
         <form method="post" action="/desk/onboarding/resume">
           <button type="submit">Show getting started again</button>

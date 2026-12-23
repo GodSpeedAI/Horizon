@@ -3,6 +3,8 @@
  * Browser entry. It polls `/desk/state.json` every 2000 ms and hands the result to the reducer, which (rule 2) lets an
  * outside update change only the numbers, list ends and inspector. Drafts and pins are kept in this browser only.
  */
+import { TAB_ID } from "../tab.ts";
+import { caseAsked } from "../case-link.ts";
 import { useCallback, useEffect, useReducer, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import type { NoteView } from "../../../capabilities/notes.ts";
@@ -265,6 +267,20 @@ function App() {
   }, [ui.view]);
 
   // The first move is built only when the first-run path reaches it, because building it makes a frame.
+  // A link from Workbench names a case: open that one once, when the desk's cases are known.
+  // The list can be missing it for a while (its first read may fail), so the link is used up only once it is found.
+  const caseLinkRead = useRef(false);
+  const caseLinkMissed = useRef(false);
+  useEffect(() => {
+    if (caseLinkRead.current || ui.data === null) return;
+    const asked = caseAsked(window.location.search, ui.data.cases);
+    caseLinkRead.current = asked === null || asked.select !== null;
+    if (asked === null || (asked.select === null && caseLinkMissed.current)) return;
+    caseLinkMissed.current = asked.select === null;
+    if (asked.select !== null) dispatch({ type: "select", id: asked.select });
+    dispatch({ type: "notice", text: asked.words, good: asked.select !== null });
+  }, [ui.data]);
+
   const wantsFirstMove = ui.data?.home.onboarding.visible === true && ui.data.home.onboarding.steps.find((step) => !step.done)?.id === "move";
   useEffect(() => {
     if (!wantsFirstMove || latest.current.firstMove !== undefined) return;
@@ -500,7 +516,7 @@ function App() {
       },
       preview: async (input) => {
         try {
-          const response = await fetch("/desk/handoff/preview", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) });
+          const response = await fetch("/desk/handoff/preview", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...input, tab: TAB_ID }) });
           const body = (await response.json().catch(() => ({}))) as { ok?: boolean; message?: string; details?: string; preview?: never };
           void loadRows();
           return response.ok && body.ok === true && body.preview ? { ok: true, preview: body.preview } : { ok: false, message: withDetails(body.message ?? "Horizon could not show a preview. Nothing was sent.", body.details) };
@@ -510,7 +526,7 @@ function App() {
       },
       send: async (input) => {
         try {
-          const response = await fetch("/desk/handoff", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) });
+          const response = await fetch("/desk/handoff", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...input, tab: TAB_ID }) });
           const body = (await response.json().catch(() => ({}))) as { ok?: boolean; message?: string; details?: string; outcome?: string; draft_id?: string; recorded?: boolean; recorded_words?: string };
           rev.current = "";
           void poll();

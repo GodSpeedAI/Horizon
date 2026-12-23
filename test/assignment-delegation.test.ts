@@ -6,6 +6,7 @@
  * `session.caseAssignment.admit` invoke and every assigned start so a refusal can
  * prove nothing reached the workshop (not merely that words came back).
  */
+import { agentAnswer, readRows } from "./workshop-reads.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -235,7 +236,10 @@ function recordingWorkshop() {
   const access: Access = {
     kind: "ready",
     client: {
+      readRows: readRows(),
       async invoke(capability, input, options) {
+      const told = agentAnswer(capability, input);
+      if (told) return told as never;
         invokes.push({ capability, input: input as Record<string, unknown>, ...(options?.traceparent === undefined ? {} : { traceparent: options.traceparent }) });
         return { sessionId: "session-1", assignmentId: ASSIGNMENT, alreadyAdmitted: false };
       },
@@ -268,6 +272,18 @@ function depsFor(binding: AssignmentBindingView, workshop: ReturnType<typeof rec
 }
 
 describe("#226 desk evaluated path: admit -> verify -> workshop admit -> assigned start", () => {
+  test("no answer after the start was asked for is not a refusal: it is not known yet", async () => {
+    for (const [hang, stage] of [["start", "start"], ["admit", "workshop-admit"]] as const) {
+      const w = recordingWorkshop();
+      const client = (w.access as Extract<Access, { kind: "ready" }>).client;
+      const silent = async () => { throw new Error("__slow__"); };
+      if (hang === "start") client.startAssignedRun = silent;
+      else client.invoke = silent;
+      const result = await handOffDelegatedStep(depsFor(bindingView(), w), delegatedInput);
+      expect(result).toMatchObject({ kind: "unknown", stage });
+    }
+  });
+
   test("happy path starts the assigned run and returns four distinct evidence identities", async () => {
     const w = recordingWorkshop();
     const result = await handOffDelegatedStep(depsFor(bindingView(), w), delegatedInput);
@@ -577,6 +593,7 @@ describe("#226 config: the delegate credential and approval are configured, neve
   });
 });
 
+let caseKind = "fde.field_case@1";
 describe("#226 desk preview: the approval an agent hand-off would be admitted under is operator-visible", () => {
   let scripted: ScriptedKeeper;
   let app: DeskApp;
@@ -591,6 +608,8 @@ describe("#226 desk preview: the approval an agent hand-off would be admitted un
           return { json: { approvals: [] } };
         case "case_list":
           return { json: { cases: [{ case_id: CASE, case_state: "active", summary: "Ship the checkout fix", created_at: "2026-11-07T06:13:12.793Z" }], unreadable: [] } };
+        case "case_get_overview":
+          return { json: { case_id: CASE, case_state: "active", template_ref: caseKind } };
         case "case_get_horizon":
           return { json: { case_id: CASE, case_state: "active", items: [] } };
         case "case_entry_options":
@@ -636,6 +655,20 @@ describe("#226 desk preview: the approval an agent hand-off would be admitted un
     expect(scripted.received.some((r) => r.verb === "assignment_delegate_admit")).toBe(false);
     expect(w.invokes).toEqual([]);
     expect(w.starts).toEqual([]);
+  });
+
+  test("a case the keeper would not admit a delegate on says so before anything is sent", async () => {
+    caseKind = "seed-triage@0.1.0";
+    try {
+      const { draftId } = await app.get("/desk/draft");
+      const response = await app.post("/desk/handoff/preview", { draft_id: draftId, text: "Fix the checkout total" });
+      const body = (await response.json()) as Record<string, any>;
+      expect(body.preview.agent).toMatchObject({ offered: false });
+      expect(body.preview.agent.words).toContain("only admits one on a Field Case");
+      expect(body.preview.assignment ?? null).toBeNull();
+    } finally {
+      caseKind = "fde.field_case@1";
+    }
   });
 });
 
@@ -816,7 +849,7 @@ describe("#226 HTTP evaluated send: POST /desk/handoff assign:true admits, verif
     const previewResponse = await app.post("/desk/handoff/preview", { draft_id: draftId, text });
     expect(previewResponse.status).toBe(200);
     const preview = (await previewResponse.json()) as Record<string, any>;
-    const request = { draft_id: draftId, text, plan_precondition: preview.preview.plan_precondition, assign: true };
+    const request = { draft_id: draftId, text, plan_precondition: preview.preview.plan_precondition, assign: true, preview_id: preview.preview.preview_id };
     const sent = await app.post("/desk/handoff", request);
     return { status: sent.status, body: (await sent.json()) as Record<string, any>, request };
   };
@@ -854,6 +887,7 @@ describe("#226 HTTP evaluated send: POST /desk/handoff assign:true admits, verif
       input: {
         assignmentRef: { caseId: CASE, assignmentId, episodeRef: body.episode_ref, linkId: body.link_id },
         sessionId: "session-1",
+        expectedDefinition: expect.any(String),
       },
     });
     expect(w.starts).toHaveLength(1);

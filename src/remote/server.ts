@@ -4,6 +4,7 @@
  * request except pairing carries a passkey-backed session. Decisions are made by the same
  * application functions the cockpit uses; this file only authenticates and shapes the exchange.
  */
+import type { AgentRunView } from "../ui/desk/agent-run.ts";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync, unlinkSync } from "node:fs";
 import type { Server } from "bun";
@@ -192,6 +193,7 @@ export interface RemoteDeps {
       readonly records: readonly { readonly ref: string; readonly expected_digest: string }[];
       readonly reason_required: boolean;
       readonly choices: readonly string[];
+      readonly agent?: AgentRunView;
     }[]
   >;
   /**
@@ -1300,7 +1302,12 @@ export class RemoteController {
         .filter((action) => action.posture === "offered" && action.affordance === "available")
         .map((action) => ({ action_id: action.action_id, label: action.label, operation: action.operation, consequential: action.consequential })),
       decisions: moves.filter((move) => move.approval_id !== null && move.decided.state === "awaiting"),
-      decide_cards: this.deps.decideCards === undefined ? [] : await this.deps.decideCards(),
+      // The Workbench link works only for the operator's own passkey, so no other phone is offered it.
+      decide_cards: this.deps.decideCards === undefined ? [] : (await this.deps.decideCards()).map((card) => {
+        if (card.agent === undefined || (device !== null && roleOf(device) === "operator")) return card;
+        const { href: _href, ...agent } = card.agent;
+        return { ...card, agent };
+      }),
       moves: moves.slice(0, 20),
     };
   }

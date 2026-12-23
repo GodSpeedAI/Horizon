@@ -1,5 +1,6 @@
 /** @jsxImportSource react */
 /** A hand off shows what came of each stage on its own: Sent, Started, Given to an agent, Result seen. */
+import { agentAnswer, readRows } from "./workshop-reads.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Access } from "../src/adapters/workshop.ts";
@@ -17,13 +18,14 @@ let app: DeskApp;
 let plan: string[] = [];
 let advanceFails = false;
 let assignFails = false;
+let assignSilent = false;
 let finished = false;
 const replies = new Map<string, unknown>();
 const digestOf = (ids: string[]): string => `sha256:${ids.join(",")}`;
 const resulting = (id: string): string[] => (plan.includes(id) ? plan : [...plan, id]);
 const proposerOf = (r: Record<string, unknown>): string => String((r.on_behalf_of as { actor_id?: string } | undefined)?.actor_id ?? (r.actor as { actor_id?: string } | undefined)?.actor_id ?? "");
 const planDigest = (r: Record<string, unknown>, id: string): string => digestOf([...resulting(id), `proposed_by:${proposerOf(r)}`]);
-const workshop = (): Access => ({ kind: "ready", client: { async invoke(_c, input) { if (assignFails) throw new Error("the agent service is down"); return { assignmentId: (input as { id: string }).id }; } } });
+const workshop = (): Access => ({ kind: "ready", client: { readRows: readRows(), async invoke(_c, input) { const told = agentAnswer(_c, input); if (told) return told as never; if (assignSilent) throw new Error("__slow__"); if (assignFails) throw new Error("the agent service is down"); return { assignmentId: (input as { id: string }).id }; } } });
 
 beforeAll(async () => {
   keeper = fakeCaseKeeper((r) => {
@@ -58,7 +60,7 @@ async function sendHandoff(text: string, assign: boolean): Promise<{ status: num
   replies.clear();
   const { draftId } = await app.get("/desk/draft");
   const p = (await (await app.post("/desk/handoff/preview", { draft_id: draftId, text })).json()) as any;
-  const sent = await app.post("/desk/handoff", { draft_id: draftId, text, plan_precondition: p.preview.plan_precondition, assign });
+  const sent = await app.post("/desk/handoff", { draft_id: draftId, text, plan_precondition: p.preview.plan_precondition, assign, preview_id: p.preview.preview_id });
   return { status: sent.status, body: (await sent.json()) as Record<string, any> };
 }
 /**
@@ -82,6 +84,20 @@ const draw = (rows: ConversationRow[]): string => renderToStaticMarkup(<Desk ui=
 const words = (html: string): string => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
 describe("hand off stages", () => {
+  test("when Workbench does not answer in time, the row never says that no agent has the step", async () => {
+    advanceFails = false; assignFails = false; assignSilent = true; finished = false;
+    try {
+      const { body } = await sendHandoff("Fix the late reply", true);
+      expect(body.message).toContain("not known yet whether an agent took it");
+      expect(body.message).not.toContain("not given to an agent");
+      const row = ((await app.get("/desk/conversation")).rows as ConversationRow[]).find((r) => r.kind === "handoff" && r.words === "Fix the late reply")!;
+      expect(stage(row, "Given to an agent")).toMatchObject({ status: "unseen" });
+      expect(stage(row, "Given to an agent").words).toContain("Workbench did not answer in time");
+    } finally {
+      assignSilent = false;
+    }
+  });
+
   test("a sent hand off leaves one done hand off row with Sent, Started and Given to an agent done", async () => {
     advanceFails = false; assignFails = false; finished = false;
     const { status, body } = await sendHandoff("Fix the totals", true);

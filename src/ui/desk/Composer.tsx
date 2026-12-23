@@ -31,6 +31,11 @@ export interface HandoffPreview {
   readonly check: string;
   readonly plan_precondition: { readonly ref: string; readonly expected_digest: string };
   readonly agent: { readonly offered: boolean; readonly words: string };
+  /** Who would take the step, by name, when Workbench could be asked. */
+  readonly agent_choice?: { readonly agent: string; readonly model: string; readonly folder: string; readonly access?: string; readonly task: string; readonly tools?: string; readonly instructions?: string; readonly limits?: string };
+  /** Names this preview; confirming an agent hand off sends it back. Absent when the agent could not be read. */
+  readonly preview_id?: string;
+  readonly agent_unconfirmable?: string;
   /** Other steps already waiting in the case. Sending starts the whole case, so these start too. The send carries their ids back, and a different set is refused. */
   readonly also_starts?: readonly { readonly step_id: string; readonly name: string }[];
   /** Set when the step is a review: the steps with finished work that it can check. */
@@ -55,7 +60,7 @@ export interface HandoffIo {
   readonly draft: () => Promise<DraftInfo | null>;
   readonly saveDraft: (input: { draft_id: string; text: string }) => void;
   readonly preview: (input: { draft_id: string; text: string; case_id?: string; review?: { step_id?: string } }) => Promise<{ readonly ok: true; readonly preview: HandoffPreview } | { readonly ok: false; readonly message: string }>;
-  readonly send: (input: { draft_id: string; text: string; case_id: string; plan_precondition: HandoffPreview["plan_precondition"]; also_starts?: readonly string[]; assign: boolean; review?: { step_id: string } }) => Promise<{ readonly ok: true; readonly message: string; readonly draft_id: string } | { readonly ok: false; readonly outcome: string; readonly message: string }>;
+  readonly send: (input: { draft_id: string; text: string; case_id: string; plan_precondition: HandoffPreview["plan_precondition"]; also_starts?: readonly string[]; assign: boolean; preview_id?: string; review?: { step_id: string } }) => Promise<{ readonly ok: true; readonly message: string; readonly draft_id: string } | { readonly ok: false; readonly outcome: string; readonly message: string }>;
 }
 
 export interface Suggestion {
@@ -128,7 +133,9 @@ export function handoffFacts(pv: HandoffPreview, assign: boolean): CommitFacts {
 }
 
 export function HandoffPreviewCard({ pv, assign, outOfDate, busy, onCancel, onConfirm, onRefresh, reviewStep = "", onReviewStep = () => undefined }: HandoffPreviewCardProps): ReactNode {
-  const confirmOff = busy || outOfDate || (pv.review != null && reviewStep === "");
+  // Nothing is handed to an agent on a preview that could not say who, which model and where.
+  const unread = assign && pv.agent.offered && pv.preview_id === undefined;
+  const confirmOff = busy || outOfDate || unread || (pv.review != null && reviewStep === "");
   return (
     <section className="preview handoff-preview cv-card" aria-label="Hand off preview" data-stale={outOfDate ? "yes" : "no"}>
       <p className="cv-eyebrow">{outOfDate ? "Out of date" : "Needs your OK"}</p>
@@ -166,6 +173,43 @@ export function HandoffPreviewCard({ pv, assign, outOfDate, busy, onCancel, onCo
         </dd>
         <dt>Agent</dt>
         <dd>{pv.agent.offered ? (assign ? "Yes, an agent will also take it" : "No, it stays with you") : pv.agent.words}</dd>
+        {assign && pv.agent.offered && pv.agent_choice ? (
+          <>
+            <dt>Agent</dt>
+            <dd>{pv.agent_choice.agent}</dd>
+            <dt>Model</dt>
+            <dd>{pv.agent_choice.model}</dd>
+            <dt>Folder</dt>
+            <dd>{pv.agent_choice.folder}</dd>
+            {pv.agent_choice.access === undefined ? null : (
+              <>
+                <dt>May</dt>
+                <dd>{pv.agent_choice.access}</dd>
+              </>
+            )}
+            {pv.agent_choice.limits ? (
+              <>
+                <dt>Limits</dt>
+                <dd>{pv.agent_choice.limits}</dd>
+              </>
+            ) : null}
+            {pv.agent_choice.instructions ? (
+              <>
+                <dt>Tools</dt>
+                <dd>{pv.agent_choice.tools}</dd>
+                <dt>Told</dt>
+                <dd>
+                  <details>
+                    <summary>Its instructions</summary>
+                    <p>{pv.agent_choice.instructions}</p>
+                  </details>
+                </dd>
+              </>
+            ) : null}
+            <dt>Task</dt>
+            <dd>{pv.agent_choice.task}</dd>
+          </>
+        ) : null}
         {assign && pv.assignment && !pv.review ? (
           <>
             <dt>Agent delegate</dt>
@@ -180,6 +224,11 @@ export function HandoffPreviewCard({ pv, assign, outOfDate, busy, onCancel, onCo
       {outOfDate ? (
         <p role="alert" className="error" data-out-of-date>
           Preview out of date. This case changed after you looked at it, so nothing was sent.
+        </p>
+      ) : null}
+      {unread ? (
+        <p role="alert" className="error">
+          {pv.agent_unconfirmable ?? "Workbench could not be read, so this cannot be handed to an agent yet."}
         </p>
       ) : null}
       <CommitSummary facts={handoffFacts(pv, assign)} />
@@ -340,7 +389,7 @@ export function Composer({ ui, dispatch, io, request = null }: ComposerProps): R
   const confirmHandoff = async (): Promise<void> => {
     if (pv === null || draft === null) return;
     setBusy(true);
-    const result = await io.handoff.send({ draft_id: pv.draft_id, text: pvText, case_id: pv.case_id, plan_precondition: pv.plan_precondition, also_starts: (pv.also_starts ?? []).map((o) => o.step_id), assign: assign && pv.agent.offered, ...(pv.review ? { review: { step_id: reviewStep } } : {}) });
+    const result = await io.handoff.send({ draft_id: pv.draft_id, text: pvText, case_id: pv.case_id, plan_precondition: pv.plan_precondition, also_starts: (pv.also_starts ?? []).map((o) => o.step_id), assign: assign && pv.agent.offered, ...(pv.preview_id === undefined ? {} : { preview_id: pv.preview_id }), ...(pv.review ? { review: { step_id: reviewStep } } : {}) });
     setBusy(false);
     if (result.ok) {
       setPv(null);
@@ -436,7 +485,7 @@ export function Composer({ ui, dispatch, io, request = null }: ComposerProps): R
   const sendLabel = mode === "write" ? "Save note" : mode === "find" ? "Find" : mode === "ask" ? "Ask" : "Preview hand off";
   const shownNotice = ui.notice !== null && ui.notice !== "" ? ui.notice : null;
   // The notice carries successes too (Saved, Handed off); only a problem is shown as an alert.
-  const noticeIsGood = shownNotice !== null && noticeTone === "ok";
+  const noticeIsGood = shownNotice !== null && (ui.noticeGood ?? noticeTone === "ok");
   const statusText = busy ? "Sending…" : askBlocked ? "Ask is not connected: no reference library is set up." : hint ?? (latest !== undefined ? latest.outcome : "Ready");
   const stateWord = MODE_LABEL[mode];
   const tone = busy ? "wait" : (shownNotice !== null && !noticeIsGood) || (hint !== null && !askBlocked) || askBlocked ? "bad" : hint === null && latest !== undefined ? STATUS_TONE[latest.status] : "ok";

@@ -792,7 +792,7 @@ The frozen parameter schemas are:
 | `params.owner_pin` | `id:string`, `pinned:boolean` |
 | `params.horizon_files_change` | `rootId:string`, `path:string`, `destPath:string?`, `content:string?`, `expectedVersion:string?` |
 | `params.workspace_label` | `session:string`, `event:string`, `record_seq:uint64|null`, `verdict:string|null`, `first_failure:string`, `return:string?` |
-| `params.handoff_send` | `draft_id:string`, `text:string`, `case_id:string`, `review:{step_id:string}`, `also_starts:string_array?`, `plan_precondition:{ref:string, expected_digest:string}`, `assign:boolean?` |
+| `params.handoff_send` | `draft_id:string`, `text:string`, `case_id:string`, `review:{step_id:string}`, `also_starts:string_array?`, `plan_precondition:{ref:string, expected_digest:string}`, `assign:boolean?`, `preview_id:string?`, `tab:string?` |
 | `params.lesson_decide` | `card_id:string`, `choice:"accept"\|"reject"`, `preview_code:string`, `records:[{ref:string, expected_digest:string}]`, `reason:string?` |
 | `params.case_task_complete` | `card_id:string`, `choice:"accept"`, `preview_code:string`, `records:[{ref:string, expected_digest:string}]`, `reason:string` |
 | `params.device_lesson_decide` | `card_id:string`, `choice:"accept"\|"reject"`, `preview_code:string`, `records:[{ref:string, expected_digest:string}]`, `reason:string?`, `pending_id:string`, `credential:json` |

@@ -6,6 +6,7 @@
  * stored, exported or put in an error message. The key's expiry comes from the companion `workbench.key.json`
  * (`{sessionId, expiresAt}`), which holds no secret.
  */
+import type { HandoffOrigin } from "./workshop-runs.ts";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { createClient } from "@godspeedai/cognate-client";
 import { createRemoteRuntimeService } from "@godspeedai/cognate-protocol-connect";
@@ -137,6 +138,8 @@ export interface WorkshopCaller {
   /** Start work under a verified Case Assignment. Absent on a connection that cannot: the
    *  evaluated path then refuses at its start stage instead of falling back silently. */
   startAssignedRun?(request: AssignedRunStart): Promise<Json>;
+  /** The rows of one of the workshop's read models. */
+  readRows?(projection: string): Promise<unknown>;
 }
 
 export type Access =
@@ -148,10 +151,11 @@ export type Access =
  *  `service.startRun` with an `assignmentRef` to the assigned-start RPC; agent/input are the
  *  workshop's resolved facts on that path, never Horizon's). The draft's `traceparent` rides the
  *  optional request field on both, through the transport wrapper, which puts it on the W3C header. */
-export function workshopCallerOf(connection: WorkshopConnection): WorkshopCaller {
+export function workshopCallerOf(connection: WorkshopConnection, caller?: Caller): WorkshopCaller {
   const client = connection.client as unknown as WorkshopCaller;
   return {
     invoke: (capability, input, options) => client.invoke(capability, input, options),
+    ...(caller === undefined ? {} : { readRows: async (name: string) => (await connection.service.readProjection(caller, { name })).rows }),
     startAssignedRun: async (request) => {
       const run = await connection.service.startRun(request.caller, {
         agent: "",
@@ -172,7 +176,7 @@ export function workshopAccess(config: WorkshopConfig | undefined, caller: Calle
   if (state.state === "missing" || state.state === "empty" || state.state === "unsafe" || state.state === "expired") return { kind: "not_connected", why: state.state, words: keyWords(state.state) };
   const connection = connectWorkshop(config, caller);
   if (connection === null) return { kind: "not_connected", why: "missing", words: keyWords("missing") };
-  return { kind: "ready", client: workshopCallerOf(connection) };
+  return { kind: "ready", client: workshopCallerOf(connection, caller) };
 }
 
 /** The provisionable actorId form a delegate principal must take (#226 R3; SEA refuses any other). */
@@ -246,6 +250,8 @@ function isInvalidCursorFailure(error: unknown): boolean {
 }
 
 /** Words for a failed call. The error text is read for its kind only and is never copied into the words (it could echo a key). */
+const NEVER_SENT = /unable to connect|ECONNREFUSED|connection ?refused|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|FailedToOpenSocket/i;
+
 export function workshopFailure(error: unknown, options: { readonly write: boolean }): WorkshopOutcome<never> {
   const text = `${(error as { code?: unknown } | null)?.code ?? ""} ${error instanceof Error ? error.message : String(error)}`;
   const tail = options.write ? " Nothing was handed over." : "";
@@ -259,18 +265,25 @@ export function workshopFailure(error: unknown, options: { readonly write: boole
       kind: "unreachable",
       why: "key_rejected",
       maybe_done: false,
-      words: /expir/i.test(text) ? `The workshop refused the access key because it has run out. Make a new one in the workshop settings.${tail}` : `The workshop no longer accepts the access key (it was turned off or replaced). Make a new one in the workshop settings.${tail}`,
+      words: /expir/i.test(text) ? `Workbench refused the access key because it has run out. Make a new one in Workbench settings.${tail}` : `Workbench no longer accepts the access key (it was turned off or replaced). Make a new one in Workbench settings.${tail}`,
     };
   }
   if (/__slow__/.test(text)) {
-    return { kind: "unreachable", why: "slow", maybe_done: options.write, words: options.write ? "The workshop did not answer in time (it may be down or slow). The work may or may not have been handed over. Try again: the same step is never given out twice." : "The workshop did not answer in time (it may be down or slow)." };
+    return { kind: "unreachable", why: "slow", maybe_done: options.write, words: options.write ? "Workbench did not answer in time (it may be down or slow). The work may or may not have been handed over. Try again: the same step is never given out twice." : "Workbench did not answer in time (it may be down or slow)." };
   }
-  if (/permission_denied|forbidden|\b403\b/i.test(text)) return { kind: "refused", words: `The workshop did not allow this.${tail}` };
-  // The workshop answered but would not start the work. Known reasons get their own words; the rest say so plainly.
-  if (/configure a model|select a model route/i.test(text)) return { kind: "refused", words: `The workshop has no AI model set up, so the agent cannot start. Choose a model in the workshop settings, then hand the step off again.${tail}` };
-  if (/active expert not found/i.test(text)) return { kind: "refused", words: `The agent named in Horizon's settings is not in the workshop (or it was archived). Check the agent in Horizon's settings.${tail}` };
-  if (/failed_precondition|invalid_argument/i.test(text)) return { kind: "refused", words: `The workshop answered but would not start this work.${tail}` };
-  return { kind: "unreachable", why: "down", maybe_done: false, words: `The workshop is not answering, so agent work cannot be reached.${tail}` };
+  if (/permission_denied|forbidden|\b403\b/i.test(text)) return { kind: "refused", words: `Workbench did not allow this.${tail}` };
+  // Workbench answered but would not start the work. Known reasons get their own words; the rest say so plainly.
+  if (/configure a model|select a model route/i.test(text)) return { kind: "refused", words: `Workbench has no AI model set up, so the agent cannot start. Choose a model in Workbench settings, then hand the step off again.${tail}` };
+  if (/active expert not found/i.test(text)) return { kind: "refused", words: `The agent named in Horizon's settings is not in Workbench (or it was archived). Check the agent in Horizon's settings.${tail}` };
+  if (/not the one you were shown|model changed after it was shown/i.test(text)) return { kind: "refused", words: "The agent changed after you looked at the preview. Nothing was started. Look at the preview again." };
+  if (/has since been tried again/i.test(text)) return { kind: "refused", words: "This step has since been tried again. Nothing more was started." };
+  if (/already been given to an agent/i.test(text)) return { kind: "refused", words: "This step has already been given to an agent. It was not started again." };
+  if (/failed_precondition|invalid_argument/i.test(text)) return { kind: "refused", words: `Workbench answered but would not start this work.${tail}` };
+  // Only a failure to connect proves nothing was sent. A connection lost afterwards leaves it unknown, like a timeout.
+  if (options.write && !NEVER_SENT.test(text)) {
+    return { kind: "unreachable", why: "down", maybe_done: true, words: "Workbench stopped answering part way. The work may or may not have been handed over." };
+  }
+  return { kind: "unreachable", why: "down", maybe_done: false, words: `Workbench is not answering, so agent work cannot be reached.${tail}` };
 }
 
 /**
@@ -315,7 +328,7 @@ export function trackWorkshopService(service: RuntimeService): { readonly servic
 }
 
 /** Runs one workshop call with a time limit. */
-async function guarded<T>(work: Promise<T>, timeoutMs: number): Promise<T> {
+export async function guarded<T>(work: Promise<T>, timeoutMs: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const limit = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error("__slow__")), timeoutMs);
@@ -409,6 +422,8 @@ export function deriveCaseHandoff(input: CaseHandoff): DerivedHandoff {
 }
 
 export interface AssignRequest {
+  /** The digest of the definition the person was shown; Workbench refuses the start if what would run differs. */
+  readonly expectedDefinition?: string;
   readonly caseId: string;
   readonly stepId: string;
   readonly expertId: string;
@@ -428,6 +443,7 @@ export interface AssignRequest {
   readonly caseStepCorrelation?: string;
   /** The draft's W3C `traceparent` (SEA-Forge#142); absent or malformed sends nothing extra. */
   readonly traceparent?: string;
+  readonly origin?: HandoffOrigin;
 }
 
 /**
@@ -435,6 +451,22 @@ export interface AssignRequest {
  * `assign:<caseId>:<stepId>` (CF7: the workshop does not derive the id from the request id), so sending the same step again
  * replays the first answer, and a different request for the same step is refused as "Assignment identity already exists".
  */
+/**
+ * Starts an ended Expert step again, naming the try it follows; Workbench refuses if the step is on another one. `requestId` is
+ * the confirmation's own: repeating it is the same attempt, answered with what was done the first time.
+ */
+export async function retryStep(access: Access, request: { readonly assignmentId: string; readonly attempt: number; readonly requestId: string; readonly expectedDefinition: string; readonly timeoutMs?: number }): Promise<WorkshopOutcome<{ readonly attempt: number | null }>> {
+  if (access.kind !== "ready") return { kind: "refused", words: access.words };
+  try {
+    const { timeoutMs, ...input } = request;
+    const result = await guarded(access.client.invoke("team.retry", input as unknown as Json), timeoutMs ?? DEFAULT_WORKSHOP_TIMEOUT_MS);
+    const attempt = (result as { attempt?: unknown } | null)?.attempt;
+    return { kind: "ok", value: { attempt: typeof attempt === "number" ? attempt : null } };
+  } catch (error) {
+    return workshopFailure(error, { write: true });
+  }
+}
+
 export async function assign(access: Access, request: AssignRequest): Promise<WorkshopOutcome<{ readonly assignmentId: string }>> {
   if (access.kind !== "ready") return { kind: "refused", words: access.words };
   const id = assignmentId(request.caseId, request.stepId);
@@ -442,6 +474,8 @@ export async function assign(access: Access, request: AssignRequest): Promise<Wo
   try {
     const result = await guarded(access.client.invoke("expert.converse", {
       id, requestId: id, expertId: request.expertId, workspaceId: request.workspaceId, message: request.message,
+      ...(request.origin ? { origin: request.origin } : {}),
+      ...(request.expectedDefinition ? { expectedDefinition: request.expectedDefinition } : {}),
       ...(request.taskId ? { taskId: request.taskId } : {}),
       ...(request.reviews ? { reviews: request.reviews } : {}),
       ...(request.caseContext ? {
@@ -562,6 +596,8 @@ export interface DelegatedStepInput {
   /** The existing Workbench session the assignment is admitted to; Horizon creates no session. */
   readonly delegateSessionId: string;
   /** Optional task the delegate session is already bound to in the workshop. */
+  /** The digest of what the person was shown; Workbench refuses if the delegate would now use another model or folder. */
+  readonly expectedDefinition?: string;
   readonly delegateTaskId?: string;
   /** The episode counter proposed at admission (SEA validates it against the freeze). */
   readonly episodeNumber?: number;
@@ -574,6 +610,7 @@ export interface DelegatedStepInput {
    *  start, and reused on a retry of the same draft. Absent or malformed sends nothing extra. */
   readonly traceparent?: string;
   readonly timeoutMs?: number;
+  readonly origin?: HandoffOrigin;
 }
 
 export interface DelegatedStepDeps {
@@ -586,6 +623,8 @@ export interface DelegatedStepDeps {
 export type DelegatedStepStage = "admit" | "verify" | "workshop-admit" | "start";
 
 export type DelegatedStepOutcome =
+  /** A request was sent and no answer came: it may have taken effect. */
+  | { readonly kind: "unknown"; readonly stage: "admit" | "workshop-admit" | "start"; readonly words: string }
   | {
       readonly kind: "ok";
       readonly value: {
@@ -632,6 +671,7 @@ export async function handOffDelegatedStep(deps: DelegatedStepDeps, input: Deleg
   if (admitted.kind !== "ok") {
     const code = admitted.kind === "refused" ? admitted.error_class : admitted.kind;
     const words = admitted.kind === "refused" ? admitted.words : admitted.words;
+    if (admitted.kind === "unreachable" && admitted.maybe_written) return { kind: "unknown", stage: "admit", words };
     return { kind: "refused", stage: "admit", code, words: `Assignment admission refused: ${words}` };
   }
   const admission = admitted.value;
@@ -673,10 +713,13 @@ export async function handOffDelegatedStep(deps: DelegatedStepDeps, input: Deleg
     await guarded(deps.access.client.invoke("session.caseAssignment.admit", {
       assignmentRef,
       sessionId: input.delegateSessionId,
+      ...(input.origin ? { origin: input.origin } : {}),
+      ...(input.expectedDefinition ? { expectedDefinition: input.expectedDefinition } : {}),
       ...(input.delegateTaskId !== undefined && input.delegateTaskId !== "" ? { taskId: input.delegateTaskId } : {}),
     } as unknown as Json, traceOptions), input.timeoutMs ?? DEFAULT_WORKSHOP_TIMEOUT_MS);
   } catch (error) {
     const failure = workshopFailure(error, { write: true });
+    if (failure.kind === "unreachable" && failure.maybe_done) return { kind: "unknown", stage: "workshop-admit", words: failure.words };
     return { kind: "refused", stage: "workshop-admit", code: failure.kind, words: `Workshop admission refused: ${failure.kind === "ok" ? "the workshop did not admit the assignment" : failure.words}` };
   }
 
@@ -691,6 +734,7 @@ export async function handOffDelegatedStep(deps: DelegatedStepDeps, input: Deleg
     runId = typeof got === "string" ? got : null;
   } catch (error) {
     const failure = workshopFailure(error, { write: true });
+    if (failure.kind === "unreachable" && failure.maybe_done) return { kind: "unknown", stage: "start", words: failure.words };
     return { kind: "refused", stage: "start", code: failure.kind, words: `Workshop start refused: ${failure.kind === "ok" ? "the workshop did not start the assigned work" : failure.words}` };
   }
 

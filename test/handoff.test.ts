@@ -2,6 +2,7 @@
  * Hand off (stage 4): words become one step in a case, previewed first with a dry run, sent with the preview's plan digest and a
  * request number made from the draft. Run against a stand-in case keeper that replays a request number and refuses a changed plan.
  */
+import { agentAnswer, readRows } from "./workshop-reads.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createMemoryStore } from "@godspeedai/cognate-store-memory";
 import type { Access } from "../src/adapters/workshop.ts";
@@ -40,7 +41,10 @@ const workshop = (): Access =>
     ? {
         kind: "ready",
         client: {
+    readRows: readRows(),
           async invoke(_capability, input, options) {
+      const told = agentAnswer(_capability, input);
+      if (told) return told as never;
             assignCalls += 1;
             invokeOptions.push(options);
             const i = input as { id: string; requestId: string };
@@ -190,7 +194,7 @@ describe("Hand off", () => {
     reset();
     const { draftId } = await draft();
     const p = await preview(draftId, "Fix the checkout total");
-    const request = { draft_id: draftId, text: "Fix the checkout total", plan_precondition: p.body.preview.plan_precondition, assign: true };
+    const request = { draft_id: draftId, text: "Fix the checkout total", preview_id: p.body.preview.preview_id, plan_precondition: p.body.preview.plan_precondition, assign: true };
     // The handoff.send catalog gate is lifted (owner ruling 2026-12-11, Slice A): the row now
     // runs (`refused_today:false`) on the paired desk session cookie, pinned to the preview's
     // plan precondition. This app has no delegate configured, so the exploratory path runs.
@@ -296,7 +300,7 @@ describe("Hand off", () => {
     const { draftId } = await draft();
     const first = await preview(draftId, "Check the sign-in page");
     hangNextAdd = landsAnyway = true;
-    const lost = await send({ draft_id: draftId, text: "Check the sign-in page", plan_precondition: first.body.preview.plan_precondition, assign: true });
+    const lost = await send({ draft_id: draftId, text: "Check the sign-in page", preview_id: first.body.preview.preview_id, plan_precondition: first.body.preview.plan_precondition, assign: true });
     expect(lost.status).toBe(502);
     expect(plan).toHaveLength(1);
 
@@ -323,7 +327,7 @@ describe("Hand off", () => {
     const elsewhere = await send({ draft_id: draftId, text: "Check the sign-in page", plan_precondition: { ref: `case:${CASE}`, expected_digest: "sha256:older" }, assign: true });
     expect([elsewhere.status, elsewhere.body.outcome]).toEqual([409, "preview_out_of_date"]);
     expect(advances).toHaveLength(0);
-    const sent = await send({ draft_id: draftId, text: "Check the sign-in page", plan_precondition: again.body.preview.plan_precondition, assign: true });
+    const sent = await send({ draft_id: draftId, text: "Check the sign-in page", preview_id: again.body.preview.preview_id, plan_precondition: again.body.preview.plan_precondition, assign: true });
     expect(sent.status).toBe(200);
     expect(sent.body.assigned.done).toBe(true);
     expect(adds).toHaveLength(0);
@@ -337,7 +341,7 @@ describe("Hand off", () => {
     advanceFails = true;
     const { draftId } = await draft();
     const p = await preview(draftId, "Fix the checkout total");
-    const body = { draft_id: draftId, text: "Fix the checkout total", plan_precondition: p.body.preview.plan_precondition, assign: true };
+    const body = { draft_id: draftId, text: "Fix the checkout total", preview_id: p.body.preview.preview_id, plan_precondition: p.body.preview.plan_precondition, assign: true };
     const failed = await send(body);
     // The step was added but the case did not start: a typed, retryable refusal — not a
     // direction to Start it under Work, whose generic route still refuses (run.start).
@@ -430,7 +434,7 @@ describe("Hand off", () => {
     expect(p.body.preview.agent.words).toContain("Not connected");
     // Asking for an agent is refused first, because there is no agent to give it to, and
     // nothing is added; the plain send needs no agent and now runs.
-    const refused = await send({ draft_id: draftId, text: "Fix it", plan_precondition: p.body.preview.plan_precondition, assign: true });
+    const refused = await send({ draft_id: draftId, text: "Fix it", preview_id: p.body.preview.preview_id, plan_precondition: p.body.preview.plan_precondition, assign: true });
     expect(refused.status).toBe(409);
     expect(refused.body.outcome).toBe("not_connected");
     expect(adds).toHaveLength(0);
