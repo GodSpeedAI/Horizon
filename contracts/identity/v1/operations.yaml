@@ -863,7 +863,7 @@ operations:
     - id: handoff.send
       separation_of_duty: { requester: human_session, approver: independent_human, executor: human_session }
       binding: verified
-      routes: ["POST /desk/handoff"]
+      routes: ["POST /desk/handoff", "POST /desk/handoff/again"]
       params_schema: params.handoff_send
       authority_writer: sea_forge
       note: "POST /desk/handoff/preview is a read and is not a send."

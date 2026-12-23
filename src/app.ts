@@ -3867,6 +3867,10 @@ export async function createApplication(
       return say(400, "That could not be read. Nothing was sent.");
     }
     if (typeof body.case_id !== "string" || typeof body.step_id !== "string") return say(400, "No step was named. Nothing was sent.");
+    // Sending again is the same operation as sending: a refusal of it holds here too.
+    const gate = await frozenGate(runtime.runtime.store, caller.tenant, "handoff.send", { route: "POST /desk/handoff/again" }, caller.actor.id);
+    if (gate.state === "unavailable") return say(503, gate.message);
+    if (gate.state === "refused") return say(403, refusalWords(gate.refusal));
     const step = { caseId: body.case_id, planItemId: body.step_id };
     const store = runtime.runtime.store;
     const row = [...(await listConversation(store, deskWho))].reverse().find((r) => {
