@@ -118,7 +118,7 @@ import { acceptanceBlocked, AGREED_COLLECTION, agreedFingerprint, agreedFingerpr
 import { CATALOGUE, vocabulary } from "./ui/surface2/catalog.ts";
 import { ANSWER_NEEDS_REVISION, ANSWERED_CANNOT_CHANGE, NO_PANELS, UNNAMED_AGENT, checkAgentOp, moveQuestion, openPanelId, reduceAgent, reduceHuman, type AgentOp, type AskBlock, type HumanOp, type Panel, type Panels as PanelsBoard } from "./ui/desk/panels-model.ts";
 import { boardWrites, deskScopeOf, loadBoard, movedStoredQuestion, PANEL_LOAD_WORDS, PANEL_UNREADABLE_WORDS, readsBack, stateWrites, withStored, type CommitRecord } from "./capabilities/panel-records.ts";
-import { markConfirmed, PREVIEW_TOO_OLD, readPreview, sameAgent, savePreview, textDigest, type ShownAgent, type AgentRoute } from "./capabilities/handoff-route.ts";
+import { claimPreview, PREVIEW_TOO_OLD, readPreview, sameAgent, savePreview, textDigest, type ShownAgent, type AgentRoute } from "./capabilities/handoff-route.ts";
 import { currentDraft, handoffItem, handoffRequestId, handoffStepId, nextDraft, rememberSentHandoff, rememberSentTrace, saveDraft, sentHandoff, type SentHandoff, sentTraceparent, stepNameOf, validDraftId, DRAFT_TEXT_MAX } from "./capabilities/handoff.ts";
 import { readableTitle } from "./ui/desk/banned-words.ts";
 import { agentRowsOf, agentSearchOf, agentStateOf, WITHHELD_WORDS } from "./ui/desk/agent-view.ts";
@@ -3937,7 +3937,7 @@ export async function createApplication(
       if (typeof offered === "string" || !sameAgent(offered, shown)) {
         return say(409, offered !== "" && typeof offered === "string" ? offered : "Things changed since you looked. Nothing was sent. Look again before sending.");
       }
-      await markConfirmed(store, caller.tenant, caller.actor.id, previewId, clock().getTime());
+      if (!(await claimPreview(store, caller.tenant, caller.actor.id, previewId, clock().getTime()))) return say(409, `${PREVIEW_TOO_OLD} Nothing was sent.`);
     }
     const model = shown.route.definition;
     const assignment = assignmentId(step.caseId, step.planItemId);
@@ -4181,7 +4181,7 @@ export async function createApplication(
         const now = await resolveRoute(reviewAsked);
         if (now.kind !== "ready") return fail(409, "preview_out_of_date", "Workbench did not answer, so what you looked at could not be checked. Nothing was sent. Look at the preview again when it answers.");
         if (!sameAgent(now, shown)) return fail(409, "preview_out_of_date", ROUTE_CHANGED);
-        await markConfirmed(store, caller.tenant, caller.actor.id, body.preview_id as string, clock().getTime());
+        if (!(await claimPreview(store, caller.tenant, caller.actor.id, body.preview_id as string, clock().getTime()))) return fail(409, "preview_out_of_date", `${PREVIEW_TOO_OLD} Nothing was sent.`);
       }
       route = shown.route;
     }

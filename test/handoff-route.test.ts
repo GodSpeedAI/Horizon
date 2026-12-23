@@ -34,7 +34,7 @@ const workshop = (): Access => ({
     async invoke(capability, input) {
       if (unreadable && capability === "case.handoff.status") throw new Error("down");
       const told = agentAnswer(capability, input, model);
-      if (told) return told as never;
+      if (told) { onAgentRead?.(); return told as never; }
       const asked = input as Record<string, any>;
       if (capability === "case.handoff.status") return { handoffs: (asked.handoffs as { caseId: string; planItemId: string }[]).map((h) => ({ ...h, link: "#handoffs/c/s", ...status })) } as never;
       invoked.push({ capability, ...asked });
@@ -61,6 +61,8 @@ const workshop = (): Access => ({
   },
 });
 
+/** Runs while the desk is looking again, between reading a preview and confirming it. */
+let onAgentRead: (() => void) | undefined;
 /** How far the desk's clock runs ahead. */
 let skew = 0;
 let deskOptions: Parameters<typeof startDeskApp>[0];
@@ -291,5 +293,21 @@ test("a hand off confirmed again hours later, after a restart, is the same hand 
   expect(again.body.message ?? "").not.toContain("too old");
   expect([again.status, again.body.step_id]).toEqual([200, first.step_id]);
   expect(new Set(invoked.map((i) => i.requestId)).size).toBe(1);
+  skew = 0;
+});
+
+test("a preview that runs out while it is being checked sends nothing", async () => {
+  status = { state: "not-found" };
+  const { again } = await handedOff("Expires under the check");
+  // The step never arrived, so it is sent again, and the desk asks about the agent once more before it claims the preview.
+  receipts.clear();
+  const looked = (await again()).body.preview_id;
+  invoked = [];
+  skew = 60 * 60 * 1000 - 2_000;
+  onAgentRead = () => { skew = 60 * 60 * 1000 + 2_000; };
+  const late = await again(looked);
+  onAgentRead = undefined;
+  expect([late.status, late.body.message]).toEqual([409, "This preview is too old: open it again. Nothing was sent."]);
+  expect(invoked).toEqual([]);
   skew = 0;
 });

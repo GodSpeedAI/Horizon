@@ -2,7 +2,7 @@
 import { expect, test } from "bun:test";
 import { openSqliteStore } from "@godspeedai/cognate-store-sqlite";
 
-import { markConfirmed, PREVIEW_LIFE_MS, readPreview, savePreview, textDigest, type PreviewRecord } from "../src/capabilities/handoff-route.ts";
+import { claimPreview, PREVIEW_LIFE_MS, readPreview, savePreview, textDigest, type PreviewRecord } from "../src/capabilities/handoff-route.ts";
 import { UI_STATE_COLLECTION } from "../src/capabilities/workspace-records.ts";
 
 const record = (draftId: string): PreviewRecord => ({
@@ -26,7 +26,8 @@ test("one open preview for a draft and tab, expired ones go with the next write,
   const other = await save("draft-1", "b", 4_000);
   expect([await read(mine, 5_000), await read(other, 5_000)].every((p) => typeof p === "object")).toBe(true);
 
-  await markConfirmed(store, "t", "me", mine, 5_000);
+  expect(await claimPreview(store, "t", "me", mine, 5_000)).toBe(true);
+  expect(await claimPreview(store, "t", "me", mine, 5_000)).toBe(true);
   const next = await save("draft-1", "a", 6_000);
   // The confirmed one stays for a repeat of its confirmation, without what was shown.
   expect(await read(mine, 6_000)).toMatchObject({ draftId: "draft-1", route: { definition: "d" } });
@@ -36,6 +37,9 @@ test("one open preview for a draft and tab, expired ones go with the next write,
 
   const later = 6_000 + PREVIEW_LIFE_MS + 1;
   expect(await read(next, later)).toBe("too-old");
+  // Read in time, claimed too late, or replaced in between: no claim, so nothing may be sent on it.
+  expect(await claimPreview(store, "t", "me", next, later)).toBe(false);
+  expect(await claimPreview(store, "t", "me", first, 3_000)).toBe(false);
   await save("draft-2", "a", later);
   expect(Object.keys(await kept())).toHaveLength(1);
   expect(await read(next, later)).toBe("too-old");

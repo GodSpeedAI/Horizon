@@ -109,11 +109,16 @@ export async function readPreview(store: DurableStore, tenant: string, operator:
   return ((await store.getRecord(UI_STATE_COLLECTION, previewsKey(tenant, operator))) as Previews)?.value?.open?.[id]?.record;
 }
 
-/** From here on repeating this confirmation is the same attempt, and only what that needs is kept. */
-export async function markConfirmed(store: DurableStore, tenant: string, operator: string, id: string, now: number): Promise<void> {
-  if (await confirmed(store, tenant, operator, id)) return;
+/**
+ * Claims the preview for the confirmation, in one conditional write, before anything is sent. From here on it cannot
+ * expire and repeating it is the same attempt. False: it expired or was replaced first, so nothing may be sent.
+ */
+export async function claimPreview(store: DurableStore, tenant: string, operator: string, id: string, now: number): Promise<boolean> {
+  if (await confirmed(store, tenant, operator, id)) return true;
+  let claimed = false;
   await changePreviews(store, tenant, operator, now, (open) => {
     const kept = open[id];
+    claimed = kept !== undefined;
     if (!kept) return;
     const { shown: _shown, ...record } = kept.record;
     delete open[id];
@@ -121,5 +126,7 @@ export async function markConfirmed(store: DurableStore, tenant: string, operato
   }).catch(async (error) => {
     // A second press at the same moment wrote it first.
     if (!(await confirmed(store, tenant, operator, id))) throw error;
+    claimed = true;
   });
+  return claimed || (await confirmed(store, tenant, operator, id)) !== undefined;
 }
