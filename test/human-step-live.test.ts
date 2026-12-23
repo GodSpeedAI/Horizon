@@ -61,7 +61,11 @@ const humanStep = (id: string) => ({
   const stale = await done("second", "done-second-old", seen);
   expect(stale.kind).toBe("stale");
   expect(completions()).toBe(1);
-  expect(JSON.stringify(await caseSteps(keeper, case_id))).toContain("second");
+  const steps = await caseSteps(keeper, case_id);
+  if (steps.kind !== "ok") throw new Error(JSON.stringify(steps));
+  const standing = Object.fromEntries(steps.value.steps.map((step) => [step.plan_item_id, step.execution]));
+  expect(standing.first).toBe("completed");
+  expect(standing.second).toBe("active");
   // Having looked again it counts, and sending the same request once more does not count twice.
   const again = await look();
   expect((await done("second", "done-second", again)).kind).toBe("ok");
