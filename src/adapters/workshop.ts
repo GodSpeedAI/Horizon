@@ -101,6 +101,29 @@ export interface WorkshopConnection {
  *  per-open `requestId` token the 0.24.0 API surfaces and records the monotonic cursor it observes. */
 export function connectWorkshop(config: WorkshopConfig, caller: Caller, keyPath: string = config.key_path): WorkshopConnection | null {
   if (readKey(keyPath) === null) return null;
+  // A client follows Workbench's events on a request of its own for as long as it lives. One per question used up
+  // every request this process may have open to one host, and Workbench could not be reached any more.
+  const key = JSON.stringify([config.url, keyPath, caller]);
+  const kept = connections.get(key);
+  if (kept !== undefined && kept.streamTracking?.snapshot().terminalWords === null) return kept;
+  kept?.client.close();
+  const made = openWorkshop(config, caller, keyPath);
+  connections.set(key, made);
+  return made;
+}
+
+const connections = new Map<string, WorkshopConnection>();
+
+/** Let go of the connections to this Workbench; asking again makes new ones. */
+export function closeWorkshop(config: WorkshopConfig): void {
+  for (const [key, connection] of connections) {
+    if ((JSON.parse(key) as [string])[0] !== config.url) continue;
+    connections.delete(key);
+    connection.client.close();
+  }
+}
+
+function openWorkshop(config: WorkshopConfig, caller: Caller, keyPath: string): WorkshopConnection {
   const remote = createRemoteRuntimeService(connectTransport(config.url), () => readKey(keyPath) ?? "");
   const { service, tracking } = trackWorkshopService(remote);
   return { service, client: createClient({ service, caller }), streamTracking: tracking };
