@@ -143,3 +143,36 @@ describe("a slow Workbench", () => {
     expect((await read("t", [step], slow))(step)).toMatchObject({ entry: { state: "answered" }, failing: false });
   });
 });
+
+describe("what review found about a step's agent", () => {
+  const who = { tenant: "local" };
+  test("a refresh asked for while a read is on its way is not lost to that read's answer", async () => {
+    const answers: ((entries: RunEntry[]) => void)[] = [];
+    const reader: ReadRuns = () => new Promise((resolve) => answers.push(resolve as never));
+    let at = 1_000;
+    const runs = agentRuns(() => at, 5);
+    await runs(who.tenant, [step], reader);
+    runs.refresh(who.tenant, step);
+    answers[0]!([entry("failed", { retry: true })]);
+    await Bun.sleep(5);
+    at += 1;
+    await runs(who.tenant, [step], reader);
+    expect(answers).toHaveLength(2);
+    answers[1]!([entry("running")]);
+    await Bun.sleep(5);
+    await runs(who.tenant, [step], reader);
+    expect(answers).toHaveLength(2);
+  });
+
+  test("other runs that are not runs are left out", async () => {
+    const [row] = await withAgentRuns(desk(async () => [entry("answered", { others: [null, 5, { state: "failed" }] as never })]), [handed()]);
+    expect(row!.agent!.words).toContain("2 times; also: agent failed.");
+  });
+
+  test("a finished step offers no other run, whatever the agent's own state", async () => {
+    const failed = desk(async () => [entry("failed", { retry: true })]);
+    const [open] = await withAgentRuns(failed, [handed()]);
+    const [finished] = await withAgentRuns(failed, [handed("done")]);
+    expect([open!.agent!.again !== undefined, finished!.agent!.again]).toEqual([true, undefined]);
+  });
+});

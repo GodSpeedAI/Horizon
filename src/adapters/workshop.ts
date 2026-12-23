@@ -671,7 +671,7 @@ export async function handOffDelegatedStep(deps: DelegatedStepDeps, input: Deleg
   if (admitted.kind !== "ok") {
     const code = admitted.kind === "refused" ? admitted.error_class : admitted.kind;
     const words = admitted.kind === "refused" ? admitted.words : admitted.words;
-    if (admitted.kind === "unreachable") return { kind: "unknown", stage: "admit", words };
+    if (admitted.kind === "unreachable" && admitted.maybe_written) return { kind: "unknown", stage: "admit", words };
     return { kind: "refused", stage: "admit", code, words: `Assignment admission refused: ${words}` };
   }
   const admission = admitted.value;

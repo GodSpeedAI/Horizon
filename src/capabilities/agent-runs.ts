@@ -60,6 +60,8 @@ const PATIENCE_MS = 4_000;
 export function agentRuns(now: () => number, patienceMs = PATIENCE_MS) {
   const known = new Map<string, Known>();
   const inFlight = new Set<string>();
+  /** Steps something was done to while a read of them was on its way. */
+  const redo = new Set<string>();
 
   const read = async function read(tenant: string, steps: readonly StepRef[], reader: ReadRuns | null): Promise<(step: StepRef) => { entry: RunEntry | null; age: number | null; failing: boolean } | undefined> {
     const at = now();
@@ -78,15 +80,17 @@ export function agentRuns(now: () => number, patienceMs = PATIENCE_MS) {
       const byStep = new Map((entries ?? []).map((e) => [keyOf(e), e]));
       for (const step of due) {
         const before = known.get(key(step));
+        // Something was done to the step after this was asked: what came back is shown, and it is asked again at once.
+        const overtaken = redo.delete(key(step));
         const entry = byStep.get(keyOf(step));
         if (entry === undefined) {
           const quiet = before?.failing === true ? before.quiet + 1 : 0;
-          known.set(key(step), { entry: before?.entry ?? null, readAt: before?.readAt ?? at, dueAt: at + backoff(quiet, SETTLED_WAIT_MS), quiet, failing: true });
+          known.set(key(step), { entry: before?.entry ?? null, readAt: before?.readAt ?? at, dueAt: overtaken ? 0 : at + backoff(quiet, SETTLED_WAIT_MS), quiet, failing: true });
           continue;
         }
         const quiet = before?.entry?.state === entry.state && !before.failing ? before.quiet + 1 : 0;
         const wait = settled(entry.state) ? SETTLED_WAIT_MS : backoff(quiet, BUSY_WAIT_MS);
-        known.set(key(step), { entry, readAt: at, dueAt: at + wait, quiet, failing: false });
+        known.set(key(step), { entry, readAt: at, dueAt: overtaken ? 0 : at + wait, quiet, failing: false });
       }
       while (known.size > 1_000) known.delete(known.keys().next().value!);
     };
@@ -108,8 +112,10 @@ export function agentRuns(now: () => number, patienceMs = PATIENCE_MS) {
   /** After something was done to a step, it is read again at once; what was known stays until then. */
   return Object.assign(read, {
     refresh: (tenant: string, step: StepRef): void => {
-      const k = known.get(`${tenant}\u0000${keyOf(step)}`);
+      const key = `${tenant}\u0000${keyOf(step)}`;
+      const k = known.get(key);
       if (k !== undefined) k.dueAt = 0;
+      if (inFlight.has(key)) redo.add(key);
     },
   });
 }
@@ -151,8 +157,9 @@ const isState = (s: string): s is AgentRunState => Object.hasOwn(LABEL, s) && s 
  * opens from this surface (`http://127.0.0.1:…` on the desk, `/workbench` on a phone), or null.
  */
 /** A step run more than once says so: one run never stands silently for the rest. */
-function alsoRan(others: RunEntry["others"]): string {
-  if (!Array.isArray(others) || others.length === 0) return "";
+function alsoRan(given: RunEntry["others"]): string {
+  const others = (Array.isArray(given) ? given : []).filter((run) => typeof run?.state === "string");
+  if (others.length === 0) return "";
   const labels = others.map((run) => (isState(run.state) ? LABEL[run.state as AgentRunState] : "Not known").toLowerCase());
   return ` This step was given to an agent ${others.length + 1} times; also: ${labels.join(", ")}.`;
 }

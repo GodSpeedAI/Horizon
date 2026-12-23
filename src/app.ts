@@ -106,7 +106,7 @@ import { applyStandIns, namesOfRepos } from "./ui/workspace/presenting.ts";
 import { acquireDeskLock, acquireStoreLockFile, releaseDeskLock, releaseStoreLockFile, type StoreLockFile } from "./capabilities/desk-lock.ts";
 import { appliedVersion, DESK_MIGRATIONS, MIGRATING_WORDS, MIGRATION_FAILED_WORDS, runDeskMigrations } from "./capabilities/desk-migrations.ts";
 import { BAD_REQUEST_ID_WORDS, REQUEST_ID_REQUIRED_WORDS, REUSED_REQUEST_WORDS, requestFingerprint, requestRecord, seenRequest, validRequestId } from "./capabilities/desk-requests.ts";
-import { answerRowOf, appendRow, discardRow, listConversation, newRowRecord, panelRowOf, planAppend, planUpdate, settleDraftRow } from "./capabilities/conversation.ts";
+import { answerRowOf, appendRow, discardRow, latestRow, listConversation, newRowRecord, panelRowOf, planAppend, planUpdate, settleDraftRow } from "./capabilities/conversation.ts";
 import { answerEcho, cleanAgentName, MAX_WAITING_PROPOSALS, TOO_MANY_PROPOSALS, WAITING_FOR_AGENT, type ConversationRow, type RowSource, type RowStage } from "./ui/desk/conversation-model.ts";
 import { listLabels, putLabel, type RunLabel } from "./capabilities/labels.ts";
 import { CASE_COLLECTION, presentingOn, setPresenting, UI_STATE_COLLECTION } from "./capabilities/workspace-records.ts";
@@ -126,7 +126,7 @@ import { caseTitle, matches, partsOf, plainWords, sourcesOf, type CaseTemplateOp
 import { confirmedDecision, failedDecision } from "./ui/desk/decision-words.ts";
 import { buildDecide, waitingCount, type CaseApprovals, type HumanStepInput } from "./ui/desk/decide-build.ts";
 import { agentRuns } from "./capabilities/agent-runs.ts";
-import { agentStepOf, agentViewKey, agentViews, withAgentRuns, type DeskRunsDeps } from "./capabilities/desk-runs.ts";
+import { agentStepOf, agentViewKey, agentViews, resultSeen, withAgentRuns, type DeskRunsDeps } from "./capabilities/desk-runs.ts";
 import type { RunEntry } from "./capabilities/agent-runs.ts";
 import { describeAgent, limitsWords, runReader, UNKNOWN } from "./adapters/workshop-runs.ts";
 import { forPhone, type AgentRunView } from "./ui/desk/agent-run.ts";
@@ -3859,7 +3859,7 @@ export async function createApplication(
   /** Sends a step that never reached the agent again, or tries an ended one again: looked at first, then confirmed. */
   async function deskAgain(request: Request): Promise<Response> {
     const headers = { "cache-control": "no-store" };
-    const say = (status: number, message: string, more: Record<string, unknown> = {}) => Response.json({ ok: status === 200, message, ...more }, { status, headers });
+    const say = async (status: number, message: string, more: Record<string, unknown> = {}) => Response.json(await asShown({ ok: status === 200, message, ...more }), { status, headers });
     let body: { case_id?: unknown; step_id?: unknown; preview_id?: unknown; tab?: unknown };
     try {
       body = (await request.json()) as typeof body;
@@ -3873,10 +3873,11 @@ export async function createApplication(
     if (gate.state === "refused") return say(403, refusalWords(gate.refusal));
     const step = { caseId: body.case_id, planItemId: body.step_id };
     const store = runtime.runtime.store;
-    const row = [...(await listConversation(store, deskWho))].reverse().find((r) => {
+    const row = await latestRow(store, deskWho, (r) => {
       const of = agentStepOf(r);
       return of?.caseId === step.caseId && of.planItemId === step.planItemId;
     });
+    if (row !== undefined && (await observeResults([row])).some(resultSeen)) return say(409, "This step is finished, so there is nothing to send again.");
     const draftId = row?.refs.draft_id;
     const sent = draftId === undefined ? undefined : await sentHandoff(store, caller.tenant, caller.actor.id, draftId);
     const asked = sent?.agentRequest;
@@ -3955,7 +3956,7 @@ export async function createApplication(
         return say(409, outcome.words);
       }
       const now = await read();
-      return say(200, now?.runId !== undefined ? "Sent again. A run was started." : now?.state === "failed" ? `Sent again, and Workbench could not start it: ${now.reason ?? "no reason was recorded"}` : "Sent again. Workbench has the step; no run has started yet.");
+      return say(200, now === undefined ? "Sent again. Workbench has not said yet whether a run has started." : now.runId !== undefined ? "Sent again. A run was started." : now?.state === "failed" ? `Sent again, and Workbench could not start it: ${now.reason ?? "no reason was recorded"}` : "Sent again. Workbench has the step; no run has started yet.");
     }
     const outcome = await retryStep(access, { assignmentId: assignment, attempt: shown.again.attempt, requestId: `retry:${assignment}:${previewId}`, expectedDefinition: model });
     deskRuns.runs.refresh(deskRuns.tenant, step);

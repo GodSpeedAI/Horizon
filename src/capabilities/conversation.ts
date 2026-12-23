@@ -36,6 +36,11 @@ export async function listConversation(store: DurableStore, who: Who): Promise<C
   return windowOf(rows);
 }
 
+/** The newest row that `of` picks, however far back: what a person sees is a window, what was recorded is not. */
+export async function latestRow(store: DurableStore, who: Who, of: (row: ConversationRow) => boolean): Promise<ConversationRow | undefined> {
+  return windowOf((await everyRow(store, who)).filter(of)).at(-1);
+}
+
 async function everyRow(store: DurableStore, who: Who): Promise<ConversationRow[]> {
   return (await store.listRecords(CONVERSATION_COLLECTION, { tenant: who.tenant })).filter((r) => mine(who, r.value)).map((r) => fromRecord(r.value));
 }

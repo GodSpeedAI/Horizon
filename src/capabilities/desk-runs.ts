@@ -45,6 +45,9 @@ function agentStage(stage: RowStage, view: AgentRunView): RowStage {
   return { name: AGENT_STAGE, status: view.state === "failed" || view.state === "cancelled" || view.state === "missing" ? "refused" : "done", words: view.words };
 }
 
+/** The case keeper has the step as finished. */
+export const resultSeen = (row: ConversationRow): boolean => row.stages?.some((g) => g.name === "Result seen" && g.status === "done") === true;
+
 /** Adds each handed-over row's agent view. A finished step keeps its answer to read, and nothing more. */
 export async function withAgentRuns(deps: DeskRunsDeps, rows: ConversationRow[]): Promise<ConversationRow[]> {
   // Newest first, so a long history never crowds out the work in hand.
@@ -55,7 +58,7 @@ export async function withAgentRuns(deps: DeskRunsDeps, rows: ConversationRow[])
     const view = step === null ? undefined : views.get(stepKey(step));
     if (view === undefined) return row;
     const arrived = view.state !== "missing" && view.state !== "unreachable";
-    return { ...row, ...(arrived ? { outcome: row.outcome.replace(SENDERS_DOUBT, " It was given to an agent.") } : {}), agent: view, stages: row.stages!.map((g) => (g.name === AGENT_STAGE ? agentStage(g, view) : g)) };
+    return { ...row, ...(arrived ? { outcome: row.outcome.replace(SENDERS_DOUBT, " It was given to an agent.") } : {}), agent: resultSeen(row) ? { ...view, again: undefined } : view, stages: row.stages!.map((g) => (g.name === AGENT_STAGE ? agentStage(g, view) : g)) };
   });
 }
 
