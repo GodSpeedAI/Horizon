@@ -98,12 +98,12 @@ export async function presentingOn(store: DurableStore, tenant: string, operator
  * whether a passkey exists or a project is attached is always read from its own owner, never copied here.
  */
 export type WizardIdentityMethod = "loopback_passkey" | "headless_bootstrap";
-export type WizardProviderChoice = "skip_to_inspect";
+export type WizardProviderChoice = "skip_to_inspect" | "workbench";
 
 export interface WizardState {
   readonly identity: { readonly method: WizardIdentityMethod; readonly tailscale: boolean } | null;
   readonly provider: { readonly choice: WizardProviderChoice } | null;
-  readonly project: { readonly name: string; readonly path: string } | null;
+  readonly project: { readonly name: string; readonly path: string; readonly world_path?: string } | null;
   /** The user decisions taken so far, one entry per decision, in order. */
   readonly decisions: readonly string[];
   readonly completed_at: string | null;

@@ -166,7 +166,7 @@ import { checkWithdraw, questionFingerprint } from "./capabilities/question-rule
 import { notRecordedWarnings } from "./capabilities/reconciliation.ts";
 import { setupMapping } from "./config/setup.ts";
 import type { RecordSource } from "./config/types.ts";
-import { existsSync as fileExists, mkdirSync as makeDir, readFileSync as readFileText, writeFileSync as writeFileText } from "node:fs";
+import { existsSync as fileExists, mkdirSync as makeDir, readFileSync as readFileText, realpathSync, rmSync, writeFileSync as writeFileText } from "node:fs";
 import { dirname as dirOf, join as joinPath } from "node:path";
 import { tmpdir as tmpDir } from "node:os";
 import type { Server } from "bun";
@@ -2315,6 +2315,43 @@ export async function createApplication(
   }
 
   /** One wizard step's form post: records the decision, then goes back to the desk. A refused step says why in the address. */
+  async function workbenchProviderSummary(): Promise<{ readonly label: string; readonly count: number } | null> {
+    if (options.disclosure === undefined && !loaded.config.workshop?.url) return null;
+    const avail = await checkDisclosureAvailability(disclosurePorts());
+    if (!avail.available || avail.recipients.length === 0) return null;
+    const first = avail.recipients[0]!;
+    return { label: `${first.display_name} · ${first.model}`, count: avail.recipients.length };
+  }
+
+  function ensureBaselineSeaWorld(projectPath: string, projectName: string): string | undefined {
+    const resolvedProject = realpathSync(resolve(projectPath));
+    const horizonRoot = realpathSync(resolve(import.meta.dir, ".."));
+    if (resolvedProject === horizonRoot || resolvedProject.startsWith(`${horizonRoot}/`)) return undefined;
+    const seaDir = join(resolvedProject, ".sea");
+    const interactionModel = join(seaDir, "interaction", "interaction-model.sea");
+    if (fileExists(interactionModel)) return ".sea/interaction/interaction-model.sea";
+    const worldFile = join(seaDir, "world.sea");
+    if (fileExists(worldFile)) return ".sea/world.sea";
+    if (fileExists(seaDir)) return ".sea";
+    const safeName = projectName.replace(/[^A-Za-z0-9._-]/g, "-") || "default";
+    makeDir(seaDir, { recursive: true, mode: 0o755 });
+    try {
+      writeFileText(
+        worldFile,
+        `@namespace "project.${safeName}"\n@version "0.1.0"\n@profile "default"\n\n// Baseline SEA world scaffolded by Horizon onboarding wizard (#148)\n`,
+        { encoding: "utf8", mode: 0o644, flag: "wx" },
+      );
+    } catch (err) {
+      try {
+        rmSync(seaDir, { recursive: true, force: true });
+      } catch {
+        // best-effort cleanup
+      }
+      throw err;
+    }
+    return ".sea/world.sea";
+  }
+
   async function deskWizard(step: string, request: Request): Promise<Response> {
     const form = await request.formData().catch(() => null);
     const back = (error: string | null): Response => Response.redirect(error === null ? "/desk" : `/desk?wizard_error=${error}`, 303);
@@ -2332,22 +2369,30 @@ export async function createApplication(
       next = { ...state, identity: { method: method as WizardIdentityMethod, tailscale }, decisions: state.identity === null ? decisions : state.decisions };
     } else if (step === "provider") {
       if (state.identity === null || !(await operatorPasskeyLive())) return back("identity_first");
-      if (form.get("choice") !== "skip_to_inspect") return back("choice");
-      if (state.provider === null) decisions.push("provider:skip_to_inspect");
-      next = { ...state, provider: { choice: "skip_to_inspect" }, decisions: state.provider === null ? decisions : state.decisions };
+      const choice = form.get("choice");
+      if (choice !== "skip_to_inspect" && choice !== "workbench") return back("choice");
+      if (choice === "workbench" && (await workbenchProviderSummary()) === null) return back("choice");
+      if (state.provider === null) decisions.push(`provider:${choice}`);
+      next = { ...state, provider: { choice }, decisions: state.provider === null ? decisions : state.decisions };
     } else if (step === "project") {
       if (state.provider === null) return back("provider_first");
       const rawPath = form.get("path");
       const rawName = form.get("name");
       const path = typeof rawPath === "string" ? rawPath.trim() : "";
       const name = typeof rawName === "string" && rawName.trim() !== "" ? rawName.trim() : "default";
+      let worldPath: string | undefined;
       try {
+        worldPath = ensureBaselineSeaWorld(path, name);
         attachProject(projectsPath, name, path);
       } catch {
         return back("project");
       }
       if (state.project === null) decisions.push(`project:${name}`);
-      next = { ...state, project: { name, path }, decisions: state.project === null ? decisions : state.decisions };
+      next = {
+        ...state,
+        project: { name, path, ...(worldPath !== undefined ? { world_path: worldPath } : {}) },
+        decisions: state.project === null ? decisions : state.decisions,
+      };
     } else {
       return new Response("Not found", { status: 404 });
     }
@@ -2368,11 +2413,14 @@ export async function createApplication(
     const templateOptions = await caseTemplateOptions();
     const receiptId = params.get("receipt");
     const receipt = receiptId ? await receiptFor(receiptId) : null;
+    const wizardState = await readWizard(store, caller.tenant, caller.actor.id);
+    const wizardVisible = wizardState.completed_at === null && !skipped;
     const wizard = wizardOf({
-      state: await readWizard(store, caller.tenant, caller.actor.id),
+      state: wizardState,
       operatorPasskey: await operatorPasskeyLive(),
       skipped,
       publicUrl: (await remote.status()).public_url,
+      workbenchProvider: wizardVisible ? await workbenchProviderSummary() : null,
       error: ["invalid", "method", "identity_first", "choice", "provider_first", "project", "too_many"].includes(params.get("wizard_error") ?? "") ? params.get("wizard_error") : null,
       suggestedPath: activeProjectRoot(),
       worldRef: world.worldRef,
