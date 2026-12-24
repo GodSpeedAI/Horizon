@@ -175,8 +175,19 @@ describe.skipIf(binary === null)("the expanding conversation", () => {
 
         // Every mode keeps the words. Writing a note asks no model and no agent.
         await box.focus();
-        for (let i = 0; i < 4; i += 1) { await page.keyboard.press("Tab"); expect(await box.inputValue()).toBe("A draft for later"); }
-        for (let i = 0; i < 6 && (await page.getByRole("textbox", { name: "Write" }).count()) === 0; i += 1) await page.keyboard.press("Tab");
+        const modeNow = (): Promise<string> => page.evaluate(() => document.querySelector('label[for="composer-input"]')!.textContent!);
+        const nextMode = async (): Promise<string> => {
+          const was = await modeNow();
+          await page.keyboard.press("Tab");
+          await page.waitForFunction((before) => document.querySelector('label[for="composer-input"]')!.textContent !== before, was, { timeout: 5_000 });
+          expect(await box.inputValue()).toBe("A draft for later");
+          return modeNow();
+        };
+        const write = await modeNow();
+        const seen = [await nextMode()];
+        while (seen.at(-1) !== write && seen.length < 9) seen.push(await nextMode());
+        expect(seen.at(-1)).toBe(write);
+        expect(new Set(seen).size).toBeGreaterThan(2);
         asked.length = 0;
         // Begun on one case, now going to another: said first, saved after the second Enter.
         await box.press("Enter");
