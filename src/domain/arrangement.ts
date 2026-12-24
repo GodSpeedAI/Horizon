@@ -1,4 +1,6 @@
 /** How one person laid out the notes of one case (REQ-DESK-001): three ordered columns of note ids, and nothing of the notes. */
+import type { ConnectionView } from "./connection.ts";
+
 export const BOARD_COLUMNS = 3;
 export type Columns = readonly (readonly string[])[];
 export const NO_COLUMNS: Columns = Array.from({ length: BOARD_COLUMNS }, () => []);
@@ -22,7 +24,7 @@ export function placed(columns: Columns, noteId: string, to: Spot | null): Colum
 }
 
 export type BoardItem =
-  | { readonly note_id: string; readonly available: true; readonly rev: number; readonly words: string; readonly has_source: boolean }
+  | { readonly note_id: string; readonly available: true; readonly rev: number; readonly words: string; readonly has_source: boolean; /** What of it can be connected: its passages and the references of its sources. */ readonly passages: readonly string[]; readonly sources: readonly string[] }
   | { readonly note_id: string; readonly available: false };
 export interface Board {
   readonly case_ref: string;
@@ -33,6 +35,7 @@ export interface Board {
   readonly items: readonly BoardItem[];
   /** Notes on the case that are not placed. */
   readonly waiting: readonly BoardItem[];
+  readonly connections: readonly ConnectionView[];
   /** Stands for the person, so a browser does not resume someone else's work. It names nobody. */
   readonly owner: string;
 }

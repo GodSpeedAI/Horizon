@@ -4,6 +4,7 @@
  * Rule 5: a list you scrolled up in is frozen; new items are counted, not shown. Rule 6: states are words.
  * Rule 7: no record means "not recorded", counted as unchecked. Rule 9: a pin keeps its content and says when its source moved.
  */
+import type { ConnectionView } from "../../domain/connection.ts";
 import { NOT_RECORDED } from "../workspace/compare-model.ts";
 import type { ConversationRow } from "./conversation-model.ts";
 import { isOpenAsk, type Panel } from "./panels-model.ts";
@@ -171,6 +172,8 @@ export interface UiState {
   readonly selections: number;
   /** The case being worked on in the centre, or none. What Details shows is `selection`: neither follows the other. */
   readonly board: string | null;
+  /** The connection in Details, as the board last read it. A chosen item takes its place. */
+  readonly connection: ConnectionView | null;
   /** The work under the open conversation: closing it returns exactly here. Null while it is closed. */
   readonly beneath: Beneath | null;
   /** Whether the Freeform & Flow canvas stands in place of the view. Going to any view leaves it. */
@@ -219,6 +222,7 @@ export const START: UiState = {
   selection: null,
   selections: 0,
   board: null,
+  connection: null,
   beneath: null,
   composing: false,
   layers: [],
@@ -244,6 +248,7 @@ export type Action =
   | { readonly type: "poll"; readonly state: DeskState; readonly now?: Date }
   | { readonly type: "view"; readonly view: ViewId }
   | { readonly type: "close-conversation" }
+  | { readonly type: "connection"; readonly view: ConnectionView | null }
   | { readonly type: "board"; readonly case_ref: string | null }
   | { readonly type: "day"; readonly day: string | null }
   | { readonly type: "cursor"; readonly delta: number; readonly length: number }
@@ -307,18 +312,20 @@ export function deskReducer(ui: UiState, action: Action): UiState {
         return { ...ui, view: "conversation", beneath: { view: ui.view, day: ui.day, cursor: ui.cursor, selection: ui.selection }, cursor: 0, focus: "heading" };
       }
       // Focus lands on the view's heading, so the reader sees where they are and J/K starts from the top.
-      return { ...ui, composing: false, board: null, beneath: null, view: action.view, cursor: 0, feed: FEED_START, focus: "heading", decision: null };
+      return { ...ui, composing: false, board: null, connection: null, beneath: null, view: action.view, cursor: 0, feed: FEED_START, focus: "heading", decision: null };
     case "day":
-      return { ...ui, composing: false, board: null, beneath: null, view: "today", day: action.day, cursor: 0, feed: FEED_START, focus: "list" };
+      return { ...ui, composing: false, board: null, connection: null, beneath: null, view: "today", day: action.day, cursor: 0, feed: FEED_START, focus: "list" };
     case "cursor": {
       if (action.length === 0) return ui;
       const next = Math.min(action.length - 1, Math.max(0, ui.cursor + action.delta));
       return { ...ui, cursor: next, focus: "list" };
     }
     case "select":
-      return { ...ui, selection: action.id, selections: ui.selections + 1 };
+      return { ...ui, selection: action.id, connection: null, selections: ui.selections + 1 };
+    case "connection":
+      return { ...ui, connection: action.view, ...(action.view !== null && action.view.connection_id !== ui.connection?.connection_id ? { selection: null, selections: ui.selections + 1 } : {}) };
     case "board":
-      return { ...ui, composing: false, view: workView(ui), beneath: null, board: action.case_ref, focus: "heading" };
+      return { ...ui, composing: false, view: workView(ui), beneath: null, connection: null, board: action.case_ref, focus: "heading" };
     case "compose":
       return { ...ui, composing: action.on };
     case "open-layer":

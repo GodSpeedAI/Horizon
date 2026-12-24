@@ -3,6 +3,8 @@
  * The case as a place to work (REQ-DESK-001, REQ-DESK-002): its notes in three columns, moved by pointer or by keyboard.
  * A move is a preview until it is dropped. The item worked on here and the one shown in Details are two things.
  */
+import type { ConnectionView } from "../../domain/connection.ts";
+import { BOARD_CHANGED, ConnectForm, summaryOf, type ConnectionWish } from "./Connection.tsx";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { BOARD_COLUMNS, spotOf, type Board, type BoardItem, type Spot } from "../../domain/arrangement.ts";
 
@@ -10,6 +12,8 @@ type Answer = { readonly ok: true; readonly board: Board } | { readonly ok: fals
 export interface BoardIo {
   readonly read: (caseRef: string) => Promise<Answer>;
   readonly place: (move: { readonly case_ref: string; readonly note_id: string; readonly column: number | null; readonly index: number; readonly expected_rev: number }) => Promise<Answer>;
+  readonly connect: (wish: ConnectionWish) => Promise<{ readonly ok: true; readonly connection: ConnectionView } | { readonly ok: false; readonly message: string }>;
+  readonly disconnect: (which: { readonly case_ref: string; readonly connection_id: string; readonly expected_rev: number }) => Promise<{ readonly ok: true } | { readonly ok: false; readonly message: string }>;
 }
 
 /** Kept in this browser only: where the person was on the board. */
@@ -48,21 +52,25 @@ interface Move {
 const firstLine = (item: BoardItem): string => (item.available ? (item.words.split("\n").find((line) => line.trim() !== "") ?? "Note").slice(0, 80) : "Not available");
 const itemElement = (id: string): HTMLElement | null => document.querySelector<HTMLElement>(`[data-board-item="${CSS.escape(id)}"]`);
 
-export function CaseBoard({ caseRef, io, details, onDetails, onLeave }: { readonly caseRef: string; readonly io: BoardIo; readonly details: string | null; readonly onDetails: (noteId: string | null) => void; readonly onLeave: () => void }): ReactNode {
+export function CaseBoard({ caseRef, io, details, onDetails, onLeave, connection, onConnection }: { readonly connection: ConnectionView | null; readonly onConnection: (view: ConnectionView | null) => void;  readonly caseRef: string; readonly io: BoardIo; readonly details: string | null; readonly onDetails: (noteId: string | null) => void; readonly onLeave: () => void }): ReactNode {
   const [board, setBoard] = useState<Board | null>(null);
   const [selected, select] = useState<string | null>(null);
   const [move, setMove] = useState<Move | null>(null);
   const [message, say] = useState("");
+  /** Two items being chosen for a connection. Nothing of it is stored before it is saved. */
+  const [linking, link] = useState<{ readonly first: string; readonly second: string | null } | null>(null);
   const [gone, setGone] = useState<string | null>(null);
   const area = useRef<HTMLDivElement>(null);
   const focusAfter = useRef<string | null>(null);
   const dragging = useRef<{ readonly id: string; readonly x: number; readonly y: number; readonly pointer: number; moved: boolean } | null>(null);
   // What later events need to see as it is now.
-  const live = useRef({ board, move, details, onDetails, busy: false, asked: 0, reading: 0, open: true, restored: false });
+  const live = useRef({ board, move, details, onDetails, connection, onConnection, busy: false, asked: 0, reading: 0, open: true, restored: false });
   live.current.board = board;
   live.current.move = move;
   live.current.details = details;
   live.current.onDetails = onDetails;
+  live.current.connection = connection;
+  live.current.onConnection = onConnection;
 
   const load = useCallback(async (): Promise<void> => {
     // One reading at a time: a slow answer is waited for, not replaced by the next question. Only a move makes it out of date.
@@ -81,6 +89,7 @@ export function CaseBoard({ caseRef, io, details, onDetails, onLeave }: { readon
       // The words leave the whole screen, not only the board.
       const { details: shown, onDetails: show, board: last } = live.current;
       if (shown !== null && last !== null && [...last.items, ...last.waiting].some((item) => item.note_id === shown)) show(null);
+      if (live.current.connection !== null) live.current.onConnection(null);
       setBoard(null);
       setMove(null);
       setGone(answer.message);
@@ -88,13 +97,21 @@ export function CaseBoard({ caseRef, io, details, onDetails, onLeave }: { readon
     }
     setGone(null);
     setBoard(answer.board);
+    const inDetails = live.current.connection;
+    if (inDetails !== null) {
+      const now = answer.board.connections.find((one) => one.connection_id === inDetails.connection_id) ?? null;
+      if (JSON.stringify(now) !== JSON.stringify(inDetails)) live.current.onConnection(now);
+    }
   }, [caseRef, io]);
 
   useEffect(() => {
     live.current.open = true;
     void load();
     const timer = setInterval(() => void load(), 3_000);
+    const changed = (): void => void load();
+    window.addEventListener(BOARD_CHANGED, changed);
     return () => {
+      window.removeEventListener(BOARD_CHANGED, changed);
       live.current.open = false;
       clearInterval(timer);
     };
@@ -209,10 +226,31 @@ export function CaseBoard({ caseRef, io, details, onDetails, onLeave }: { readon
       else if (event.key === "Enter" || event.key === " ") void commit(move.note_id, move.to, move.rev);
       else if (event.key === "Escape") cancel();
       else if (event.key !== "Tab") return;
-    } else if (event.key === "m" && begin(item, "keys") !== null) say("Moving. Arrow keys choose the place, Enter places it, Escape cancels.");
+    } else if (event.key === "Escape" && linking !== null) stopLinking();
+    else if (event.key === "c" && linking === null && item.available) startLinking(item.note_id);
+    else if (event.key === "m" && linking === null && begin(item, "keys") !== null) say("Moving. Arrow keys choose the place, Enter places it, Escape cancels.");
     else return;
     event.preventDefault();
     event.stopPropagation();
+  };
+
+  const startLinking = (id: string): void => {
+    link({ first: id, second: null });
+    say("Connecting. Choose the second item with a click or Enter. Escape cancels.");
+    itemElement(id)?.focus();
+  };
+  const stopLinking = (): void => {
+    const first = linking?.first;
+    link(null);
+    say("Nothing was connected.");
+    if (first !== undefined) itemElement(first)?.focus();
+  };
+  /** True when the choice of an item belongs to the connection being made. */
+  const linksTo = (item: BoardItem): boolean => {
+    if (linking === null || linking.second !== null) return false;
+    if (item.available && item.note_id !== linking.first) link({ ...linking, second: item.note_id });
+    else say("Choose another item for the second one. Escape cancels.");
+    return true;
   };
 
   /** The place under the pointer: the column it is over, above the first card whose middle is below it. */
@@ -268,17 +306,22 @@ export function CaseBoard({ caseRef, io, details, onDetails, onLeave }: { readon
   }
   if (board === null) return <section className="board" aria-label="Case"><p role="status">{message === "" ? "Opening the case…" : "Horizon does not answer. This case opens as soon as it does."}</p></section>;
 
+  const all = [...board.items, ...board.waiting];
+  const linked = (id: string): number => board.connections.filter((one) => one.first.note_id === id || one.second.note_id === id).length;
   const card = (item: BoardItem): ReactNode => (
     <article className="board-card" data-moving={move?.note_id === item.note_id ? "yes" : undefined} data-selected={selected === item.note_id ? "yes" : undefined}
       onPointerDown={(event) => onDown(event, item)} onPointerMove={(event) => onMove(event, item)} onPointerUp={(event) => onUp(event, item)} onPointerCancel={() => { if (dragging.current?.moved) cancel(); dragging.current = null; }}>
       <button type="button" className="board-open" data-board-item={item.note_id} aria-pressed={selected === item.note_id} aria-describedby="board-help" dir="auto"
         onKeyDown={(event) => onKey(event, item)}
         onFocus={() => { if (selected !== item.note_id) choose(item.note_id); }}
-        onClick={() => { if (dragging.current?.moved || move !== null) return; choose(item.note_id); if (item.available) onDetails(item.note_id); }}>
+        onClick={() => { if (dragging.current?.moved || move !== null || linksTo(item)) return; choose(item.note_id); if (item.available) onDetails(item.note_id); }}>
         {firstLine(item)}
         {item.available && item.has_source ? <span className="muted"> · has a source</span> : null}
         {details === item.note_id ? <span className="muted"> · in Details</span> : null}
+        {linked(item.note_id) > 0 ? <span className="muted"> · {linked(item.note_id)} connected</span> : null}
+        {linking?.first === item.note_id ? <span className="muted"> · first item</span> : null}
       </button>
+      {item.available ? <button type="button" data-board-off className="board-off" aria-label={`Connect: ${firstLine(item)}`} title="Connect to another item" onClick={() => startLinking(item.note_id)}>⇄</button> : null}
       {spotOf(board.columns, item.note_id) !== null ? (
         <button type="button" data-board-off className="board-off" aria-label={`Take off the board: ${firstLine(item)}`} onClick={() => void commit(item.note_id, null, board.rev)}>×</button>
       ) : (
@@ -286,7 +329,7 @@ export function CaseBoard({ caseRef, io, details, onDetails, onLeave }: { readon
       )}
     </article>
   );
-  const items = new Map([...board.items, ...board.waiting].map((item) => [item.note_id, item]));
+  const items = new Map(all.map((item) => [item.note_id, item]));
   const marker = <li key="here" className="board-here" aria-hidden="true">Goes here</li>;
   return (
     <section className="board" aria-label={`Case ${board.title}`} data-board-rev={board.rev}>
@@ -294,8 +337,26 @@ export function CaseBoard({ caseRef, io, details, onDetails, onLeave }: { readon
         <h1 id="view-heading" tabIndex={-1} dir="auto">{board.title}</h1>
         <button type="button" onClick={onLeave}>Back to the desk</button>
       </header>
-      <p id="board-help" className="muted">Drag a note, or press M on it and use the arrow keys. Enter opens it in Details.</p>
+      <p id="board-help" className="muted">Drag a note, or press M on it and use the arrow keys. Enter opens it in Details. C connects it to another.</p>
       <p role="status" className="board-said">{message}</p>
+      {linking !== null && linking.second !== null ? (
+        <ConnectForm key={`${linking.first} ${linking.second}`} caseRef={caseRef} first={items.get(linking.first)} second={items.get(linking.second)} io={io} onCancel={stopLinking} onDone={(view) => { link(null); say("Connected."); onConnection(view); void load(); }} />
+      ) : null}
+      {board.connections.length > 0 ? (
+        <section className="board-connections" aria-label="Connections">
+          <h2>Connections</h2>
+          <ul>
+            {board.connections.map((one) => (
+              <li key={one.connection_id}>
+                <button type="button" data-connection={one.connection_id} aria-pressed={connection?.connection_id === one.connection_id} onClick={() => onConnection(one)}>
+                  <span dir="auto">{one.first.title}</span> — <strong dir="auto">{one.label}</strong> — <span dir="auto">{one.second.title}</span>
+                </button>{" "}
+                <span className="muted">{summaryOf(one)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       <div className="board-area" ref={area} onScroll={() => remember(selected)}>
         {board.waiting.length > 0 ? (
           <section className="board-waiting" aria-label="Notes on this case, not placed">

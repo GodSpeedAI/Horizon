@@ -57,6 +57,7 @@ const BINDING_FILES = [
   "src/domain/note.ts",
   "src/capabilities/source-notes.ts",
   "src/capabilities/arrangement.ts",
+  "src/capabilities/connections.ts",
   "src/desk/workspace-files.ts",
 ] as const;
 

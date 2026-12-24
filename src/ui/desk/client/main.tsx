@@ -11,6 +11,7 @@ import type { NoteView } from "../../../capabilities/notes.ts";
 import type { SourceReceipt } from "../../../capabilities/source-notes.ts";
 import { deskCall } from "./desk-call.ts";
 import { lastPlace, type BoardIo } from "../CaseBoard.tsx";
+import type { ConnectionView } from "../../../domain/connection.ts";
 import type { Board } from "../../../domain/arrangement.ts";
 import { workView, START, deskReducer, type FirstMove, type Pin, type UiState } from "../attention.ts";
 import { Desk, type DeskIo } from "../Desk.tsx";
@@ -122,6 +123,8 @@ function viewFromPath(): UiState["view"] {
 const BOARD_IO: BoardIo = {
   read: (case_ref) => deskCall<{ board: Board }>("board/read", { case_ref }),
   place: (move) => deskCall<{ board: Board }>("board/place", move),
+  connect: (wish) => deskCall<{ connection: ConnectionView }>("connection/save", wish),
+  disconnect: (which) => deskCall<Record<never, never>>("connection/remove", which),
 };
 
 function initial(): UiState {

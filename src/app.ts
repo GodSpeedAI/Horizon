@@ -110,6 +110,7 @@ import { answerRowOf, appendRow, discardRow, latestRow, listConversation, newRow
 import { answerEcho, cleanAgentName, MAX_WAITING_PROPOSALS, TOO_MANY_PROPOSALS, WAITING_FOR_AGENT, type ConversationRow, type RowSource, type RowStage } from "./ui/desk/conversation-model.ts";
 import { listLabels, putLabel, type RunLabel } from "./capabilities/labels.ts";
 import { CASE_COLLECTION, presentingOn, setPresenting, UI_STATE_COLLECTION } from "./capabilities/workspace-records.ts";
+import { removeConnection, saveConnection } from "./capabilities/connections.ts";
 import { placeOnBoard, readBoard, type ArrangementPorts } from "./capabilities/arrangement.ts";
 import { noteDeskOwner, ownsCaptureKey, readCapture } from "./adapters/capture.ts";
 import { SOURCE_WORDS, type ReadSource } from "./domain/source.ts";
@@ -4847,6 +4848,8 @@ export async function createApplication(
           if (url.pathname === "/desk/note" && request.method === "POST") return deskSaveNote(request);
           if (url.pathname === "/desk/board/read" && request.method === "POST") return deskJson(request, async (body) => ({ board: await readBoard(boardPorts(), body) }));
           if (url.pathname === "/desk/board/place" && request.method === "POST") return deskJson(request, async (body) => ({ board: await placeOnBoard(boardPorts(), body) }));
+          if (url.pathname === "/desk/connection/save" && request.method === "POST") return deskJson(request, async (body) => ({ connection: await saveConnection(boardPorts(), body) }));
+          if (url.pathname === "/desk/connection/remove" && request.method === "POST") return deskJson(request, async (body) => (await removeConnection(boardPorts(), body), {}));
           if (url.pathname === "/desk/source/prepare" && request.method === "POST") return deskJson(request, async (body) => ({ preview: await whileShown(sourceMayShow, () => prepareSourceSave(sourcePorts(), body)) }));
           if (url.pathname === "/desk/source/save" && request.method === "POST") {
             return deskJson(request, async (body) => {

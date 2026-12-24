@@ -376,6 +376,8 @@ operations:
     - { id: device.surface.intent.commit, binding: verified, routes: ["POST /m/api/command"], executor: device_credential, caller_authentication: device_passkey_assertion, params_schema: params.device_surface_intent_commit, note: "The phone's own commit row, and it is refused. The device credential proves which enrolled device is at the route, never which person is holding it, and the commit runs under the person's own principal: there is no device-attributed delegation from an operator at this freeze, so the phone's move cannot be committed from the phone. It is refused rather than run as the operator, because that would substitute an operator actor for the device caller." }
     - { id: horizon.note.save, binding: verified, routes: ["POST /desk/note"], params_schema: params.horizon_note_save }
     - { id: horizon.arrangement.place, binding: verified, routes: ["POST /desk/board/place"], params_schema: params.horizon_arrangement_place }
+    - { id: horizon.connection.save, binding: verified, routes: ["POST /desk/connection/save"], params_schema: params.horizon_connection_save }
+    - { id: horizon.connection.remove, binding: verified, routes: ["POST /desk/connection/remove"], params_schema: params.horizon_connection_remove }
     - { id: horizon.source.prepare, binding: verified, routes: ["POST /desk/source/prepare"], params_schema: params.horizon_source_prepare }
     - { id: horizon.source.save, binding: verified, routes: ["POST /desk/source/save"], params_schema: params.horizon_source_save }
     - { id: horizon.note.remove, binding: candidate }
@@ -1502,6 +1504,16 @@ live_enforcement:
       caller_path: human_session
       enforced_today: true
       enforced_by: "The paired desk session cookie; the case, the note and the arrangement revision the caller saw are checked."
+      missing: []
+    - id: horizon.connection.save
+      caller_path: human_session
+      enforced_today: true
+      enforced_by: "The paired desk session cookie; the case, both notes, the wordings and the connection revision the caller saw are checked."
+      missing: []
+    - id: horizon.connection.remove
+      caller_path: human_session
+      enforced_today: true
+      enforced_by: "The paired desk session cookie; the case and the connection revision the caller saw are checked."
       missing: []
     - id: horizon.source.prepare
       caller_path: human_session

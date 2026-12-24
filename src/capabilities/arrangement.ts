@@ -2,6 +2,8 @@
  * The saved arrangement of a case's notes (#79). One record for each tenant, person and case. Placing a note never
  * touches the note; access to the case and to every note is asked again at each read and each placement.
  */
+import { passagesOf, referenceOf } from "../domain/document.ts";
+import { connectionsOf } from "./connections.ts";
 import { createHash } from "node:crypto";
 import type { DurableStore } from "@godspeedai/cognate-events";
 import { z } from "zod";
@@ -45,9 +47,9 @@ async function saved(ports: ArrangementPorts, caseRef: string): Promise<{ readon
   return { version: row.version, rev: Number(row.value.rev), columns: row.value.columns as unknown as Columns };
 }
 
-const itemOf = (note: NoteView): BoardItem => ({ note_id: note.note_id, available: true, rev: note.rev, words: note.body.slice(0, 280), has_source: note.source !== undefined });
+const itemOf = (note: NoteView): BoardItem => ({ note_id: note.note_id, available: true, rev: note.rev, words: note.body.slice(0, 280), has_source: note.source !== undefined, passages: passagesOf(note.body), sources: note.sources.map(referenceOf) });
 
-function boardOf(ports: ArrangementPorts, caseRef: string, title: string, rev: number, columns: Columns, notes: readonly NoteView[]): Board {
+function boardOf(ports: ArrangementPorts, caseRef: string, title: string, rev: number, columns: Columns, notes: readonly NoteView[], connections: Board["connections"]): Board {
   const known = new Map(notes.map((note) => [note.note_id, itemOf(note)]));
   return {
     case_ref: caseRef,
@@ -55,6 +57,7 @@ function boardOf(ports: ArrangementPorts, caseRef: string, title: string, rev: n
     rev,
     columns,
     items: columns.flat().map((note_id) => known.get(note_id) ?? { note_id, available: false }),
+    connections,
     waiting: notes.filter((note) => spotOf(columns, note.note_id) === null).map(itemOf),
     owner: createHash("sha256").update(JSON.stringify([ports.who.tenant, ports.who.operator])).digest("hex").slice(0, 16),
   };
@@ -66,7 +69,8 @@ export async function readBoard(ports: ArrangementPorts, input: unknown): Promis
   if (!asked.success || found === null) throw new NoteRefused(NO_CASE_WORDS);
   const { case_ref } = asked.data;
   const now = await saved(ports, case_ref);
-  return boardOf(ports, case_ref, found.title, now.rev, now.columns, await listCase(ports.store, ports.who, case_ref));
+  const notes = await listCase(ports.store, ports.who, case_ref);
+  return boardOf(ports, case_ref, found.title, now.rev, now.columns, notes, await connectionsOf(ports, case_ref, notes));
 }
 
 export async function placeOnBoard(ports: ArrangementPorts, input: unknown): Promise<Board> {
@@ -83,7 +87,7 @@ export async function placeOnBoard(ports: ArrangementPorts, input: unknown): Pro
   if (!allowed) throw new NoteRefused("That note is not on this case, or could not be found. Nothing was moved.");
   const columns = placed(before.columns, note_id, column === null ? null : { column, index });
   if (columns.flat().length > MAX_ITEMS) throw new NoteRefused("This arrangement is full. Take something off first.");
-  if (JSON.stringify(columns) === JSON.stringify(before.columns)) return boardOf(ports, case_ref, found.title, before.rev, before.columns, notes);
+  if (JSON.stringify(columns) === JSON.stringify(before.columns)) return boardOf(ports, case_ref, found.title, before.rev, before.columns, notes, await connectionsOf(ports, case_ref, notes));
   const rev = before.rev + 1;
   try {
     await ports.store.commit({

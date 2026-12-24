@@ -92,6 +92,8 @@ operation_specific:
   horizon.note.save: params.horizon_note_save
   horizon.notebook.save: params.horizon_notebook_save
   horizon.arrangement.place: params.horizon_arrangement_place
+  horizon.connection.save: params.horizon_connection_save
+  horizon.connection.remove: params.horizon_connection_remove
   horizon.source.prepare: params.horizon_source_prepare
   horizon.source.save: params.horizon_source_save
   horizon.draft.save: params.horizon_draft_save
@@ -888,6 +890,34 @@ schemas:
     rule: >-
       Places one note of the case, counted without the note itself. `column` null takes it off the
       arrangement. `expected_rev` is the arrangement revision the caller saw; any other refuses the move.
+  params.horizon_connection_save:
+    fields:
+      - { name: case_ref, type: string }
+      - { name: connection_id, type: string, optional: true }
+      - { name: expected_rev, type: integer }
+      - { name: label, type: string }
+      - { name: follow, type: boolean }
+      - { name: assessment, type: string }
+      - { name: first_note, type: string }
+      - { name: first_rev, type: integer }
+      - { name: first_passage, type: integer, optional: true }
+      - { name: first_reference, type: string, optional: true }
+      - { name: second_note, type: string }
+      - { name: second_rev, type: integer }
+      - { name: second_passage, type: integer, optional: true }
+      - { name: second_reference, type: string, optional: true }
+    rule: >-
+      Connects two different notes of one case, or reviews that connection when `connection_id` names it.
+      Each side names an exact revision and at most one passage or one source of it. `expected_rev` is the
+      connection revision the caller saw, 0 for a new one. `follow` is refused with a source on either side.
+      `assessment` is none, holds, material or contradicts, and is the caller's own.
+  params.horizon_connection_remove:
+    fields:
+      - { name: case_ref, type: string }
+      - { name: connection_id, type: string }
+      - { name: expected_rev, type: integer }
+    rule: >-
+      Removes one connection of the caller. No note and no source changes.
   params.horizon_source_prepare:
     fields:
       - { name: reference, type: string }

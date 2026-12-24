@@ -7,6 +7,12 @@ import type { PinnedSource } from "./source.ts";
 /** The reference as Workbench writes it. */
 export const referenceOf = (pin: PinnedSource): string => `workbench-capture:${pin.run_ref}/${pin.browser_session_ref}/${pin.capture_ref}/${pin.content_digest.replace(/^sha256:/, "")}`;
 
+/** The pin a reference names. Only for references that Horizon itself gave out. */
+export function pinOf(reference: string): PinnedSource {
+  const [run_ref = "", browser_session_ref = "", capture_ref = "", digest = ""] = reference.replace(/^workbench-capture:/, "").split("/");
+  return { run_ref, browser_session_ref, capture_ref, content_digest: `sha256:${digest}` };
+}
+
 /** Every source of one wording. A wording from before sources had a place names only the one it was saved with. */
 export const sourcesOf = (wording: { readonly source?: PinnedSource | undefined; readonly sources?: readonly PinnedSource[] | undefined }): readonly PinnedSource[] => wording.sources ?? (wording.source === undefined ? [] : [wording.source]);
 

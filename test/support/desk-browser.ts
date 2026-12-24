@@ -77,7 +77,7 @@ export async function press(page: Page, mode: "pointer" | "keyboard", target: Lo
     await page.keyboard.press(back ? "Shift+Tab" : "Tab");
   }
   if (!(await at())) throw new Error(`the control was not reached by Tab: ${target}; the focus is on ${await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 120))}`);
-  await page.keyboard.press("Enter");
+  await page.keyboard.press((await target.getAttribute("type")) === "checkbox" ? "Space" : "Enter");
 }
 /** What one passed run leaves for the evidence, when a place for it is named. */
 export function record(out: string | undefined, run: string, facts: Record<string, unknown>): void {

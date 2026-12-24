@@ -1,5 +1,6 @@
 /** @jsxImportSource react */
 /** The right-hand column: the one selected item, where it came from and its history (design 5.1). */
+import { ConnectionDetails } from "./Connection.tsx";
 import { useState, type ReactNode } from "react";
 import type { NoteView } from "../../capabilities/notes.ts";
 import type { Action, UiState } from "./attention.ts";
@@ -69,7 +70,9 @@ export function Inspector({ ui, dispatch, io, onLink }: InspectorProps): ReactNo
   return (
     <aside className="inspector" aria-label="Inspector" data-inspector>
       <h2>Inspector</h2>
-      {selected === null ? (
+      {ui.connection !== null && io.board ? (
+        <ConnectionDetails key={ui.connection.connection_id} view={ui.connection} io={io.board} source={io.source} onChange={(view) => dispatch({ type: "connection", view })} onOpen={(id) => dispatch({ type: "select", id })} />
+      ) : selected === null ? (
         <p className="empty">Nothing is selected. Press J or K to move through the list, then Enter to look at an item here.</p>
       ) : selected.kind === "note" ? (
         <NoteInspector key={selected.note.note_id} note={selected.note} ui={ui} dispatch={dispatch} io={io} onLink={onLink} timeZone={timeZone} />
