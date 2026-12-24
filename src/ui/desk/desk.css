@@ -248,3 +248,22 @@ li[data-cursor="true"]::before { content:"Current item"; position:absolute; widt
 .agent-says { margin:.3rem 0; border-left:3px solid var(--cg-warn); padding:.1rem 0 .1rem .6rem; }
 .agent-says figcaption { font-weight:600; }
 .agent-says blockquote { margin:.15rem 0 0; white-space:pre-wrap; overflow-wrap:anywhere; max-height:14rem; overflow-y:auto; }
+
+/* The case as a place to work (#79) */
+.board { display:flex; flex-direction:column; min-height:0; flex:1; gap:.5rem; padding:1rem; }
+.board-head { display:flex; justify-content:space-between; align-items:center; gap:1rem; }
+.board-head h1 { overflow-wrap:anywhere; }
+.board-said { min-height:1.4em; }
+.board-area { overflow:auto; min-height:0; flex:1; max-height:70vh; }
+.board ul { list-style:none; margin:0; padding:0; display:grid; gap:.5rem; }
+.board-columns { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:1rem; align-items:stretch; }
+.board-columns > section { border:1px solid var(--line); border-radius:.5rem; padding:.5rem; min-height:10rem; }
+.board-area:has(.board-waiting) { display:grid; grid-template-columns:minmax(9rem, 13rem) minmax(0, 1fr); gap:1rem; align-items:start; }
+.board-waiting h2 { margin-top:0; }
+.board-card { display:flex; align-items:stretch; border:1px solid var(--edge); border-radius:.4rem; background:var(--panel); user-select:none; touch-action:pan-y; }
+.board-card[data-selected] { border-color:var(--cg-accent); }
+.board-card[data-moving] { opacity:.5; }
+.board-open { flex:1; min-width:0; min-height:44px; text-align:start; border:0; background:none; cursor:grab; overflow-wrap:anywhere; white-space:normal; }
+.board-off { border:0; background:none; min-width:44px; }
+.board-here { border:2px dashed var(--cg-accent); border-radius:.4rem; padding:.4rem; text-align:center; }
+@media (max-width:60rem) { .board-area:has(.board-waiting) { grid-template-columns:minmax(0, 1fr); } .board-columns { grid-template-columns:minmax(0, 1fr); } .board-columns > section { min-height:4rem; } .board-area { max-height:none; } }

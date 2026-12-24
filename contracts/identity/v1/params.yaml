@@ -81,6 +81,7 @@ operation_specific:
   horizon.decide.read: params.horizon_decide_read
   horizon.conversation.read: params.horizon_conversation_read
   horizon.draft.read: params.horizon_draft_read
+  horizon.arrangement.read: params.horizon_arrangement_read
   horizon.source.open: params.horizon_source_open
   horizon.source.receipt: params.horizon_source_receipt
   horizon.lesson.read: params.horizon_lesson_read
@@ -90,6 +91,7 @@ operation_specific:
   horizon.surface.intent.commit: params.horizon_surface_intent_commit
   horizon.note.save: params.horizon_note_save
   horizon.notebook.save: params.horizon_notebook_save
+  horizon.arrangement.place: params.horizon_arrangement_place
   horizon.source.prepare: params.horizon_source_prepare
   horizon.source.save: params.horizon_source_save
   horizon.draft.save: params.horizon_draft_save
@@ -866,6 +868,21 @@ schemas:
     rule: >-
       A note save edits the caller's own note. `note_id` is present when the save edits an
       existing note; `shared_with_agents` is the person's own choice and defaults to no.
+  params.horizon_arrangement_read:
+    fields:
+      - { name: case_ref, type: string }
+    rule: >-
+      Names one case the caller may open.
+  params.horizon_arrangement_place:
+    fields:
+      - { name: case_ref, type: string }
+      - { name: note_id, type: string }
+      - { name: column, type: integer, nullable: true }
+      - { name: index, type: integer }
+      - { name: expected_rev, type: integer }
+    rule: >-
+      Places one note of the case, counted without the note itself. `column` null takes it off the
+      arrangement. `expected_rev` is the arrangement revision the caller saw; any other refuses the move.
   params.horizon_source_prepare:
     fields:
       - { name: reference, type: string }

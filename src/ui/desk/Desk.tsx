@@ -21,6 +21,7 @@ import { Inspector } from "./Inspector.tsx";
 import { KEY_TABLE } from "./keys.ts";
 import { Nav } from "./Nav.tsx";
 import { VIEWS, dayLabel, type ViewId } from "./model.ts";
+import { CaseBoard, keepPlace } from "./CaseBoard.tsx";
 import { RevisionList, type NoteIo, type OpenLink } from "./NoteEditor.tsx";
 import { StatusBar } from "./StatusBar.tsx";
 import { Decide } from "./views/Decide.tsx";
@@ -167,7 +168,9 @@ export function Desk(props: DeskProps): ReactNode {
   const tabs=["Context","Changes","Inspector",...(!presenting?["Files"]:[]),"Config"].map(id=>({id,label:id,
     icon:<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d={["M12 2a10 10 0 1 1-.01 0M12 10v7M12 6v2","M5 4v14m0-6c9 0 13 1 13-7M2 18h6v4H2zM15 2h6v4h-6z","M4 3h16v18H4zM8 8h8M8 12h8M8 16h5","M2 5h8l2 3h10v12H2z","M3 6h18M3 12h18M3 18h18M7 3v6M16 9v6M9 15v6"][["Context","Changes","Inspector","Files","Config"].indexOf(id)]}/></svg>}));
   const selected=presenting && tab==="Files"?"Inspector":tab;
-  const closePane=()=>{show(false);expand(false)};
+  // From Details back to the item it was opened from, when the person works on a case.
+  const backToBoard=()=>document.querySelector<HTMLElement>('.board [data-board-item][aria-pressed="true"]')?.focus();
+  const closePane=()=>{show(false);expand(false);backToBoard()};
   const history = data?.selected?.history ?? [];
   return (
     <div className="desk" data-presenting={data?.status.presenting ? "on" : "off"} data-setup={data?.status.setup ?? "none"}>
@@ -189,10 +192,10 @@ export function Desk(props: DeskProps): ReactNode {
           </div>
           {compose && data && !data.status.presenting ? <CompositionWorkspace openFile={(path,resource)=>{go("Files");reveal({path,resource})}} fileSelection={excerpt} reveal={passage=>{go("Files");reveal({passage})}} endpoint={{url:"/desk/notebooks",principal:data.status.owner}} scope={"desk:"+data.status.org} onDiscuss={words=>ask(words)}
             proposals={(data.panels?.open??[]).flatMap(panel=>panel.blocks.flatMap(block=>block.kind==="text"?[{source:panel.id+"/"+block.id,text:block.text}]:[]))}
-            sources={[...(data.panels?.open??[]).map(panel=>({id:"panel:"+panel.id,label:panel.title,view:<PanelCard panel={panel} io={io.panels} presenting={data.status.presenting}/>})),...data.notes.map(n=>({id:n.note_id,label:n.body.slice(0,48),view:<button onClick={()=>onLink("note",n.note_id)}>{n.body}</button>}))]}/> : view[ui.view]}
+            sources={[...(data.panels?.open??[]).map(panel=>({id:"panel:"+panel.id,label:panel.title,view:<PanelCard panel={panel} io={io.panels} presenting={data.status.presenting}/>})),...data.notes.map(n=>({id:n.note_id,label:n.body.slice(0,48),view:<button onClick={()=>onLink("note",n.note_id)}>{n.body}</button>}))]}/> : ui.board !== null && io.board ? <CaseBoard key={ui.board} caseRef={ui.board} io={io.board} details={ui.selection} onDetails={(id) => dispatch({ type: "select", id })} onLeave={() => { keepPlace(null); dispatch({ type: "board", case_ref: null }); }} /> : view[ui.view]}
           <Composer ui={ui} dispatch={dispatch} io={io} request={request} />
         </main>
-        <section id="secondary" aria-label="Secondary workspace" hidden={!visible} className={expanded?"desk-pane source-max":"desk-pane"}>
+        <section id="secondary" aria-label="Secondary workspace" onKeyDown={(event)=>{if(event.key==="Escape" && ui.board!==null && ui.editing===null && ui.layers.length===0){event.stopPropagation();backToBoard()}}} hidden={!visible} className={expanded?"desk-pane source-max":"desk-pane"}>
           {!expanded && <ResizeHandle edge="left" label="Resize inspector" controls="secondary" min={290} max={typeof window==="undefined"?840:Math.max(290,window.innerWidth-620)} value={width} defaultValue={392} onChange={resize}/>}
           <PaneHeader tabs={tabs} tab={selected} selectTab={selectTab} expanded={expanded} onExpand={()=>expand(!expanded)} closeInspector={closePane}/>
           <div id="inspector-panel" role="tabpanel" aria-labelledby={"inspector-tab-"+selected}>

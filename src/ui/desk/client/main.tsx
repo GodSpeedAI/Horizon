@@ -9,7 +9,9 @@ import { useCallback, useEffect, useReducer, useRef, useState, type FormEvent } 
 import { createRoot } from "react-dom/client";
 import type { NoteView } from "../../../capabilities/notes.ts";
 import type { SourceReceipt } from "../../../capabilities/source-notes.ts";
-import { sourceCall } from "./source-call.ts";
+import { deskCall } from "./desk-call.ts";
+import { lastPlace, type BoardIo } from "../CaseBoard.tsx";
+import type { Board } from "../../../domain/arrangement.ts";
 import { START, deskReducer, type FirstMove, type Pin, type UiState } from "../attention.ts";
 import { Desk, type DeskIo } from "../Desk.tsx";
 import type { RemoteInfo } from "../RemotePanel.tsx";
@@ -116,9 +118,17 @@ function viewFromPath(): UiState["view"] {
   return path.startsWith("/desk/approvals") ? "decide" : path.startsWith("/desk/economics") ? "work" : "today";
 }
 
+/** One object for the page's life, so the board does not start over at every poll. */
+const BOARD_IO: BoardIo = {
+  read: (case_ref) => deskCall<{ board: Board }>("board/read", { case_ref }),
+  place: (move) => deskCall<{ board: Board }>("board/place", move),
+};
+
 function initial(): UiState {
   const draft = read<string>(DRAFT_KEY, "");
-  return { ...START, view: viewFromPath(), pins: read<Pin[]>(PINS_KEY, []), composer: { ...START.composer, text: draft, selStart: draft.length, selEnd: draft.length } };
+  const view = viewFromPath();
+  // Back to the case worked on last, in this browser. The server decides again whether it may be shown.
+  return { ...START, view, board: view === "today" ? (lastPlace()?.case_ref ?? null) : null, pins: read<Pin[]>(PINS_KEY, []), composer: { ...START.composer, text: draft, selStart: draft.length, selEnd: draft.length } };
 }
 
 function focusTarget(focus: string): HTMLElement | null {
@@ -334,6 +344,8 @@ function App() {
       const target = event.target as HTMLElement | null;
       if (target?.closest(".cw")) return;
       const current = latest.current;
+      // These walk the list of a view. On a case the board has its own keys.
+      if (current.board !== null && ["j", "k", "Enter"].includes(event.key)) return;
       const action = resolveKey(
         { key: event.key, ctrlKey: event.ctrlKey, metaKey: event.metaKey, altKey: event.altKey, shiftKey: event.shiftKey, targetTag: target?.tagName.toLowerCase() ?? "", editable: target?.isContentEditable === true },
         { decisionCard: current.view === "decide" && (current.data?.decide.cards.some((c) => c.held === null) ?? false) },
@@ -548,11 +560,12 @@ function App() {
         await fetch(`/desk/remote/${action}`, { method: "POST", redirect: "manual" });
       },
     },
+    board: BOARD_IO,
     source: {
       presenting: ui.data?.status.presenting === true,
-      prepare: (draft) => sourceCall("prepare", draft),
+      prepare: (draft) => deskCall("source/prepare", draft),
       save: async (confirmation_id, draft) => {
-        const answer = await sourceCall<{ receipt: SourceReceipt; note: NoteView }>("save", { confirmation_id, draft });
+        const answer = await deskCall<{ receipt: SourceReceipt; note: NoteView }>("source/save", { confirmation_id, draft });
         if (answer.ok) {
           rev.current = "";
           void poll();
@@ -560,7 +573,7 @@ function App() {
         }
         return answer;
       },
-      open: (note_id, revision) => sourceCall("open", { note_id, rev: revision }),
+      open: (note_id, revision) => deskCall("source/open", { note_id, rev: revision }),
     },
     saveNote: async (input) => {
       try {

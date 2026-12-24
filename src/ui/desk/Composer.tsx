@@ -276,6 +276,8 @@ export interface ComposerProps {
 export function Composer({ ui, dispatch, io, request = null }: ComposerProps): ReactNode {
   const { mode, text, selStart } = ui.composer;
   const data = ui.data;
+  // A note goes to the case being worked on; without one, to the case that is open.
+  const noteCase = ui.board === null ? (data?.status.openCase ?? null) : (data?.cases.find((c) => c.case_ref === ui.board) ?? { case_ref: ui.board, purpose: "the case you are working on" });
   const latest: ConversationRow | undefined = ui.rows[ui.rows.length - 1];
   const waitingRows = conversationWaiting(ui.rows, data?.panels?.open ?? []);
   const inConversation = ui.view === "conversation";
@@ -408,7 +410,7 @@ export function Composer({ ui, dispatch, io, request = null }: ComposerProps): R
 
   const saveWords = async (words: string): Promise<void> => {
     setBusy(true);
-    const result = await io.saveNote({ body: words, case_ref: data?.status.openCase?.case_ref ?? null });
+    const result = await io.saveNote({ body: words, case_ref: noteCase?.case_ref ?? null });
     setBusy(false);
     if (result.ok) {
       dispatch({ type: "sent" });
@@ -481,7 +483,7 @@ export function Composer({ ui, dispatch, io, request = null }: ComposerProps): R
   };
 
   const agentConnected = data?.status.parts.find((p) => p.name === "Agent work")?.connected === true;
-  const openCase = data?.status.openCase?.purpose ?? "no case open";
+  const openCase = noteCase?.purpose ?? "no case open";
   const sendLabel = mode === "write" ? "Save note" : mode === "find" ? "Find" : mode === "ask" ? "Ask" : "Preview hand off";
   const shownNotice = ui.notice !== null && ui.notice !== "" ? ui.notice : null;
   // The notice carries successes too (Saved, Handed off); only a problem is shown as an alert.
@@ -574,7 +576,7 @@ export function Composer({ ui, dispatch, io, request = null }: ComposerProps): R
                 </select>
               </label>
             ) : (
-              <span className="cv-chip cv-chip-static">{handoff ? `Case: ${keeperCases[0]?.purpose ?? "none running"}` : mode === "write" ? `Today${data?.status.openCase ? ` · ${openCase}` : ""}` : "All notes"}</span>
+              <span className="cv-chip cv-chip-static">{handoff ? `Case: ${keeperCases[0]?.purpose ?? "none running"}` : mode === "write" ? `Today${noteCase ? ` · ${openCase}` : ""}` : "All notes"}</span>
             )}
             {handoff && agentConnected ? (
               <label className="cv-chip cv-chip-check">
@@ -675,7 +677,7 @@ export function Composer({ ui, dispatch, io, request = null }: ComposerProps): R
         ) : null}
         <p id="composer-hint" className="sr-only">
           {mode === "write"
-            ? `Saves a note on today (${data?.today ?? "…"})${data?.status.openCase ? ` and on the case "${data.status.openCase.purpose}"` : ""}. Enter saves, Shift+Enter adds a line, @ adds a link.`
+            ? `Saves a note on today (${data?.today ?? "…"})${noteCase ? ` and on the case "${noteCase.purpose}"` : ""}. Enter saves, Shift+Enter adds a line, @ adds a link.`
             : mode === "find"
               ? "Searches notes, days, tags and cases. Enter shows the results in Explore."
               : handoff

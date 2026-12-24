@@ -110,6 +110,7 @@ import { answerRowOf, appendRow, discardRow, latestRow, listConversation, newRow
 import { answerEcho, cleanAgentName, MAX_WAITING_PROPOSALS, TOO_MANY_PROPOSALS, WAITING_FOR_AGENT, type ConversationRow, type RowSource, type RowStage } from "./ui/desk/conversation-model.ts";
 import { listLabels, putLabel, type RunLabel } from "./capabilities/labels.ts";
 import { CASE_COLLECTION, presentingOn, setPresenting, UI_STATE_COLLECTION } from "./capabilities/workspace-records.ts";
+import { placeOnBoard, readBoard, type ArrangementPorts } from "./capabilities/arrangement.ts";
 import { noteDeskOwner, ownsCaptureKey, readCapture } from "./adapters/capture.ts";
 import { SOURCE_WORDS, type ReadSource } from "./domain/source.ts";
 import { commitSourceSave, openSource, whileShown, prepareSourceSave, readReceipt, type SourcePorts } from "./capabilities/source-notes.ts";
@@ -4518,7 +4519,11 @@ export async function createApplication(
     read: (pin) => (options.readSource ?? ((asked) => readCapture(loaded.config.workshop, asked, async (writtenAt) => (await deskOwner, ownsCaptureKey(runtime.runtime.store, deskWho, writtenAt)))))(pin),
   });
 
-  async function deskSource(request: Request, act: (body: unknown) => Promise<Record<string, unknown>>): Promise<Response> {
+  // ---- The arrangement of a case's notes (#79). ----
+  const boardPorts = (): ArrangementPorts => ({ store: runtime.runtime.store, who: deskWho, now: clock, caseOf: sourcePorts().caseOf });
+
+  /** One JSON question from the desk, its answer or the reason there is none. */
+  async function deskJson(request: Request, act: (body: unknown) => Promise<Record<string, unknown>>): Promise<Response> {
     const headers = { "cache-control": "no-store" };
     const text = await request.text();
     if (text.length > 1_000_000) return Response.json({ ok: false, message: "That note is too large to save. Split it into smaller notes." }, { status: 413, headers });
@@ -4532,7 +4537,7 @@ export async function createApplication(
       return Response.json(await asShown({ ok: true, ...(await act(body)) }), { headers });
     } catch (error) {
       if (error instanceof NoteRefused) return Response.json({ ok: false, message: error.message }, { status: 400, headers });
-      return Response.json({ ok: false, message: "Horizon could not finish this. Press the button again: a note that was already saved is not saved twice." }, { status: 500, headers });
+      return Response.json({ ok: false, message: "Horizon could not finish this. Press the button again: what was already saved is not saved twice." }, { status: 500, headers });
     }
   }
 
@@ -4840,20 +4845,22 @@ export async function createApplication(
             return discarded.ok ? presentedJson({ ok: true, row: discarded.row }, { "cache-control": "no-store" }) : Response.json({ ok: false, message: discarded.message }, { status: discarded.status, headers: { "cache-control": "no-store" } });
           }
           if (url.pathname === "/desk/note" && request.method === "POST") return deskSaveNote(request);
-          if (url.pathname === "/desk/source/prepare" && request.method === "POST") return deskSource(request, async (body) => ({ preview: await whileShown(sourceMayShow, () => prepareSourceSave(sourcePorts(), body)) }));
+          if (url.pathname === "/desk/board/read" && request.method === "POST") return deskJson(request, async (body) => ({ board: await readBoard(boardPorts(), body) }));
+          if (url.pathname === "/desk/board/place" && request.method === "POST") return deskJson(request, async (body) => ({ board: await placeOnBoard(boardPorts(), body) }));
+          if (url.pathname === "/desk/source/prepare" && request.method === "POST") return deskJson(request, async (body) => ({ preview: await whileShown(sourceMayShow, () => prepareSourceSave(sourcePorts(), body)) }));
           if (url.pathname === "/desk/source/save" && request.method === "POST") {
-            return deskSource(request, async (body) => {
+            return deskJson(request, async (body) => {
               const { receipt, note } = await commitSourceSave(sourcePorts(), body);
               return { receipt, note };
             });
           }
           if (url.pathname === "/desk/source/open" && request.method === "POST") {
-            return deskSource(request, async (body) => {
+            return deskJson(request, async (body) => {
               const read = await whileShown(sourceMayShow, () => openSource(sourcePorts(), body));
               return read.ok ? { source: read.source } : { ok: false, message: SOURCE_WORDS[read.reason] };
             });
           }
-          if (url.pathname === "/desk/source/receipt" && request.method === "POST") return deskSource(request, async (body) => ({ receipt: await readReceipt(sourcePorts(), body) }));
+          if (url.pathname === "/desk/source/receipt" && request.method === "POST") return deskJson(request, async (body) => ({ receipt: await readReceipt(sourcePorts(), body) }));
           if (url.pathname === "/desk/draft" && request.method === "GET") {
             return Response.json({ ...(await currentDraft(runtime.runtime.store, caller.tenant, caller.actor.id)), agent: deskAgent() }, { headers: { "cache-control": "no-store" } });
           }

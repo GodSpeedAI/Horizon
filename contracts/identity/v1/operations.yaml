@@ -311,6 +311,12 @@ operations:
       note: >-
         The conversation read: the caller's own conversation rows, with the withheld ones
         withheld. It writes nothing.
+    - id: horizon.arrangement.read
+      binding: verified
+      routes: ["POST /desk/board/read"]
+      params_schema: params.horizon_arrangement_read
+      note: >-
+        The caller's own arrangement of one case, with the notes the caller may read now. It writes nothing.
     - id: horizon.source.open
       binding: verified
       routes: ["POST /desk/source/open"]
@@ -369,6 +375,7 @@ operations:
         proves which enrolled device is at the route and never which person is holding it.
     - { id: device.surface.intent.commit, binding: verified, routes: ["POST /m/api/command"], executor: device_credential, caller_authentication: device_passkey_assertion, params_schema: params.device_surface_intent_commit, note: "The phone's own commit row, and it is refused. The device credential proves which enrolled device is at the route, never which person is holding it, and the commit runs under the person's own principal: there is no device-attributed delegation from an operator at this freeze, so the phone's move cannot be committed from the phone. It is refused rather than run as the operator, because that would substitute an operator actor for the device caller." }
     - { id: horizon.note.save, binding: verified, routes: ["POST /desk/note"], params_schema: params.horizon_note_save }
+    - { id: horizon.arrangement.place, binding: verified, routes: ["POST /desk/board/place"], params_schema: params.horizon_arrangement_place }
     - { id: horizon.source.prepare, binding: verified, routes: ["POST /desk/source/prepare"], params_schema: params.horizon_source_prepare }
     - { id: horizon.source.save, binding: verified, routes: ["POST /desk/source/save"], params_schema: params.horizon_source_save }
     - { id: horizon.note.remove, binding: candidate }
@@ -1415,6 +1422,11 @@ live_enforcement:
       enforced_today: true
       enforced_by: "The paired desk session cookie. The read reaches the caller's own conversation rows and writes nothing."
       missing: []
+    - id: horizon.arrangement.read
+      caller_path: human_session
+      enforced_today: true
+      enforced_by: "The paired desk session cookie; the case and each note are checked for the caller at every read."
+      missing: []
     - id: horizon.source.open
       caller_path: human_session
       enforced_today: true
@@ -1485,6 +1497,11 @@ live_enforcement:
       caller_path: human_session
       enforced_today: true
       enforced_by: "The paired desk session cookie; the notebook is the caller's own, and a stale version is refused."
+      missing: []
+    - id: horizon.arrangement.place
+      caller_path: human_session
+      enforced_today: true
+      enforced_by: "The paired desk session cookie; the case, the note and the arrangement revision the caller saw are checked."
       missing: []
     - id: horizon.source.prepare
       caller_path: human_session

@@ -169,6 +169,8 @@ export interface UiState {
   readonly selection: string | null;
   /** Counts selections, so choosing the same thing again still opens the inspector. */
   readonly selections: number;
+  /** The case being worked on in the centre, or none. What Details shows is `selection`: neither follows the other. */
+  readonly board: string | null;
   /** Whether the Freeform & Flow canvas stands in place of the view. Going to any view leaves it. */
   readonly composing: boolean;
   readonly layers: readonly Layer[];
@@ -204,6 +206,7 @@ export const START: UiState = {
   cursor: 0,
   selection: null,
   selections: 0,
+  board: null,
   composing: false,
   layers: [],
   focus: "list",
@@ -227,6 +230,7 @@ export const START: UiState = {
 export type Action =
   | { readonly type: "poll"; readonly state: DeskState; readonly now?: Date }
   | { readonly type: "view"; readonly view: ViewId }
+  | { readonly type: "board"; readonly case_ref: string | null }
   | { readonly type: "day"; readonly day: string | null }
   | { readonly type: "cursor"; readonly delta: number; readonly length: number }
   | { readonly type: "select"; readonly id: string | null }
@@ -278,9 +282,9 @@ export function deskReducer(ui: UiState, action: Action): UiState {
       return { ...ui, data: action.state, pins: checkPins(ui.pins, currentRevOf(action.state)) };
     case "view":
       // Focus lands on the view's heading, so the reader sees where they are and J/K starts from the top.
-      return { ...ui, composing: false, view: action.view, cursor: 0, feed: FEED_START, focus: "heading", decision: null };
+      return { ...ui, composing: false, board: null, view: action.view, cursor: 0, feed: FEED_START, focus: "heading", decision: null };
     case "day":
-      return { ...ui, composing: false, view: "today", day: action.day, cursor: 0, feed: FEED_START, focus: "list" };
+      return { ...ui, composing: false, board: null, view: "today", day: action.day, cursor: 0, feed: FEED_START, focus: "list" };
     case "cursor": {
       if (action.length === 0) return ui;
       const next = Math.min(action.length - 1, Math.max(0, ui.cursor + action.delta));
@@ -288,6 +292,8 @@ export function deskReducer(ui: UiState, action: Action): UiState {
     }
     case "select":
       return { ...ui, selection: action.id, selections: ui.selections + 1 };
+    case "board":
+      return { ...ui, composing: false, board: action.case_ref, focus: "heading" };
     case "compose":
       return { ...ui, composing: action.on };
     case "open-layer":

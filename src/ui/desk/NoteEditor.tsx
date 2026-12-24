@@ -3,13 +3,16 @@
  * Notes are written by people and never shown by agents, so the desk draws them with its own components (ruling CF10):
  * the page-part vocabulary has no note part. Every piece of text goes through React's escaping; nothing is injected as markup.
  */
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { NoteRevision, NoteView } from "../../capabilities/notes.ts";
 import { timeLabel } from "./model.ts";
+import type { BoardIo } from "./CaseBoard.tsx";
 import { SavedSource, type SourceIo } from "./SourceNote.tsx";
 import type { LinkKind } from "../../domain/note.ts";
 
 export interface NoteIo {
+  /** The case as a place to arrange notes. Absent: the screen offers none. */
+  readonly board?: BoardIo;
   /** Notes with a source from Workbench. Absent: the screen offers none. */
   readonly source?: SourceIo;
   readonly saveNote: (input: { body: string; note_id?: string; expected_rev?: number; tags?: string[]; case_ref?: string | null; shared_with_agents?: boolean }) => Promise<{ ok: true; note: NoteView; recorded_words?: string } | { ok: false; message: string }>;
@@ -72,14 +75,20 @@ export function TagList({ tags }: { readonly tags: readonly string[] }): ReactNo
 }
 
 /** Edit one note: a new revision is saved and the earlier wording is kept. */
-export function NoteEditor({ note, io, timeZone, onDone }: { readonly note: NoteView; readonly io: NoteIo; readonly timeZone: string; readonly onDone: (saved: NoteView | null) => void }): ReactNode {
+/** Words not saved yet, by note, in this page only: looking at another item in Details does not lose them. */
+const unsaved = new Map<string, { readonly rev: number; readonly body: string; readonly tags: string; readonly shared: boolean }>();
+
+export function NoteEditor({ note, io, timeZone, onDone: done }: { readonly note: NoteView; readonly io: NoteIo; readonly timeZone: string; readonly onDone: (saved: NoteView | null) => void }): ReactNode {
   // Saved against the wording the person started from: a newer one arriving meanwhile is never overwritten.
-  const [openedRev] = useState(note.rev);
-  const [body, setBody] = useState(note.body);
-  const [tags, setTags] = useState(note.tags.join(", "));
+  const kept = unsaved.get(note.note_id);
+  const [openedRev] = useState(kept?.rev ?? note.rev);
+  const [body, setBody] = useState(kept?.body ?? note.body);
+  const [tags, setTags] = useState(kept?.tags ?? note.tags.join(", "));
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [shared, setShared] = useState(note.shared_with_agents === true);
+  const [shared, setShared] = useState(kept?.shared ?? note.shared_with_agents === true);
+  useEffect(() => { unsaved.set(note.note_id, { rev: openedRev, body, tags, shared }); }, [note.note_id, openedRev, body, tags, shared]);
+  const onDone = (after: NoteView | null): void => { unsaved.delete(note.note_id); done(after); };
   // A note that was saved but not recorded in the conversation stays open until its warning has been seen.
   const [saved, setSaved] = useState<{ readonly note: NoteView; readonly warning: string } | null>(null);
   const save = async (): Promise<void> => {

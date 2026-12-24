@@ -336,6 +336,13 @@ gate-t24:
     bun run scripts/check-run-evidence.ts .agents/evidence/horizon/T24 create-pointer create-keyboard edit-pointer edit-keyboard
     @echo "gate-t24: ok — save, repeat, refusal and pin tests hold; the recorded joined runs passed and are unchanged"
 
+# T25 (#79): a case arrangement, resumed, by pointer and by keyboard. Needs a Chromium build in the Playwright cache.
+gate-t25:
+    bun run build:desk
+    bun test test/arrangement.test.ts test/board-e2e.test.ts
+    cd .agents/evidence/horizon/T25 && for run in builder confirmation; do (cd $run && sha256sum --check --quiet MANIFEST.sha256) || exit 1; done
+    @echo "gate-t25: ok — placement, refusal, resume and Details oracles hold"
+
 joined-capture-note workbench baseline out:
     bun run scripts/joined-capture-note.ts --workbench {{quote(workbench)}} --baseline-horizon {{quote(baseline)}} --out {{quote(out)}}
 

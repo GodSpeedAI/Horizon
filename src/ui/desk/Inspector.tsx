@@ -15,7 +15,7 @@ import { statusWord, sourceBadge, timeOf } from "./Conversation.tsx";
 
 export type Selected =
   | { readonly kind: "note"; readonly note: NoteView }
-  | { readonly kind: "case"; readonly case_ref: string; readonly purpose: string; readonly opened_at: string; readonly source?: DeskCase["source"]; readonly legacy?: boolean; readonly state?: string; readonly notes: readonly NoteView[]; readonly settlements?: readonly DeskSettlement[] }
+  | { readonly kind: "case"; readonly case_ref: string; readonly purpose: string; readonly opened_at: string; readonly source?: DeskCase["source"]; readonly legacy?: boolean; readonly state?: string; readonly notes: readonly NoteView[] | null; readonly settlements?: readonly DeskSettlement[] }
   | { readonly kind: "day"; readonly day: string; readonly count: number }
   | { readonly kind: "tag"; readonly name: string; readonly count: number }
   | { readonly kind: "activity"; readonly text: string; readonly at: string; readonly source: string }
@@ -38,7 +38,7 @@ export function findSelected(ui: UiState): Selected | null {
   }
   if (id.startsWith("case:")) {
     const found = data.cases.find((c) => c.case_ref === id) ?? ui.results?.cases.find((c) => c.case_ref === id);
-    return found ? { kind: "case", ...found, notes: data.status.openCase?.case_ref === id ? data.caseNotes : [] } : null;
+    return found ? { kind: "case", ...found, notes: data.status.openCase?.case_ref === id ? data.caseNotes : null } : null;
   }
   if (id.startsWith("day:")) {
     const day = id.slice(4);
@@ -99,8 +99,9 @@ export function Inspector({ ui, dispatch, io, onLink }: InspectorProps): ReactNo
               )}
             </>
           )}
+          {io.board ? <p><button type="button" className="primary" onClick={() => dispatch({ type: "board", case_ref: selected.case_ref })}>Work on this case</button></p> : null}
           <h4>Notes on this case</h4>
-          {selected.notes.length === 0 ? <p className="empty">No notes on this case. While it is the open case, every note you write is also placed on it.</p> : <ul>{selected.notes.map((n) => <li key={n.note_id}>{n.body.split("\n")[0]}</li>)}</ul>}
+          {selected.notes === null ? <p className="empty">Work on this case to see its notes.</p> : selected.notes.length === 0 ? <p className="empty">No notes on this case. While it is the open case, every note you write is also placed on it.</p> : <ul>{selected.notes.map((n) => <li key={n.note_id}>{n.body.split("\n")[0]}</li>)}</ul>}
           {io.source ? <CaseSourceNote key={selected.case_ref} io={io.source} target={{ case_ref: selected.case_ref, purpose: selected.purpose }} /> : null}
         </div>
       ) : selected.kind === "day" ? (
