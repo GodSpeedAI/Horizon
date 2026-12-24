@@ -1,11 +1,14 @@
 /**
- * A note as an ordered document (REQ-DESK-004). Its text is the one document: a block is a paragraph, and a line that is
+ * A note as an ordered document (REQ-DESK-004). Its text is the one document: a passage is a paragraph, and a line that is
  * exactly the reference of a source confirmed for the note is where that source stands. Every other line is text.
  */
 import type { PinnedSource } from "./source.ts";
 
 /** The reference as Workbench writes it. */
-export const referenceOf = (pin: PinnedSource): string => `workbench-capture:${[pin.run_ref, pin.browser_session_ref, pin.capture_ref, pin.content_digest.replace(/^sha256:/, "")].join("/")}`;
+export const referenceOf = (pin: PinnedSource): string => `workbench-capture:${pin.run_ref}/${pin.browser_session_ref}/${pin.capture_ref}/${pin.content_digest.replace(/^sha256:/, "")}`;
+
+/** Every source of one wording. A wording from before sources had a place names only the one it was saved with. */
+export const sourcesOf = (wording: { readonly source?: PinnedSource | undefined; readonly sources?: readonly PinnedSource[] | undefined }): readonly PinnedSource[] => wording.sources ?? (wording.source === undefined ? [] : [wording.source]);
 
 export const sourceAt = (line: string, sources: readonly PinnedSource[]): PinnedSource | undefined => sources.find((pin) => referenceOf(pin) === line.trim());
 
@@ -22,13 +25,13 @@ export const unconfirmedReference = (body: string, sources: readonly PinnedSourc
 export const withSource = (sources: readonly PinnedSource[], pin: PinnedSource | undefined): PinnedSource[] =>
   pin === undefined || sources.some((one) => referenceOf(one) === referenceOf(pin)) ? [...sources] : [...sources, pin];
 
-export const blocksOf = (body: string): string[] => body.split(/\n[ \t]*\n+/).filter((block) => block.trim() !== "");
+export const passagesOf = (body: string): string[] => body.split(/\n[ \t]*\n+/).filter((passage) => passage.trim() !== "");
 
-/** The same words with one block one place up or down. */
-export function movedBlock(body: string, index: number, by: -1 | 1): string {
-  const blocks = blocksOf(body);
+/** The same words with one passage one place up or down. */
+export function movedPassage(body: string, index: number, by: -1 | 1): string {
+  const passages = passagesOf(body);
   const to = index + by;
-  if (blocks[index] === undefined || blocks[to] === undefined) return body;
-  [blocks[index], blocks[to]] = [blocks[to]!, blocks[index]!];
-  return blocks.join("\n\n");
+  if (passages[index] === undefined || passages[to] === undefined) return body;
+  [passages[index], passages[to]] = [passages[to]!, passages[index]!];
+  return passages.join("\n\n");
 }

@@ -867,11 +867,11 @@ schemas:
       - { name: shared_with_agents, type: boolean, optional: true }
       - { name: from_note, type: string, optional: true }
       - { name: from_rev, type: integer, optional: true }
-      - { name: from_capture, type: string, optional: true }
+      - { name: from_reference, type: string, optional: true }
     rule: >-
       A note save edits the caller's own note. `note_id` is present when the save edits an
       existing note; `shared_with_agents` is the person's own choice and defaults to no.
-      `from_note` and `from_rev` name what a new note is written from, `from_capture` one source of it;
+      `from_note` and `from_rev` name what a new note is written from, `from_reference` one source of it;
       an edit with any of them is refused.
   params.horizon_arrangement_read:
     fields:
@@ -911,9 +911,9 @@ schemas:
     fields:
       - { name: note_id, type: string }
       - { name: rev, type: integer }
-      - { name: capture_ref, type: string, optional: true }
+      - { name: reference, type: string, optional: true }
     rule: >-
-      Names one revision of the caller's own note and one source of it; without `capture_ref`, the
+      Names one revision of the caller's own note and one source of it; without `reference`, the
       source that revision was saved with.
   params.horizon_source_receipt:
     fields:

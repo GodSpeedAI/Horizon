@@ -7,7 +7,7 @@
 import { randomUUID } from "node:crypto";
 import type { DurableStore, Json, RecordWrite, StoredRecord } from "@godspeedai/cognate-events";
 import { checkNote, type NoteLink, NO_INPUT_MESSAGE, type Derivation } from "../domain/note.ts";
-import { withSource } from "../domain/document.ts";
+import { sourceAt, sourcesOf, withSource } from "../domain/document.ts";
 import type { PinnedSource } from "../domain/source.ts";
 
 export const NOTE_COLLECTION = "horizon-notes";
@@ -134,13 +134,13 @@ export async function planNote(store: DurableStore, options: SaveNoteOptions): P
     previousTags = previous?.tags ?? [];
     if (checked.expected_rev === null ? previous?.source !== undefined : checked.expected_rev !== head.head_rev) throw new NoteRefused(NOTE_CHANGED_WORDS);
     source ??= previous?.source;
-    sources = withSource(previous?.sources ?? withSource([], previous?.source), options.source);
+    sources = withSource(previous === undefined ? [] : sourcesOf(previous), options.source);
     note = { ...head, case_ref: head.case_ref ?? checked.case_ref, head_rev: rev, shared_with_agents: checked.shared_with_agents ?? head.shared_with_agents ?? false };
   } else {
     if (checked.from !== null) {
       const input = await getNote(store, who, checked.from.note_id, checked.from.rev);
-      const { capture_ref } = checked.from;
-      if (input === null || (capture_ref !== undefined && !input.sources.some((pin) => pin.capture_ref === capture_ref))) throw new NoteRefused(NO_INPUT_MESSAGE);
+      const { reference } = checked.from;
+      if (input === null || (reference !== undefined && sourceAt(reference, input.sources) === undefined)) throw new NoteRefused(NO_INPUT_MESSAGE);
     }
     note = { note_id: `note:${randomUUID()}`, tenant: who.tenant, operator: who.operator, created_at: at, day: dayInZone(options.now, options.timeZone), case_ref: checked.case_ref, head_rev: 1, shared_with_agents: checked.shared_with_agents ?? false, ...(checked.from === null ? {} : { derived_from: checked.from }) };
   }
@@ -201,7 +201,7 @@ function viewOf(note: NoteRecord, revision: NoteRevision, cases: readonly string
     tags: revision.tags,
     links: revision.links,
     ...(revision.source === undefined ? {} : { source: revision.source }),
-    sources: revision.sources ?? [],
+    sources: sourcesOf(revision),
     ...(note.derived_from === undefined ? {} : { derived_from: note.derived_from }),
     shared_with_agents: note.shared_with_agents === true,
   };

@@ -6,7 +6,7 @@
 import { useState, type ReactNode } from "react";
 import type { NoteRevision, NoteView } from "../../capabilities/notes.ts";
 import { timeLabel } from "./model.ts";
-import { blocksOf, movedBlock, notPlaced, sourceAt, unconfirmedReference } from "../../domain/document.ts";
+import { passagesOf, movedPassage, notPlaced, referenceOf, sourceAt, sourcesOf, unconfirmedReference } from "../../domain/document.ts";
 import type { PinnedSource } from "../../domain/source.ts";
 import { Unsaved, useUnsaved } from "./unsaved.ts";
 import type { BoardIo } from "./CaseBoard.tsx";
@@ -18,7 +18,7 @@ export interface NoteIo {
   readonly board?: BoardIo;
   /** Notes with a source from Workbench. Absent: the screen offers none. */
   readonly source?: SourceIo;
-  readonly saveNote: (input: { body: string; note_id?: string; expected_rev?: number; tags?: string[]; case_ref?: string | null; shared_with_agents?: boolean; from_note?: string; from_rev?: number; from_capture?: string }) => Promise<{ ok: true; note: NoteView; recorded_words?: string } | { ok: false; message: string }>;
+  readonly saveNote: (input: { body: string; note_id?: string; expected_rev?: number; tags?: string[]; case_ref?: string | null; shared_with_agents?: boolean; from_note?: string; from_rev?: number; from_reference?: string }) => Promise<{ ok: true; note: NoteView; recorded_words?: string } | { ok: false; message: string }>;
 }
 
 const TOKEN = /\[\[(case|step|session|record|day|note):([^|\]]{1,300})\|([^\]]{0,200})\]\]/g;
@@ -85,8 +85,13 @@ export function TagList({ tags }: { readonly tags: readonly string[] }): ReactNo
 /** Words not saved yet, by note, in this page only: looking at another item in Details does not lose them. */
 const unsaved = new Unsaved<{ readonly rev: number; readonly body: string; readonly tags: string; readonly shared: boolean; readonly asOpened: string }>();
 
-/** The words were saved another way, with a source: nothing is left to keep. */
-export const letGo = (noteId: string): void => unsaved.keep(noteId, null);
+/** The note with the words typed for it and not saved, if there are any. */
+export function withTyped(note: NoteView): NoteView {
+  const kept = unsaved.get(note.note_id);
+  return kept === undefined ? note : { ...note, rev: kept.rev, body: kept.body, tags: kept.tags.split(/[,\s]+/).filter(Boolean), shared_with_agents: kept.shared };
+}
+/** These words were saved another way, with a source. Others typed for the note stay. */
+export const letGo = (noteId: string, saved: string): void => { if (unsaved.get(noteId)?.body === saved) unsaved.keep(noteId, null); };
 
 export function NoteEditor({ note, io, timeZone, onDone: done, onSource }: { /** Look at a source that is named in the text and not confirmed yet. */ readonly onSource?: ((reference: string, words: NoteView) => void) | undefined; readonly note: NoteView; readonly io: NoteIo; readonly timeZone: string; readonly onDone: (saved: NoteView | null) => void }): ReactNode {
   // Saved against the wording the person started from: a newer one arriving meanwhile is never overwritten.
@@ -128,13 +133,13 @@ export function NoteEditor({ note, io, timeZone, onDone: done, onSource }: { /**
           <button type="button" disabled={busy} onClick={() => onSource(unconfirmedReference(body, note.sources)!, { ...note, rev: openedRev, body, tags: tags.split(/[,\s]+/).filter(Boolean), shared_with_agents: shared })}>Look at this source</button>
         </p>
       ) : null}
-      {blocksOf(body).length > 1 ? (
+      {passagesOf(body).length > 1 ? (
         <details data-order>
-          <summary>Order of the {blocksOf(body).length} parts</summary>
+          <summary>Order of the {passagesOf(body).length} parts</summary>
           <ol>
-            {blocksOf(body).map((block, index, all) => {
-              const name = sourceAt(block, note.sources) ? "A source from Workbench" : block.trim().slice(0, 60);
-              const move = (by: -1 | 1) => (): void => setBody(movedBlock(body, index, by));
+            {passagesOf(body).map((passage, index, all) => {
+              const name = sourceAt(passage, note.sources) ? "A source from Workbench" : passage.trim().slice(0, 60);
+              const move = (by: -1 | 1) => (): void => setBody(movedPassage(body, index, by));
               return (
                 <li key={index}>
                   <span dir="auto">{name}</span> <button type="button" aria-disabled={index === 0} aria-label={`Up: ${name}`} onClick={move(-1)}>Up</button> <button type="button" aria-disabled={index === all.length - 1} aria-label={`Down: ${name}`} onClick={move(1)}>Down</button>
@@ -198,13 +203,13 @@ export function NoteCard({ note, timeZone, onLink }: { readonly note: NoteView; 
 }
 
 /** One exact wording with its own sources: where they stand in the text, and below it those that stand nowhere in it. */
-export function SourcedBody({ note, onLink, io, onWriteFrom }: { readonly note: Pick<NoteRevision, "note_id" | "rev" | "body" | "sources">; readonly onLink: OpenLink; readonly io: SourceIo | undefined; readonly onWriteFrom?: (pin: PinnedSource) => void }): ReactNode {
-  const sources = note.sources ?? [];
-  const one = (pin: PinnedSource): ReactNode => io ? <SavedSource key={`${note.note_id}:${note.rev}:${pin.capture_ref}`} note={note} rev={note.rev} pin={pin} io={io} onWriteFrom={onWriteFrom && (() => onWriteFrom(pin))} /> : <p className="muted">A source from Workbench.</p>;
+export function SourcedBody({ note, onLink, io, onWriteFrom }: { readonly note: Pick<NoteRevision, "note_id" | "rev" | "body" | "source" | "sources">; readonly onLink: OpenLink; readonly io: SourceIo | undefined; readonly onWriteFrom?: (pin: PinnedSource) => void }): ReactNode {
+  const sources = sourcesOf(note);
+  const one = (pin: PinnedSource): ReactNode => io ? <SavedSource key={`${note.note_id}:${note.rev}:${referenceOf(pin)}`} note={note} rev={note.rev} pin={pin} io={io} onWriteFrom={onWriteFrom && (() => onWriteFrom(pin))} /> : <p className="muted">A source from Workbench.</p>;
   return (
     <>
       <NoteBody body={note.body} onLink={onLink} sources={sources} source={one} />
-      {notPlaced(note.body, sources).map((pin) => <div key={pin.capture_ref}>{one(pin)}</div>)}
+      {notPlaced(note.body, sources).map((pin) => <div key={referenceOf(pin)}>{one(pin)}</div>)}
     </>
   );
 }
@@ -213,27 +218,30 @@ export function SourcedBody({ note, onLink, io, onWriteFrom }: { readonly note: 
 export interface WriteFrom {
   readonly note_id: string;
   readonly rev: number;
-  readonly capture_ref?: string;
+  readonly reference?: string;
 }
-const unsavedFrom = new Unsaved<string>();
-const fromKey = (from: WriteFrom): string => JSON.stringify([from.note_id, from.rev, from.capture_ref ?? null]);
+/** Kept by what it is written from, with the exact wording it was begun from: a newer wording neither hides nor replaces that. */
+const unsavedFrom = new Unsaved<{ readonly from: WriteFrom; readonly body: string }>();
+const fromKey = (from: WriteFrom): string => JSON.stringify([from.note_id, from.reference ?? null]);
 
 /** A new note in the person's own words, which names what it was written from. The input stays as it is. */
-export function WriteFromForm({ from, caseRef, io, onDone: done }: { readonly from: WriteFrom; readonly caseRef: string | null; readonly io: NoteIo; readonly onDone: (saved: NoteView | null) => void }): ReactNode {
-  const [body, setBody] = useState(unsavedFrom.get(fromKey(from)) ?? "");
+export function WriteFromForm({ from: asked, caseRef, io, onDone: done }: { readonly from: WriteFrom; readonly caseRef: string | null; readonly io: NoteIo; readonly onDone: (saved: NoteView | null) => void }): ReactNode {
+  const kept = unsavedFrom.get(fromKey(asked));
+  const [from] = useState(kept?.from ?? asked);
+  const [body, setBody] = useState(kept?.body ?? "");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const onDone = useUnsaved(unsavedFrom, fromKey(from), body === "" ? null : body, done);
+  const onDone = useUnsaved(unsavedFrom, fromKey(from), body === "" ? null : { from, body }, done);
   const save = async (): Promise<void> => {
     setBusy(true);
-    const result = await io.saveNote({ body, case_ref: caseRef, from_note: from.note_id, from_rev: from.rev, ...(from.capture_ref === undefined ? {} : { from_capture: from.capture_ref }) });
+    const result = await io.saveNote({ body, case_ref: caseRef, from_note: from.note_id, from_rev: from.rev, ...(from.reference === undefined ? {} : { from_reference: from.reference }) });
     setBusy(false);
     if (result.ok) onDone(result.note);
     else setMessage(result.message);
   };
   return (
     <form className="note-editor" aria-label="Write a new note from this" data-write-from onSubmit={(event) => { event.preventDefault(); if (!busy) void save(); }}>
-      <p>{from.capture_ref === undefined ? `Written from wording ${from.rev} of this note.` : `Written from a source of wording ${from.rev} of this note.`} The new note keeps that as where it came from.</p>
+      <p>{from.reference === undefined ? `Written from wording ${from.rev} of this note.` : `Written from a source of wording ${from.rev} of this note.`} The new note keeps that as where it came from.</p>
       <label>
         Your words
         <textarea value={body} readOnly={busy} rows={6} dir="auto" onChange={(event) => setBody(event.target.value)} autoFocus />
@@ -248,17 +256,17 @@ export function WriteFromForm({ from, caseRef, io, onDone: done }: { readonly fr
 }
 
 /** Where a note came from: the exact wording or source it was written from, opened only when asked for. */
-export function Lineage({ from, input, io, onLink, onOpen }: { readonly from: WriteFrom; readonly input: NoteView | null; readonly io: SourceIo | undefined; readonly onLink: OpenLink; readonly onOpen: (id: string) => void }): ReactNode {
+export function Lineage({ from, input, io, onLink, onOpen }: { readonly from: WriteFrom; /** Undefined while it is still being read. */ readonly input: NoteView | null | undefined; readonly io: SourceIo | undefined; readonly onLink: OpenLink; readonly onOpen: (id: string) => void }): ReactNode {
   const [open, setOpen] = useState(false);
-  const pin = input?.sources.find((one) => one.capture_ref === from.capture_ref);
+  const pin = from.reference === undefined ? undefined : sourceAt(from.reference, input?.sources ?? []);
   return (
     <section aria-label="Where this note came from" data-lineage={from.note_id}>
       <p>
-        {from.capture_ref === undefined ? `Written from wording ${from.rev} of another note.` : `Written from a source of wording ${from.rev} of another note.`}{" "}
+        {from.reference === undefined ? `Written from wording ${from.rev} of another note.` : `Written from a source of wording ${from.rev} of another note.`}{" "}
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Hide it" : "Show it"}</button>{" "}
-        {input !== null ? <button type="button" onClick={() => onOpen(input.note_id)}>Open that note</button> : null}
+        {input ? <button type="button" onClick={() => onOpen(input.note_id)}>Open that note</button> : null}
       </p>
-      {!open ? null : input === null || (from.capture_ref !== undefined && pin === undefined) ? (
+      {!open ? null : input === undefined ? <p role="status">Opening…</p> : input === null || (from.reference !== undefined && pin === undefined) ? (
         <p role="status">What this was written from is not available.</p>
       ) : pin !== undefined ? (
         io ? <SavedSource note={input} rev={from.rev} pin={pin} io={io} /> : <p role="status">The source is not available.</p>

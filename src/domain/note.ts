@@ -26,10 +26,10 @@ export const NoteInput = z
     expected_rev: z.number().int().min(1).optional(),
     /** The person lets agents read this note. Only the person sets it; the default is no. */
     shared_with_agents: z.boolean().optional(),
-    /** What a new note is written from: one exact revision of a note, or one source of it. An edit never sets it. */
+    /** One exact revision of a note, or one source of it, that a new note is written from. An edit never sets it. */
     from_note: z.string().min(1).max(100).optional(),
     from_rev: z.number().int().min(1).optional(),
-    from_capture: z.string().min(1).max(200).optional(),
+    from_reference: z.string().min(1).max(900).optional(),
   })
   .strict();
 export type NoteInput = z.infer<typeof NoteInput>;
@@ -43,7 +43,8 @@ export const NO_INPUT_MESSAGE = "What this was to be written from could not be f
 export interface Derivation {
   readonly note_id: string;
   readonly rev: number;
-  readonly capture_ref?: string;
+  /** The whole reference: a capture id alone may exist in two sessions. */
+  readonly reference?: string;
 }
 
 export type NoteCheck =
@@ -87,11 +88,11 @@ export function checkNote(raw: unknown): NoteCheck {
   const input = shaped.data;
   if (input.body.trim() === "") return { ok: false, message: EMPTY_NOTE_MESSAGE };
   if (input.body.length > NOTE_BODY_MAX) return { ok: false, message: TOO_LONG_MESSAGE };
-  if (input.from_note !== undefined || input.from_rev !== undefined || input.from_capture !== undefined) {
+  if (input.from_note !== undefined || input.from_rev !== undefined || input.from_reference !== undefined) {
     if (input.note_id !== undefined) return { ok: false, message: "What a note was written from is set when it is first written. Nothing was saved." };
     if (input.from_note === undefined || input.from_rev === undefined) return { ok: false, message: NO_INPUT_MESSAGE };
   }
-  const from: Derivation | null = input.from_note === undefined || input.from_rev === undefined ? null : { note_id: input.from_note, rev: input.from_rev, ...(input.from_capture === undefined ? {} : { capture_ref: input.from_capture }) };
+  const from: Derivation | null = input.from_note === undefined || input.from_rev === undefined ? null : { note_id: input.from_note, rev: input.from_rev, ...(input.from_reference === undefined ? {} : { reference: input.from_reference }) };
   const tags: string[] = [];
   for (const each of input.tags ?? []) {
     const tag = normalizeTag(each);

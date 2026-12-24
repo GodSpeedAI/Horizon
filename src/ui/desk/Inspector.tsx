@@ -7,7 +7,8 @@ import { dayLabel, isLegacyCase, plainWords, type DeskCase, type DeskSettlement,
 import { SettlementEntry } from "./SettlementSurface.tsx";
 import { DEBUGGER_QUESTIONS, InspectPanel, type InspectIo } from "./Answers.tsx";
 import { hasUnsavedSource, SourceNoteForm, type SourceIo } from "./SourceNote.tsx";
-import { letGo, Lineage, NoteEditor, SourcedBody, TagList, WriteFromForm, type WriteFrom, type NoteIo, type OpenLink } from "./NoteEditor.tsx";
+import { referenceOf } from "../../domain/document.ts";
+import { letGo, withTyped, Lineage, NoteEditor, SourcedBody, TagList, WriteFromForm, type WriteFrom, type NoteIo, type OpenLink } from "./NoteEditor.tsx";
 import { StateWord } from "./StateWord.tsx";
 import type { ConversationRow } from "./conversation-model.ts";
 import type { WorkspaceMove } from "../workspace/model.ts";
@@ -184,15 +185,17 @@ function NoteInspector({ note, ui, dispatch, io, onLink, timeZone }: { readonly 
   const title = note.body.split("\n").find((l) => l.trim() !== "")?.slice(0, 60) ?? "Note";
   const [sourcing, setSourcing] = useState<boolean | { readonly reference: string; readonly words: NoteView }>(hasUnsavedSource(note));
   const [writing, setWriting] = useState<WriteFrom | null>(null);
-  const input = (ui.data as DeskState | null)?.selected?.input ?? null;
+  // Only what was read for this very note.
+  const read = (ui.data as DeskState | null)?.selected;
+  const input = read?.note.note_id === note.note_id ? (read.input ?? null) : undefined;
   const known = ((ui.data as DeskState | null)?.cases ?? []).filter((c) => note.cases.includes(c.case_ref));
   return (
     <div data-selected="note">
       {sourcing && io.source ? (
-        <SourceNoteForm io={io.source} note={sourcing === true ? note : sourcing.words} reference={sourcing === true ? undefined : sourcing.reference} cases={known} onDone={(saved) => {
+        <SourceNoteForm io={io.source} note={sourcing === true ? withTyped(note) : sourcing.words} reference={sourcing === true ? undefined : sourcing.reference} cases={known} onDone={(saved) => {
           setSourcing(false);
           if (saved === null) return;
-          letGo(note.note_id);
+          letGo(note.note_id, saved.body);
           if (ui.editing !== null) dispatch({ type: "edit", id: null });
         }} />
       ) : writing ? (
@@ -201,7 +204,7 @@ function NoteInspector({ note, ui, dispatch, io, onLink, timeZone }: { readonly 
         <NoteEditor note={note} io={io} timeZone={timeZone} onDone={() => dispatch({ type: "edit", id: null })} onSource={io.source && known.length > 0 ? (reference, words) => setSourcing({ reference, words }) : undefined} />
       ) : (
         <>
-          <SourcedBody note={note} onLink={onLink} io={io.source} onWriteFrom={(pin) => setWriting({ note_id: note.note_id, rev: note.rev, capture_ref: pin.capture_ref })} />
+          <SourcedBody note={note} onLink={onLink} io={io.source} onWriteFrom={(pin) => setWriting({ note_id: note.note_id, rev: note.rev, reference: referenceOf(pin) })} />
           {note.derived_from ? <Lineage from={note.derived_from} input={input} io={io.source} onLink={onLink} onOpen={(id) => dispatch({ type: "select", id })} /> : null}
           <TagList tags={note.tags} />
           <p className="muted">

@@ -4,6 +4,7 @@
  * destination together and confirms them; the source of a saved wording is opened again only on request.
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { referenceOf } from "../../domain/document.ts";
 import type { PinnedSource } from "../../domain/source.ts";
 import { Unsaved, useUnsaved } from "./unsaved.ts";
 import type { SourcePreview, SourceReceipt } from "../../capabilities/source-notes.ts";
@@ -26,7 +27,7 @@ export interface SourceIo {
   readonly presenting: boolean;
   readonly prepare: (draft: SourceDraft) => Promise<{ readonly ok: true; readonly preview: SourcePreview } | Refused>;
   readonly save: (requestId: string, draft: SourceDraft) => Promise<{ readonly ok: true; readonly receipt: SourceReceipt; readonly note: NoteView } | Refused>;
-  readonly open: (noteId: string, rev: number, captureRef: string) => Promise<{ readonly ok: true; readonly source: SourceContent } | Refused>;
+  readonly open: (noteId: string, rev: number, reference: string) => Promise<{ readonly ok: true; readonly source: SourceContent } | Refused>;
 }
 
 function SourceWords({ source }: { readonly source: SourceContent }): ReactNode {
@@ -58,7 +59,7 @@ export function SavedSource({ note, rev, pin, io, onWriteFrom }: { readonly note
   useEffect(() => { if (io.presenting) setShown(null); }, [io.presenting]);
   const open = async (): Promise<void> => {
     setShown("asking");
-    const answer = await io.open(note.note_id, rev, pin.capture_ref);
+    const answer = await io.open(note.note_id, rev, referenceOf(pin));
     if (presenting.current) return setShown({ message: WHILE_PRESENTING });
     setShown(answer.ok ? { source: answer.source } : { message: answer.message });
   };

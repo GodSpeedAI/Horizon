@@ -588,7 +588,7 @@ function App() {
         }
         return answer;
       },
-      open: (note_id, revision, capture_ref) => deskCall("source/open", { note_id, rev: revision, capture_ref }),
+      open: (note_id, revision, reference) => deskCall("source/open", { note_id, rev: revision, reference }),
     },
     saveNote: async (input) => {
       try {

@@ -1,5 +1,5 @@
 /** Notes with a Workbench source: REQ-SRC-004 to REQ-SRC-008 against a real store, with Workbench answered by the test. */
-import { movedBlock, notPlaced, unconfirmedReference } from "../src/domain/document.ts";
+import { movedPassage, notPlaced, sourcesOf, unconfirmedReference } from "../src/domain/document.ts";
 import { describe, expect, test } from "bun:test";
 import { createMemoryStore } from "@godspeedai/cognate-store-memory";
 import type { DurableStore } from "@godspeedai/cognate-events";
@@ -229,14 +229,21 @@ describe("a note as a document with lineage (#81)", () => {
     const second = (await commitSourceSave(w.ports(), await confirm(w.ports(), over))).note;
     expect(second.sources.map((pin) => pin.capture_ref)).toEqual(["capture-a", "capture-b"]);
     expect(notPlaced(second.body, second.sources).map((pin) => pin.capture_ref)).toEqual(["capture-a"]);
-    const third = await save(w, { note_id: first.note_id, expected_rev: 2, body: movedBlock(second.body, 0, 1) });
+    const third = await save(w, { note_id: first.note_id, expected_rev: 2, body: movedPassage(second.body, 0, 1) });
     expect([third.rev, third.body, third.sources.length]).toEqual([3, `One\n\n${reference("b")}\n\nTwo`, 2]);
     expect((await getNote(w.store, me, first.note_id, 1))?.sources).toEqual(first.sources);
     // Which source of which revision: never another one instead.
-    expect(await openSource(w.ports(), { note_id: first.note_id, rev: 1, capture_ref: "capture-a" })).toMatchObject({ ok: true, source: { text: words.a } });
-    await expect(openSource(w.ports(), { note_id: first.note_id, rev: 1, capture_ref: "capture-b" })).rejects.toThrow("without that source");
+    expect(await openSource(w.ports(), { note_id: first.note_id, rev: 1, reference: reference("a") })).toMatchObject({ ok: true, source: { text: words.a } });
+    await expect(openSource(w.ports(), { note_id: first.note_id, rev: 1, reference: reference("b") })).rejects.toThrow("without that source");
     w.state.read = "revoked";
-    expect(await openSource(w.ports(), { note_id: first.note_id, rev: 3, capture_ref: "capture-b" })).toEqual({ ok: false, reason: "not_allowed" });
+    expect(await openSource(w.ports(), { note_id: first.note_id, rev: 3, reference: reference("b") })).toEqual({ ok: false, reason: "not_allowed" });
+
+    // The same capture id in another session is another source.
+    const twin = reference("a").replace("session-1", "session-2");
+    await expect(openSource(w.ports(), { note_id: first.note_id, rev: 1, reference: twin })).rejects.toThrow("without that source");
+    await expect(save(w, { body: "x", from_note: first.note_id, from_rev: 1, from_reference: twin })).rejects.toThrow("Nothing was saved");
+    // A wording from before sources had a place shows the one it was saved with.
+    expect(sourcesOf({ source: first.sources[0]! })).toEqual(first.sources);
 
     const reads = w.state.reads;
     const typed = await save(w, { body: reference("a"), case_ref: CASE });
@@ -249,12 +256,12 @@ describe("a note as a document with lineage (#81)", () => {
     const w = world();
     const input = (await commitSourceSave(w.ports(), await confirm(w.ports()))).note;
     const from = { from_note: input.note_id, from_rev: 1 };
-    const derived = await save(w, { body: "In my own words", from_capture: "capture-a", ...from });
-    expect(derived).toMatchObject({ rev: 1, sources: [], derived_from: { note_id: input.note_id, rev: 1, capture_ref: "capture-a" } });
+    const derived = await save(w, { body: "In my own words", from_reference: reference("a"), ...from });
+    expect(derived).toMatchObject({ rev: 1, sources: [], derived_from: { note_id: input.note_id, rev: 1, reference: reference("a") } });
     expect((await save(w, { note_id: derived.note_id, expected_rev: 1, body: "Better words" })).derived_from).toEqual(derived.derived_from!);
     const before = await w.effects();
     for (const wrong of [
-      { body: "x", ...from, from_rev: 2 }, { body: "x", ...from, from_note: "note:none" }, { body: "x", ...from, from_capture: "capture-b" }, { body: "x", from_note: input.note_id }, { body: "x", from_capture: "capture-a" },
+      { body: "x", ...from, from_rev: 2 }, { body: "x", ...from, from_note: "note:none" }, { body: "x", ...from, from_reference: reference("b") }, { body: "x", from_note: input.note_id }, { body: "x", from_reference: reference("a") },
       { body: "x", note_id: derived.note_id, expected_rev: 2, ...from },
     ]) await expect(save(w, wrong)).rejects.toThrow("Nothing was saved");
     await expect(saveNote(w.store, { tenant: me.tenant, operator: "someone-else", input: { body: "x", ...from }, now: new Date(), timeZone: "UTC" })).rejects.toThrow("Nothing was saved");
