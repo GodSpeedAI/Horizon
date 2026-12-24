@@ -36,6 +36,7 @@ function readKey(path: string): { readonly token: string; readonly writtenAt: nu
 export const CONNECTION_COLLECTION = "horizon-source-connections";
 
 const DESK_OWNER = "desk-owner";
+const OPERATORS_COLLECTION = "identity-operators";
 type Who = { readonly tenant: string; readonly operator: string };
 const same = (a: Who, b: Record<string, unknown>): boolean => a.tenant === b.tenant && a.operator === b.operator;
 
@@ -43,7 +44,9 @@ const same = (a: Who, b: Record<string, unknown>): boolean => a.tenant === b.ten
 export async function noteDeskOwner(store: DurableStore, who: Who, now: Date): Promise<void> {
   const row = await store.getRecord(CONNECTION_COLLECTION, DESK_OWNER);
   if (row !== undefined && same(who, row.value)) return;
-  await store.commit({ appends: [], records: [{ collection: CONNECTION_COLLECTION, id: DESK_OWNER, expectedVersion: row?.version ?? 0, value: { ...who, since: row === undefined ? 0 : now.getTime() } }] });
+  // The first start that keeps this record. Whoever else the store knows as its operator may have connected Workbench before.
+  const others = row === undefined && (await store.listRecords(OPERATORS_COLLECTION, {})).length > 1;
+  await store.commit({ appends: [], records: [{ collection: CONNECTION_COLLECTION, id: DESK_OWNER, expectedVersion: row?.version ?? 0, value: { ...who, since: row === undefined && !others ? 0 : now.getTime() } }] });
 }
 
 /**

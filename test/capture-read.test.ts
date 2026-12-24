@@ -69,3 +69,14 @@ test("a key written for another operator or tenant is not used, even one nobody 
     later += 60_000;
   }
 });
+
+test("the first start that records the owner trusts no older key when the store knows another operator", async () => {
+  const written = 1_000;
+  for (const [operators, trusted] of [[["op-1"], true], [["op-0", "op-1"], false]] as const) {
+    const fresh = createMemoryStore();
+    for (const operatorId of operators) await fresh.commit({ appends: [], records: [{ collection: "identity-operators", id: operatorId, expectedVersion: 0, value: { operatorId } }] });
+    await noteDeskOwner(fresh, me, new Date(2_000));
+    expect(await ownsCaptureKey(fresh, me, written)).toBe(trusted);
+    expect(await ownsCaptureKey(fresh, me, 3_000)).toBe(true);
+  }
+});
