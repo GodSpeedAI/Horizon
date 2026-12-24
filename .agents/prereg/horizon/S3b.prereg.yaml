@@ -1,0 +1,35 @@
+preregistration:
+  id: HORIZON-PREREG-S3B-1
+  task: "T28 (issue #82)"
+  title: "Save and review a connection between two work items"
+  recorded_at: "2026-12-24"
+  recorded_before_artifacts: true
+  revision: 1
+  status: "written before the code. A run counts from a clean checkout at the commit its evidence names."
+  claim: "A change of a connected item is shown within what its owner can compare, and never as a verdict."
+  requirements: [REQ-DESK-005]
+  design:
+    endpoints: "two different notes on one case, chosen one after the other"
+    basis: "for each endpoint the exact wording, and within it the whole note, one passage, or one source. It stays until a person adopts another."
+    rule: "Exact words only. The same wording or words: unchanged. The chosen passage found once, word for word: no relevant change. Every other passage unchanged and in place: the chosen one changed. Anything else: cannot be matched."
+    follow: "off at first. Offered only when both scopes are a note or a passage. Off, nothing is compared until asked. A source is an observation that does not change; it is compared only with a source of the same note that the person chooses."
+    assessment: "holds, material change or contradiction, only as the person's own, with who, when and for which wordings"
+  runs: "one journey by pointer and one by keyboard in Chromium, with a restart; the domain and store tests hold the remaining cases"
+  success_oracles:
+    - "Two items and a label are chosen and saved by pointer and by keyboard; one connection is stored."
+    - "Details shows the words reviewed and the words now for each side."
+    - "A small change of the chosen passage, a large edit elsewhere in the note, a passage that cannot be matched and an item that is not available each show their own words."
+    - "The basis is the same after refresh, after edits and after a restart, until it is adopted; adopting names the wordings that were on the screen."
+    - "A contradiction appears only after the person says so, with who and when; after a later edit it is shown as judged for the earlier wording."
+    - "Removing the connection stays after a reload, and notes, revisions and sources are byte-identical before and after connecting, reviewing and removing."
+  failure_oracles:
+    - "Choosing the first item, cancelling, or moving notes next to each other stores nothing."
+    - "A note connected to itself, one not on the case, a wording or passage that does not exist, and an empty or long label are refused."
+    - "Of two saves over the same revision, the second is refused and what is stored is shown."
+    - "With a source on either side Follow changes is not offered, and it is refused when asked for."
+    - "No condition is told by color alone, and none says that something is true or verified."
+  stop_rule: "An oracle that is not observed fails the run. The evidence is kept and no oracle is edited."
+  verification:
+    commands: ["just gate-t28"]
+    evidence: ".agents/evidence/horizon/T28/, with a MANIFEST.sha256"
+    independent_confirmation: "An agent that wrote none of the change repeats the journeys and reads the store."
