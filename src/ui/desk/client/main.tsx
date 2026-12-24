@@ -133,7 +133,8 @@ function initial(): UiState {
 
 function focusTarget(focus: string): HTMLElement | null {
   if (focus === "composer") return document.getElementById("composer-input");
-  if (focus === "list") return document.querySelector<HTMLElement>('[data-focus="list"]');
+  // A case board has its own items instead of a list. There is always somewhere to go, so no box holds the keyboard.
+  if (focus === "list") return document.querySelector<HTMLElement>('[data-focus="list"]') ?? document.querySelector<HTMLElement>('.board [aria-pressed="true"]') ?? document.getElementById("view-heading");
   if (focus === "heading") return document.querySelector<HTMLElement>(".view h1");
   if (focus === "decision") return document.querySelector<HTMLElement>("#decision-preview [data-autofocus]") ?? document.getElementById("decision-preview");
   if (focus.startsWith("layer:")) return document.querySelector<HTMLElement>(`#layer-${focus.slice(6)} [data-autofocus], #layer-${focus.slice(6)} button`);
@@ -380,7 +381,9 @@ function App() {
           break;
         }
         case "escape":
-          dispatch({ type: "escape" });
+          dispatch({ type: "escape", writing: target?.id === "composer-input" });
+          // Asked for the same place as last time, the focus would not move by itself.
+          if (target?.id === "composer-input") requestAnimationFrame(() => { if ((document.activeElement === target || document.activeElement === document.body) && latest.current.layers.length === 0) focusTarget(latest.current.focus)?.focus(); });
           break;
         case "keys-help":
           dispatch({ type: "open-layer", kind: "keys" });

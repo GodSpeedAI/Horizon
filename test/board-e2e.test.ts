@@ -154,6 +154,13 @@ describe.skipIf(binary === null)("a case arrangement in the browser", () => {
         await box.press("Enter");
         await page.locator(".board-waiting").getByText("Written at the board").waitFor({ timeout: 10_000 });
 
+        // Esc leaves the writing box, each time, for the item worked on. An open edit in Details stays.
+        for (let i = 0; i < 2; i += 1) {
+          await box.focus();
+          await page.keyboard.press("Escape");
+          await page.waitForFunction(() => document.activeElement?.hasAttribute("data-board-item"), undefined, { timeout: 5_000 });
+        }
+
         // A change from elsewhere during a move: the move goes on, and dropping it is refused with the present arrangement.
         await item("Alpha").focus();
         await page.keyboard.press("m");

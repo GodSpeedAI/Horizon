@@ -236,7 +236,8 @@ export type Action =
   | { readonly type: "select"; readonly id: string | null }
   | { readonly type: "compose"; readonly on: boolean }
   | { readonly type: "open-layer"; readonly kind: LayerKind }
-  | { readonly type: "escape" }
+  /** `writing`: the key was pressed in the writing box. Without it, the last focus asked for is taken. */
+  | { readonly type: "escape"; readonly writing?: boolean }
   | { readonly type: "focus"; readonly target: string }
   | { readonly type: "mode"; readonly mode: Mode }
   | { readonly type: "cycle-mode" }
@@ -305,8 +306,9 @@ export function deskReducer(ui: UiState, action: Action): UiState {
         return { ...ui, layers: ui.layers.slice(0, -1), focus: top.returnFocus };
       }
       if (ui.decision !== null) return { ...ui, decision: null, focus: "list" };
+      // Leaving the writing box closes nothing else.
+      if (action.writing ?? ui.focus === "composer") return { ...ui, focus: "list" };
       if (ui.editing !== null) return { ...ui, editing: null, focus: "list" };
-      if (ui.focus === "composer") return { ...ui, focus: "list" };
       return ui;
     }
     case "focus":
