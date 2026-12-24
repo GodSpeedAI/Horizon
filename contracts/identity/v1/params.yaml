@@ -81,6 +81,7 @@ operation_specific:
   horizon.decide.read: params.horizon_decide_read
   horizon.conversation.read: params.horizon_conversation_read
   horizon.draft.read: params.horizon_draft_read
+  horizon.arrangement.read: params.horizon_arrangement_read
   horizon.source.open: params.horizon_source_open
   horizon.source.receipt: params.horizon_source_receipt
   horizon.lesson.read: params.horizon_lesson_read
@@ -90,6 +91,9 @@ operation_specific:
   horizon.surface.intent.commit: params.horizon_surface_intent_commit
   horizon.note.save: params.horizon_note_save
   horizon.notebook.save: params.horizon_notebook_save
+  horizon.arrangement.place: params.horizon_arrangement_place
+  horizon.connection.save: params.horizon_connection_save
+  horizon.connection.remove: params.horizon_connection_remove
   horizon.source.prepare: params.horizon_source_prepare
   horizon.source.save: params.horizon_source_save
   horizon.draft.save: params.horizon_draft_save
@@ -232,6 +236,15 @@ schemas:
             - { name: ref, type: string }
             - { name: expected_digest, type: string }
       - { name: reason, wire: reason, type: string, optional: true, note: "Why the person decided; a reason the rules refuse is refused with the decision." }
+      - name: because
+        type: object
+        optional: true
+        object_fields:
+          - { name: case_ref, type: string }
+          - { name: connection_id, type: string }
+          - { name: rev, type: integer }
+          - { name: first_now, type: integer }
+          - { name: second_now, type: integer }
     rule: >-
       The lesson card's two decisions. The records are the versions the decision applies to: each
       with its ref and the digest the person saw. The handler drops an entry that does not carry
@@ -251,7 +264,18 @@ schemas:
             - { name: ref, type: string }
             - { name: expected_digest, type: string }
       - { name: reason, wire: reason, type: string }
+      - name: because
+        type: object
+        optional: true
+        object_fields:
+          - { name: case_ref, type: string }
+          - { name: connection_id, type: string }
+          - { name: rev, type: integer }
+          - { name: first_now, type: integer }
+          - { name: second_now, type: integer }
     rule: >-
+      `because` names the connection a proposal rests on; the server refuses when it is no longer as it was
+      shown, and refuses `because` for every other decision.
       The person marks their own step done. The reason is required: the case keeper records it
       with the completion. The records are the case version the person looked at, and the step is
       refused when that version no longer holds.
@@ -313,6 +337,15 @@ schemas:
             - { name: ref, type: string }
             - { name: expected_digest, type: string }
       - { name: reason, wire: reason, type: string, optional: true }
+      - name: because
+        type: object
+        optional: true
+        object_fields:
+          - { name: case_ref, type: string }
+          - { name: connection_id, type: string }
+          - { name: rev, type: integer }
+          - { name: first_now, type: integer }
+          - { name: second_now, type: integer }
     rule: >-
       The case keeper's own approval. The records are the preconditions the decision was taken
       under: the case keeper refuses a decision whose preconditions no longer hold.
@@ -331,6 +364,15 @@ schemas:
             - { name: ref, type: string }
             - { name: expected_digest, type: string }
       - { name: reason, wire: reason, type: string }
+      - name: because
+        type: object
+        optional: true
+        object_fields:
+          - { name: case_ref, type: string }
+          - { name: connection_id, type: string }
+          - { name: rev, type: integer }
+          - { name: first_now, type: integer }
+          - { name: second_now, type: integer }
     rule: >-
       Holding a card changes nothing the card waits for: the step keeps waiting and the person
       releases the hold when they are ready. A hold without a reason is refused, and a reason the
@@ -350,6 +392,15 @@ schemas:
             - { name: ref, type: string }
             - { name: expected_digest, type: string }
       - { name: reason, wire: reason, type: string, optional: true }
+      - name: because
+        type: object
+        optional: true
+        object_fields:
+          - { name: case_ref, type: string }
+          - { name: connection_id, type: string }
+          - { name: rev, type: integer }
+          - { name: first_now, type: integer }
+          - { name: second_now, type: integer }
     rule: >-
       Releasing a hold puts the card back under Needs you. A card that is not on hold is refused.
       The decision route carries one body, so the release carries the same fields the other
@@ -371,6 +422,15 @@ schemas:
             - { name: ref, type: string }
             - { name: expected_digest, type: string }
       - { name: reason, wire: reason, type: string, optional: true }
+      - name: because
+        type: object
+        optional: true
+        object_fields:
+          - { name: case_ref, type: string }
+          - { name: connection_id, type: string }
+          - { name: rev, type: integer }
+          - { name: first_now, type: integer }
+          - { name: second_now, type: integer }
     alias_rule: >-
       The choice is fixed by the operation ID: `approval.approve` fixes `accept` and
       `approval.reject` fixes `reject`. A disagreeing value is refused rather than honoured.
@@ -863,9 +923,61 @@ schemas:
       - { name: note_id, type: string, optional: true }
       - { name: expected_rev, type: integer, optional: true }
       - { name: shared_with_agents, type: boolean, optional: true }
+      - { name: from_note, type: string, optional: true }
+      - { name: from_rev, type: integer, optional: true }
+      - { name: from_reference, type: string, optional: true }
+      - { name: new_id, type: string, optional: true }
     rule: >-
       A note save edits the caller's own note. `note_id` is present when the save edits an
       existing note; `shared_with_agents` is the person's own choice and defaults to no.
+      `from_note` and `from_rev` name what a new note is written from, `from_reference` one source of it;
+      an edit with any of them is refused. `new_id` is chosen by the form for a new note, so that asking
+      again after a lost answer finds that note and writes no second one.
+  params.horizon_arrangement_read:
+    fields:
+      - { name: case_ref, type: string }
+    rule: >-
+      Names one case the caller may open.
+  params.horizon_arrangement_place:
+    fields:
+      - { name: case_ref, type: string }
+      - { name: note_id, type: string }
+      - { name: column, type: integer, nullable: true }
+      - { name: index, type: integer }
+      - { name: expected_rev, type: integer }
+    rule: >-
+      Places one note of the case, counted without the note itself. `column` null takes it off the
+      arrangement. `expected_rev` is the arrangement revision the caller saw; any other refuses the move.
+  params.horizon_connection_save:
+    fields:
+      - { name: case_ref, type: string }
+      - { name: connection_id, type: string }
+      - { name: expected_rev, type: integer }
+      - { name: label, type: string, optional: true }
+      - { name: follow, type: boolean }
+      - { name: assessment, type: string }
+      - { name: first_note, type: string }
+      - { name: first_rev, type: integer }
+      - { name: first_passage, type: integer, optional: true }
+      - { name: first_reference, type: string, optional: true }
+      - { name: second_note, type: string }
+      - { name: second_rev, type: integer }
+      - { name: second_passage, type: integer, optional: true }
+      - { name: second_reference, type: string, optional: true }
+    rule: >-
+      Connects two different notes of one case, or reviews that connection. `connection_id` is chosen by the
+      screen for a new one, so asking again after a lost answer makes no second one and brings none back.
+      `label` is needed for a new one and stays as it is when left out.
+      Each side names an exact revision and at most one passage or one source of it. `expected_rev` is the
+      connection revision the caller saw, 0 for a new one. `follow` is refused with a source on either side.
+      `assessment` is none, holds, material or contradicts, and is the caller's own.
+  params.horizon_connection_remove:
+    fields:
+      - { name: case_ref, type: string }
+      - { name: connection_id, type: string }
+      - { name: expected_rev, type: integer }
+    rule: >-
+      Removes one connection of the caller. No note and no source changes.
   params.horizon_source_prepare:
     fields:
       - { name: reference, type: string }
@@ -889,8 +1001,10 @@ schemas:
     fields:
       - { name: note_id, type: string }
       - { name: rev, type: integer }
+      - { name: reference, type: string, optional: true }
     rule: >-
-      Names one revision of the caller's own note. The source is the one that revision was saved with.
+      Names one revision of the caller's own note and one source of it; without `reference`, the
+      source that revision was saved with.
   params.horizon_source_receipt:
     fields:
       - { name: confirmation_id, type: string }

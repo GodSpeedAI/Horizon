@@ -3,12 +3,13 @@
  * The desk layout (design 5.1): status bar, left column, the open view, inspector and composer.
  * `Desk` only draws what `ui` holds; every change goes through `dispatch`, so nothing an agent sends can move the reader.
  */
+import type { Because } from "../../domain/connection.ts";
 import { CompositionWorkspace, PaneHeader, ResizeHandle, useDeviceFiles, type ViewerRequest, type FileSelection } from "@godspeedai/cognate-ui-astryx/composition";
 import { DeskFiles } from "./DeskFiles.tsx";
 import { PanelCard } from "./Panels.tsx";
 import type { SandboxedAppProps } from "../apps/SandboxedApp.tsx";
 import { useEffect, useState, type ReactNode } from "react";
-import type { Action, UiState } from "./attention.ts";
+import { workView, type Action, type UiState } from "./attention.ts";
 import { confirmOffReason } from "./Preview.tsx";
 import type { RemoteIo } from "./RemotePanel.tsx";
 import type { SaveLabel } from "./LabelControl.tsx";
@@ -21,6 +22,8 @@ import { Inspector } from "./Inspector.tsx";
 import { KEY_TABLE } from "./keys.ts";
 import { Nav } from "./Nav.tsx";
 import { VIEWS, dayLabel, type ViewId } from "./model.ts";
+import { Elastic } from "./Elastic.tsx";
+import { CaseBoard, keepPlace } from "./CaseBoard.tsx";
 import { RevisionList, type NoteIo, type OpenLink } from "./NoteEditor.tsx";
 import { StatusBar } from "./StatusBar.tsx";
 import { Decide } from "./views/Decide.tsx";
@@ -35,6 +38,8 @@ export interface DecideInput {
   readonly preview_code: string;
   readonly records: readonly RecordPin[];
   readonly reason: string;
+  /** Set when a connection led to this decision. */
+  readonly because?: Because;
 }
 
 export interface DeskIo extends NoteIo, InspectIo {
@@ -129,7 +134,7 @@ export function Desk(props: DeskProps): ReactNode {
     if (open === null || card === undefined || confirmOffReason(card, open) !== null) return;
     dispatch({ type: "decision-busy" });
     void io
-      .decide({ card_id: card.id, choice: open.choice, preview_code: open.code, records: open.records, reason: open.reason })
+      .decide({ card_id: card.id, choice: open.choice, preview_code: open.code, records: open.records, reason: open.reason, ...(open.because === undefined ? {} : { because: open.because.on }) })
       .then((result) => dispatch({ type: "decision-result", ok: result.ok, message: result.message }));
   };
   const release = (cardId: string): void => {
@@ -143,10 +148,11 @@ export function Desk(props: DeskProps): ReactNode {
     if (kind === "day") dispatch({ type: "day", day: ref === data?.today ? null : ref });
     else dispatch({ type: "select", id: kind === "case" || kind === "note" ? ref : `${kind}:${ref}` });
   };
-  const viewProps = { ui, data, dispatch, onLink, ...(props.apps === undefined ? {} : { apps: props.apps }) };
-  const view: Record<ViewId, ReactNode> = {
+  // What lies under the open conversation is drawn as it was left.
+  const centre = ui.view === "conversation" && ui.beneath !== null ? { ...ui, ...ui.beneath } : ui;
+  const viewProps = { ui: centre, data, dispatch, onLink, ...(props.apps === undefined ? {} : { apps: props.apps }) };
+  const view: Record<Exclude<ViewId, "conversation">, ReactNode> = {
     today: <Today {...viewProps} />,
-    conversation: <ConversationView ui={ui} dispatch={dispatch} panels={io.panels} conversation={io.conversation} onConfirm={(row) => ask(requestFor(row).words, requestFor(row).draftId)} onPreviewWords={(words) => ask(words)} />,
     explore: <Explore {...viewProps} />,
     decide: <Decide {...viewProps} confirm={confirm} release={release} {...(props.nowMs === undefined ? {} : { nowMs: props.nowMs })} />,
     work: <Work {...viewProps} saveLabel={io.saveLabel} startCase={io.startCase} />,
@@ -167,7 +173,9 @@ export function Desk(props: DeskProps): ReactNode {
   const tabs=["Context","Changes","Inspector",...(!presenting?["Files"]:[]),"Config"].map(id=>({id,label:id,
     icon:<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d={["M12 2a10 10 0 1 1-.01 0M12 10v7M12 6v2","M5 4v14m0-6c9 0 13 1 13-7M2 18h6v4H2zM15 2h6v4h-6z","M4 3h16v18H4zM8 8h8M8 12h8M8 16h5","M2 5h8l2 3h10v12H2z","M3 6h18M3 12h18M3 18h18M7 3v6M16 9v6M9 15v6"][["Context","Changes","Inspector","Files","Config"].indexOf(id)]}/></svg>}));
   const selected=presenting && tab==="Files"?"Inspector":tab;
-  const closePane=()=>{show(false);expand(false)};
+  // From Details back to the item it was opened from, when the person works on a case.
+  const backToBoard=()=>document.querySelector<HTMLElement>('.board [data-board-item][aria-pressed="true"]')?.focus();
+  const closePane=()=>{show(false);expand(false);backToBoard()};
   const history = data?.selected?.history ?? [];
   return (
     <div className="desk" data-presenting={data?.status.presenting ? "on" : "off"} data-setup={data?.status.setup ?? "none"}>
@@ -189,10 +197,12 @@ export function Desk(props: DeskProps): ReactNode {
           </div>
           {compose && data && !data.status.presenting ? <CompositionWorkspace openFile={(path,resource)=>{go("Files");reveal({path,resource})}} fileSelection={excerpt} reveal={passage=>{go("Files");reveal({passage})}} endpoint={{url:"/desk/notebooks",principal:data.status.owner}} scope={"desk:"+data.status.org} onDiscuss={words=>ask(words)}
             proposals={(data.panels?.open??[]).flatMap(panel=>panel.blocks.flatMap(block=>block.kind==="text"?[{source:panel.id+"/"+block.id,text:block.text}]:[]))}
-            sources={[...(data.panels?.open??[]).map(panel=>({id:"panel:"+panel.id,label:panel.title,view:<PanelCard panel={panel} io={io.panels} presenting={data.status.presenting}/>})),...data.notes.map(n=>({id:n.note_id,label:n.body.slice(0,48),view:<button onClick={()=>onLink("note",n.note_id)}>{n.body}</button>}))]}/> : view[ui.view]}
-          <Composer ui={ui} dispatch={dispatch} io={io} request={request} />
+            sources={[...(data.panels?.open??[]).map(panel=>({id:"panel:"+panel.id,label:panel.title,view:<PanelCard panel={panel} io={io.panels} presenting={data.status.presenting}/>})),...data.notes.map(n=>({id:n.note_id,label:n.body.slice(0,48),view:<button onClick={()=>onLink("note",n.note_id)}>{n.body}</button>}))]}/> : ui.board !== null && io.board ? <CaseBoard key={`${ui.board} ${data?.status.presenting === true}`} caseRef={ui.board} io={io.board} details={ui.selection} connection={ui.connection} onConnection={(view) => dispatch({ type: "connection", view })} onDetails={(id) => dispatch({ type: "select", id })} onLeave={() => { keepPlace(null); dispatch({ type: "board", case_ref: null }); }} /> : view[workView(ui) as Exclude<ViewId, "conversation">]}
+          <Elastic open={ui.view === "conversation"} back={ui.focus === "kept"} onClose={() => dispatch({ type: "close-conversation" })} conversation={<ConversationView ui={ui} dispatch={dispatch} panels={io.panels} conversation={io.conversation} onConfirm={(row) => ask(requestFor(row).words, requestFor(row).draftId)} onPreviewWords={(words) => ask(words)} />}>
+            <Composer ui={ui} dispatch={dispatch} io={io} request={request} />
+          </Elastic>
         </main>
-        <section id="secondary" aria-label="Secondary workspace" hidden={!visible} className={expanded?"desk-pane source-max":"desk-pane"}>
+        <section id="secondary" tabIndex={-1} aria-label="Secondary workspace" onKeyDown={(event)=>{if(event.key==="Escape" && ui.board!==null && ui.editing===null && ui.layers.length===0){event.stopPropagation();backToBoard()}}} hidden={!visible} className={expanded?"desk-pane source-max":"desk-pane"}>
           {!expanded && <ResizeHandle edge="left" label="Resize inspector" controls="secondary" min={290} max={typeof window==="undefined"?840:Math.max(290,window.innerWidth-620)} value={width} defaultValue={392} onChange={resize}/>}
           <PaneHeader tabs={tabs} tab={selected} selectTab={selectTab} expanded={expanded} onExpand={()=>expand(!expanded)} closeInspector={closePane}/>
           <div id="inspector-panel" role="tabpanel" aria-labelledby={"inspector-tab-"+selected}>

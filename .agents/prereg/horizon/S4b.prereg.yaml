@@ -1,0 +1,32 @@
+preregistration:
+  id: HORIZON-PREREG-S4B-1
+  task: "T30 (issue #84)"
+  title: "Act on a case condition through the existing human confirmation"
+  recorded_at: "2026-12-24"
+  recorded_before_artifacts: true
+  revision: 1
+  status: "written before the code. A run counts from a clean checkout at the commit its evidence names."
+  claim: "A reviewed connection can lead to completing a waiting human step, and it is the same act as completing that step directly."
+  requirements: [REQ-DESK-007]
+  design:
+    condition: "one connection of the case, at the revision and with the wordings on the screen"
+    proposal: "held on the screen only. It opens the existing decision of one waiting human step with a reason that the person can change. It is not a second way to decide."
+    recheck: "when it is asked for and again when it is confirmed, the server compares the connection and its wordings with those of the proposal, and the step with the version that was shown"
+    evidence: "a completed step is what the case keeper recorded. Whether the case is settled is the owner's own answer and is never derived from the completion."
+  runs: "one journey by pointer and one by keyboard in Chromium against a scripted case keeper and a real terminal confirmation; store and route tests hold the remaining cases"
+  success_oracles:
+    - "Before confirmation the screen names the case, the step, the effect and the condition; the reason can be changed."
+    - "Without the terminal code nothing reaches the case keeper. With it the keeper gets one completion."
+    - "The completion sent from a proposal equals the one sent directly for the same step and reason, apart from its request id."
+    - "After a lost answer the outcome is read from the keeper: a completion that landed is not sent again, and one that did not land can be sent."
+    - "After the completion the unsettled result is shown as unsettled."
+  failure_oracles:
+    - "Declining sends nothing and stores nothing."
+    - "A proposal whose connection was changed, removed or whose notes have a newer wording is refused, also between code and confirmation."
+    - "A step of another case, a step that is gone, a changed case and an agent credential are refused."
+    - "Without a case keeper, or without a waiting step, no proposal is offered and the reason is said."
+  stop_rule: "An oracle that is not observed fails the run. The evidence is kept and no oracle is edited."
+  verification:
+    commands: ["just gate-t30"]
+    evidence: ".agents/evidence/horizon/T30/, with a MANIFEST.sha256"
+    independent_confirmation: "An agent that wrote none of the change repeats the journeys."

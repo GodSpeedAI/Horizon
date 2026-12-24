@@ -6,7 +6,8 @@
  */
 import { randomUUID } from "node:crypto";
 import type { DurableStore, Json, RecordWrite, StoredRecord } from "@godspeedai/cognate-events";
-import { checkNote, type NoteLink } from "../domain/note.ts";
+import { checkNote, type NoteLink, NO_INPUT_MESSAGE, type Derivation } from "../domain/note.ts";
+import { sourceAt, sourcesOf, withSource } from "../domain/document.ts";
 import type { PinnedSource } from "../domain/source.ts";
 
 export const NOTE_COLLECTION = "horizon-notes";
@@ -24,6 +25,8 @@ export interface NoteRecord {
   readonly head_rev: number;
   /** The person marked this note as readable by agents. Missing means no. */
   readonly shared_with_agents?: boolean;
+  /** Set once, when the note is first written. */
+  readonly derived_from?: Derivation;
 }
 
 export interface NoteRevision {
@@ -36,6 +39,8 @@ export interface NoteRevision {
   readonly tags: readonly string[];
   /** The Workbench paragraph this wording was saved with: ids and digest, never its words. */
   readonly source?: PinnedSource;
+  /** Every source confirmed for the note up to this wording, in the order they came. */
+  readonly sources?: readonly PinnedSource[];
 }
 
 export interface NoteView {
@@ -51,6 +56,8 @@ export interface NoteView {
   readonly cases: readonly string[];
   readonly tags: readonly string[];
   readonly links: readonly NoteLink[];
+  readonly sources: readonly PinnedSource[];
+  readonly derived_from?: Derivation;
   readonly source?: PinnedSource;
   /** True only when the person marked the note as shared with agents. */
   readonly shared_with_agents?: boolean;
@@ -103,6 +110,17 @@ export async function saveNote(store: DurableStore, options: SaveNoteOptions): P
   return planned.view;
 }
 
+export const SAVED_BEFORE_WORDS = "This note was already saved, with the words you had then. Press Save again to save these words as another note, or Cancel.";
+
+/** The note an earlier request with the same `new_id` wrote, when its answer was lost. Null: there is none, so it is saved now. */
+export async function savedBefore(store: DurableStore, who: Who, input: unknown): Promise<NoteView | "other words" | null> {
+  const checked = checkNote(input);
+  if (!checked.ok || checked.new_id === null) return null;
+  const note = await getNote(store, who, `note:${checked.new_id}`, 1);
+  if (note === null) return null;
+  return note.body === checked.body && JSON.stringify(note.derived_from ?? null) === JSON.stringify(checked.from) ? note : "other words";
+}
+
 /** Everything one save writes, for a caller that commits more with it. Nothing is stored here. */
 export async function planNote(store: DurableStore, options: SaveNoteOptions): Promise<PlannedNote> {
   const checked = checkNote(options.input);
@@ -116,6 +134,7 @@ export async function planNote(store: DurableStore, options: SaveNoteOptions): P
   let previousTags: readonly string[] = [];
   let rev = 1;
   let source = options.source;
+  let sources = withSource([], options.source);
   if (checked.note_id !== null) {
     const row = await store.getRecord(NOTE_COLLECTION, noteKey(checked.note_id));
     if (row === undefined || !mine(who, row.value)) throw new NoteRefused("That note could not be found.");
@@ -126,12 +145,18 @@ export async function planNote(store: DurableStore, options: SaveNoteOptions): P
     previousTags = previous?.tags ?? [];
     if (checked.expected_rev === null ? previous?.source !== undefined : checked.expected_rev !== head.head_rev) throw new NoteRefused(NOTE_CHANGED_WORDS);
     source ??= previous?.source;
+    sources = withSource(previous === undefined ? [] : sourcesOf(previous), options.source);
     note = { ...head, case_ref: head.case_ref ?? checked.case_ref, head_rev: rev, shared_with_agents: checked.shared_with_agents ?? head.shared_with_agents ?? false };
   } else {
-    note = { note_id: `note:${randomUUID()}`, tenant: who.tenant, operator: who.operator, created_at: at, day: dayInZone(options.now, options.timeZone), case_ref: checked.case_ref, head_rev: 1, shared_with_agents: checked.shared_with_agents ?? false };
+    if (checked.from !== null) {
+      const input = await getNote(store, who, checked.from.note_id, checked.from.rev);
+      const { reference } = checked.from;
+      if (input === null || (reference !== undefined && sourceAt(reference, input.sources) === undefined)) throw new NoteRefused(NO_INPUT_MESSAGE);
+    }
+    note = { note_id: `note:${checked.new_id ?? randomUUID()}`, tenant: who.tenant, operator: who.operator, created_at: at, day: dayInZone(options.now, options.timeZone), case_ref: checked.case_ref, head_rev: 1, shared_with_agents: checked.shared_with_agents ?? false, ...(checked.from === null ? {} : { derived_from: checked.from }) };
   }
   records.push({ collection: NOTE_COLLECTION, id: noteKey(note.note_id), expectedVersion: noteVersion, value: asJson(note) });
-  const revision: NoteRevision = { note_id: note.note_id, rev, body: checked.body, author: who.operator, at, links: checked.links, tags: checked.tags, ...(source === undefined ? {} : { source }) };
+  const revision: NoteRevision = { note_id: note.note_id, rev, body: checked.body, author: who.operator, at, links: checked.links, tags: checked.tags, ...(source === undefined ? {} : { source }), ...(sources.length === 0 ? {} : { sources }) };
   records.push({ collection: NOTE_REVISION_COLLECTION, id: revisionKey(note.note_id, rev), expectedVersion: 0, value: asJson(revision) });
 
   const place = async (kind: "day" | "case", ref: string): Promise<void> => {
@@ -187,6 +212,8 @@ function viewOf(note: NoteRecord, revision: NoteRevision, cases: readonly string
     tags: revision.tags,
     links: revision.links,
     ...(revision.source === undefined ? {} : { source: revision.source }),
+    sources: sourcesOf(revision),
+    ...(note.derived_from === undefined ? {} : { derived_from: note.derived_from }),
     shared_with_agents: note.shared_with_agents === true,
   };
 }

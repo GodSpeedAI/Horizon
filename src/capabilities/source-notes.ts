@@ -3,6 +3,7 @@
  * destination and keeps what was shown; `commitSourceSave` saves exactly that, once. The note revision, its
  * pin, placements, tags, the activity entry and the receipt are one commit. No model is called.
  */
+import { sourceAt } from "../domain/document.ts";
 import { createHash, randomUUID } from "node:crypto";
 import type { DurableStore, Json } from "@godspeedai/cognate-events";
 import { z } from "zod";
@@ -49,6 +50,8 @@ export const SourceOpenInput = z
   .object({
     note_id: z.string().min(1).max(100),
     rev: z.number().int().min(1),
+    /** Which source of that revision. Without it, the one the revision was saved with. */
+    reference: z.string().min(1).max(900).optional(),
   })
   .strict();
 export const SourceReceiptInput = z
@@ -203,10 +206,12 @@ export async function openSource(ports: SourcePorts, input: unknown): Promise<So
   if (!asked.success) throw new NoteRefused("That note could not be found.");
   const note = await getNote(ports.store, ports.who, asked.data.note_id, asked.data.rev);
   if (note === null) throw new NoteRefused("That note could not be found.");
-  if (note.source === undefined) throw new NoteRefused("This wording was saved without a source.");
+  const { reference } = asked.data;
+  const pin = reference === undefined ? note.source : sourceAt(reference, note.sources);
+  if (pin === undefined) throw new NoteRefused(reference === undefined ? "This wording was saved without a source." : "This wording was saved without that source.");
   const open = await Promise.all(note.cases.map((ref) => ports.caseOf(ref)));
   if (open.every((found) => found === null)) throw new NoteRefused("This note is not on a case you can open, so its source is not shown.");
-  return ports.read(note.source);
+  return ports.read(pin);
 }
 
 /** Gives an answer that holds a source only when it may be shown before and after the asking: presenting may begin in between. */

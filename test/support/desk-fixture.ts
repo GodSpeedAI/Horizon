@@ -4,6 +4,7 @@ import { partsOf, sourcesOf } from "../../src/ui/desk/model.ts";
 
 export const note = (n: number, over: Partial<NoteView> = {}): NoteView => ({
   note_id: `note:n${n}`,
+  sources: [],
   day: "2026-11-06",
   created_at: `2026-11-06T09:${String(n % 60).padStart(2, "0")}:00Z`,
   updated_at: `2026-11-06T09:${String(n % 60).padStart(2, "0")}:00Z`,
@@ -24,7 +25,7 @@ export function deskState(over: Partial<DeskState> = {}, notes: readonly NoteVie
     today: "2026-11-06",
     day: "2026-11-06",
     timezone: "UTC",
-    status: { org: "local:h:testing", owner: "[\"h\",\"me\"]", setup: "testing", rules: "horizon@01dc0671", openCase: null, waiting: 0, parts: health.parts, keyWarning: health.keyWarning, presenting: false },
+    status: { org: "local:h:testing", owner: "[\"h\",\"me\"]", setup: "testing", rules: "horizon@f7048869", openCase: null, waiting: 0, parts: health.parts, keyWarning: health.keyWarning, presenting: false },
     days: [{ day: "2026-11-06", count: notes.length }],
     cases: [],
     tags: [],

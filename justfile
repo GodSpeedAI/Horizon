@@ -1,7 +1,7 @@
 set shell := ["bash", "-uc"]
 
 domainforge_bin := env_var_or_default("DOMAINFORGE_BIN", "../domainforge/target/release/domainforge")
-world_ref := "world:horizon@sha256:01dc0671783ecf468491edd21167f72190187cdc2ac55ff68c1fb3587ce0b9cb"
+world_ref := "world:horizon@sha256:f7048869146491597cd57271e609a2dab59c754298485c12009457a52a8d2cf7"
 
 default:
     @just --list
@@ -336,7 +336,43 @@ gate-t24:
     bun run scripts/check-run-evidence.ts .agents/evidence/horizon/T24 create-pointer create-keyboard edit-pointer edit-keyboard
     @echo "gate-t24: ok — save, repeat, refusal and pin tests hold; the recorded joined runs passed and are unchanged"
 
+# T25 (#79): a case arrangement, resumed, by pointer and by keyboard. Needs a Chromium build in the Playwright cache.
+gate-t25:
+    bun run build:desk
+    bun test test/arrangement.test.ts test/board-e2e.test.ts
+    bun run scripts/check-run-evidence.ts .agents/evidence/horizon/T25 pointer keyboard
+    @echo "gate-t25: ok — placement, refusal, resume and Details oracles hold"
+
+# T26 (#80): the conversation over the work, by pointer and by keyboard. Needs a Chromium build in the Playwright cache.
+gate-t26:
+    bun run build:desk
+    bun test test/desk-conversation.test.tsx test/desk-keys.test.tsx test/composer-e2e.test.ts
+    bun run scripts/check-run-evidence.ts .agents/evidence/horizon/T26 pointer keyboard
+    @echo "gate-t26: ok — size, focus, draft and reading-position oracles hold"
+
+# T27 (#81): sources in their place, lineage, and earlier wordings with their own sources. Needs a Chromium build in the Playwright cache.
+gate-t27:
+    bun run build:desk
+    bun test test/source-notes.test.ts test/notes.test.ts test/lineage-e2e.test.ts
+    bun run scripts/check-run-evidence.ts .agents/evidence/horizon/T27 pointer keyboard
+    @echo "gate-t27: ok — revision, source, lineage and refusal oracles hold"
+
+# T28 (#82): connections, their reviewed basis, and what may be said about a change. Needs a Chromium build in the Playwright cache.
+gate-t28:
+    bun run build:desk
+    bun test test/connections.test.ts test/arrangement.test.ts test/connection-e2e.test.ts
+    bun run scripts/check-run-evidence.ts .agents/evidence/horizon/T28 pointer keyboard
+    @echo "gate-t28: ok — endpoint, basis, condition and removal oracles hold"
+
+# T30 (#84): a proposal from a connection, through the existing human confirmation. Needs a Chromium build in the Playwright cache.
+gate-t30:
+    bun run build:desk
+    bun test test/operator-terminal.test.ts test/connections.test.ts test/case-action-e2e.test.ts
+    bun run scripts/check-run-evidence.ts .agents/evidence/horizon/T30 pointer keyboard
+    @echo "gate-t30: ok — proposal, recheck, confirmation and recovery oracles hold"
+
 joined-capture-note workbench baseline out:
+    bun run build:desk
     bun run scripts/joined-capture-note.ts --workbench {{quote(workbench)}} --baseline-horizon {{quote(baseline)}} --out {{quote(out)}}
 
 # SEA-Forge gateway and Horizon runtime, two service accounts (Linux/WSL). Nothing here runs privileged

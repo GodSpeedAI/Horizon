@@ -1,13 +1,15 @@
 /** @jsxImportSource react */
 /** The right-hand column: the one selected item, where it came from and its history (design 5.1). */
+import { ConnectionDetails } from "./Connection.tsx";
 import { useState, type ReactNode } from "react";
 import type { NoteView } from "../../capabilities/notes.ts";
 import type { Action, UiState } from "./attention.ts";
 import { dayLabel, isLegacyCase, plainWords, type DeskCase, type DeskSettlement, type DeskState } from "./model.ts";
 import { SettlementEntry } from "./SettlementSurface.tsx";
 import { DEBUGGER_QUESTIONS, InspectPanel, type InspectIo } from "./Answers.tsx";
-import { SavedSource, SourceNoteForm, type SourceIo } from "./SourceNote.tsx";
-import { NoteBody, NoteEditor, TagList, type NoteIo, type OpenLink } from "./NoteEditor.tsx";
+import { hasUnsavedSource, SourceNoteForm, type SourceIo } from "./SourceNote.tsx";
+import { referenceOf } from "../../domain/document.ts";
+import { letGo, withTyped, Lineage, NoteEditor, SourcedBody, TagList, WriteFromForm, type WriteFrom, type NoteIo, type OpenLink } from "./NoteEditor.tsx";
 import { StateWord } from "./StateWord.tsx";
 import type { ConversationRow } from "./conversation-model.ts";
 import type { WorkspaceMove } from "../workspace/model.ts";
@@ -15,7 +17,7 @@ import { statusWord, sourceBadge, timeOf } from "./Conversation.tsx";
 
 export type Selected =
   | { readonly kind: "note"; readonly note: NoteView }
-  | { readonly kind: "case"; readonly case_ref: string; readonly purpose: string; readonly opened_at: string; readonly source?: DeskCase["source"]; readonly legacy?: boolean; readonly state?: string; readonly notes: readonly NoteView[]; readonly settlements?: readonly DeskSettlement[] }
+  | { readonly kind: "case"; readonly case_ref: string; readonly purpose: string; readonly opened_at: string; readonly source?: DeskCase["source"]; readonly legacy?: boolean; readonly state?: string; readonly notes: readonly NoteView[] | null; readonly settlements?: readonly DeskSettlement[] }
   | { readonly kind: "day"; readonly day: string; readonly count: number }
   | { readonly kind: "tag"; readonly name: string; readonly count: number }
   | { readonly kind: "activity"; readonly text: string; readonly at: string; readonly source: string }
@@ -38,7 +40,7 @@ export function findSelected(ui: UiState): Selected | null {
   }
   if (id.startsWith("case:")) {
     const found = data.cases.find((c) => c.case_ref === id) ?? ui.results?.cases.find((c) => c.case_ref === id);
-    return found ? { kind: "case", ...found, notes: data.status.openCase?.case_ref === id ? data.caseNotes : [] } : null;
+    return found ? { kind: "case", ...found, notes: data.status.openCase?.case_ref === id ? data.caseNotes : null } : null;
   }
   if (id.startsWith("day:")) {
     const day = id.slice(4);
@@ -68,7 +70,9 @@ export function Inspector({ ui, dispatch, io, onLink }: InspectorProps): ReactNo
   return (
     <aside className="inspector" aria-label="Inspector" data-inspector>
       <h2>Inspector</h2>
-      {selected === null ? (
+      {ui.connection !== null && io.board ? (
+        <ConnectionDetails key={ui.connection.connection_id} view={ui.connection} io={io.board} source={io.source} onChange={(view) => dispatch({ type: "connection", of: ui.connection!.connection_id, view })} onOpen={(id) => dispatch({ type: "select", id })} steps={data?.decide.cards ?? []} unread={data?.decide.notices ?? []} onPropose={(cardId, on, words) => dispatch({ type: "propose", cardId, on, words })} />
+      ) : selected === null ? (
         <p className="empty">Nothing is selected. Press J or K to move through the list, then Enter to look at an item here.</p>
       ) : selected.kind === "note" ? (
         <NoteInspector key={selected.note.note_id} note={selected.note} ui={ui} dispatch={dispatch} io={io} onLink={onLink} timeZone={timeZone} />
@@ -99,8 +103,9 @@ export function Inspector({ ui, dispatch, io, onLink }: InspectorProps): ReactNo
               )}
             </>
           )}
+          {io.board ? <p><button type="button" className="primary" onClick={() => dispatch({ type: "board", case_ref: selected.case_ref })}>Work on this case</button></p> : null}
           <h4>Notes on this case</h4>
-          {selected.notes.length === 0 ? <p className="empty">No notes on this case. While it is the open case, every note you write is also placed on it.</p> : <ul>{selected.notes.map((n) => <li key={n.note_id}>{n.body.split("\n")[0]}</li>)}</ul>}
+          {selected.notes === null ? <p className="empty">Work on this case to see its notes.</p> : selected.notes.length === 0 ? <p className="empty">No notes on this case. While it is the open case, every note you write is also placed on it.</p> : <ul>{selected.notes.map((n) => <li key={n.note_id}>{n.body.split("\n")[0]}</li>)}</ul>}
           {io.source ? <CaseSourceNote key={selected.case_ref} io={io.source} target={{ case_ref: selected.case_ref, purpose: selected.purpose }} /> : null}
         </div>
       ) : selected.kind === "day" ? (
@@ -170,7 +175,7 @@ function PinControl({ ui, dispatch, id, kind, title, content, rev }: { readonly 
 }
 
 function CaseSourceNote({ io, target }: { readonly io: SourceIo; readonly target: { readonly case_ref: string; readonly purpose: string } }): ReactNode {
-  const [state, setState] = useState<"closed" | "open" | "saved">("closed");
+  const [state, setState] = useState<"closed" | "open" | "saved">(hasUnsavedSource(null, target.case_ref) ? "open" : "closed");
   if (state === "open") return <SourceNoteForm io={io} note={null} cases={[target]} onDone={(saved) => setState(saved === null ? "closed" : "saved")} />;
   return (
     <p>
@@ -181,18 +186,31 @@ function CaseSourceNote({ io, target }: { readonly io: SourceIo; readonly target
 
 function NoteInspector({ note, ui, dispatch, io, onLink, timeZone }: { readonly note: NoteView; readonly ui: UiState; readonly dispatch: (a: Action) => void; readonly io: NoteIo; readonly onLink: OpenLink; readonly timeZone: string}): ReactNode {
   const title = note.body.split("\n").find((l) => l.trim() !== "")?.slice(0, 60) ?? "Note";
-  const [sourcing, setSourcing] = useState(false);
+  const [sourcing, setSourcing] = useState<boolean | { readonly reference: string; readonly words: NoteView }>(hasUnsavedSource(note));
+  const [writing, setWriting] = useState<{ readonly from: WriteFrom; readonly caseRef: string | null } | null>(null);
+  // Only what was read for this very note.
+  const read = (ui.data as DeskState | null)?.selected;
+  const input = read?.note.note_id === note.note_id ? (read.input ?? null) : undefined;
   const known = ((ui.data as DeskState | null)?.cases ?? []).filter((c) => note.cases.includes(c.case_ref));
+  // The case is chosen when the writing begins. Leaving its board later does not send the words to another one.
+  const write = (from: WriteFrom): void => setWriting({ from, caseRef: known.find((c) => c.case_ref === ui.board)?.case_ref ?? known[0]?.case_ref ?? null });
   return (
     <div data-selected="note">
       {sourcing && io.source ? (
-        <SourceNoteForm io={io.source} note={note} cases={known} onDone={() => setSourcing(false)} />
+        <SourceNoteForm io={io.source} note={sourcing === true ? withTyped(note) : sourcing.words} reference={sourcing === true ? undefined : sourcing.reference} cases={known} onDone={(saved) => {
+          setSourcing(false);
+          if (saved === null) return;
+          letGo(note.note_id, saved.body);
+          if (ui.editing !== null) dispatch({ type: "edit", id: null });
+        }} />
+      ) : writing ? (
+        <WriteFromForm from={writing.from} caseRef={writing.caseRef} io={io} onDone={(saved) => { setWriting(null); if (saved) dispatch({ type: "select", id: saved.note_id }); }} />
       ) : ui.editing === note.note_id ? (
-        <NoteEditor note={note} io={io} timeZone={timeZone} onDone={() => dispatch({ type: "edit", id: null })} />
+        <NoteEditor note={note} io={io} timeZone={timeZone} onDone={() => dispatch({ type: "edit", id: null })} onSource={io.source && known.length > 0 ? (reference, words) => setSourcing({ reference, words }) : undefined} />
       ) : (
         <>
-          <NoteBody body={note.body} onLink={onLink} />
-          {note.source && io.source ? <SavedSource key={`${note.note_id}:${note.rev}`} note={note} rev={note.rev} io={io.source} /> : null}
+          <SourcedBody note={note} onLink={onLink} io={io.source} onWriteFrom={(pin) => write({ note_id: note.note_id, rev: note.rev, reference: referenceOf(pin) })} />
+          {note.derived_from ? <Lineage from={note.derived_from} input={input} io={io.source} onLink={onLink} onOpen={(id) => dispatch({ type: "select", id })} /> : null}
           <TagList tags={note.tags} />
           <p className="muted">
             Written {dayLabel(note.day)} by {note.author}. {note.rev === 1 ? "No edits." : `${note.rev - 1} ${note.rev === 2 ? "edit" : "edits"}, every earlier wording kept.`}
@@ -206,6 +224,9 @@ function NoteInspector({ note, ui, dispatch, io, onLink, timeZone }: { readonly 
                 {note.source ? "New wording with another source" : "Give it a source"}
               </button>
             ) : null}
+            <button type="button" onClick={() => write({ note_id: note.note_id, rev: note.rev })}>
+              Write from this note
+            </button>
             <button type="button" onClick={() => dispatch({ type: "open-layer", kind: "history" })}>
               Earlier wording ({note.rev})
             </button>

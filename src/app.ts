@@ -110,10 +110,12 @@ import { answerRowOf, appendRow, discardRow, latestRow, listConversation, newRow
 import { answerEcho, cleanAgentName, MAX_WAITING_PROPOSALS, TOO_MANY_PROPOSALS, WAITING_FOR_AGENT, type ConversationRow, type RowSource, type RowStage } from "./ui/desk/conversation-model.ts";
 import { listLabels, putLabel, type RunLabel } from "./capabilities/labels.ts";
 import { CASE_COLLECTION, presentingOn, setPresenting, UI_STATE_COLLECTION } from "./capabilities/workspace-records.ts";
+import { conditionHolds, removeConnection, saveConnection } from "./capabilities/connections.ts";
+import { placeOnBoard, readBoard, type ArrangementPorts } from "./capabilities/arrangement.ts";
 import { noteDeskOwner, ownsCaptureKey, readCapture } from "./adapters/capture.ts";
 import { SOURCE_WORDS, type ReadSource } from "./domain/source.ts";
 import { commitSourceSave, openSource, whileShown, prepareSourceSave, readReceipt, type SourcePorts } from "./capabilities/source-notes.ts";
-import { NoteRefused, getNote, listCase, listDay, listDays, listTags, noteHistory, saveNote, search as searchNotes, type Who } from "./capabilities/notes.ts";
+import { NoteRefused, SAVED_BEFORE_WORDS, getNote, listCase, listDay, listDays, listTags, noteHistory, saveNote, savedBefore, search as searchNotes, type Who } from "./capabilities/notes.ts";
 import { assign as assignToAgent, assignmentApprovalOf, assignmentId, closeWorkshop, retryStep, type AssignRequest, delegateWorkshopAccess, delegatedHandoffConfigured, deriveCaseHandoff, forwardedTraceparent, handOffDelegatedStep, keyState, workshopAccess, workshopKeyToken, type Access } from "./adapters/workshop.ts";
 import { refused as attemptRefused, requestIdFor } from "./adapters/request-id.ts";
 import { checkReassign } from "./capabilities/question-rules.ts";
@@ -2189,7 +2191,7 @@ export async function createApplication(
         .map((move) => ({ id: `move:${move.intent_id}`, at: move.at as string, source: "Cases" as const, text: `${move.operation_ref}: ${move.decided.text}` }))
         .sort((a, b) => (a.at < b.at ? -1 : 1)),
       sources,
-      selected: selectedNote ? { note: selectedNote, history: await noteHistory(store, deskWho, selectedNote.note_id) } : null,
+      selected: selectedNote ? { note: selectedNote, history: await noteHistory(store, deskWho, selectedNote.note_id), input: selectedNote.derived_from ? await getNote(store, deskWho, selectedNote.derived_from.note_id, selectedNote.derived_from.rev) : null } : null,
       decide,
       home: await homeState(params, openCaseNow !== null || keeperOpen !== null, allMoves),
       panels: await panelsData(),
@@ -2491,6 +2493,7 @@ export async function createApplication(
     | { readonly kind: "awaiting_confirmation"; readonly waiting: Extract<ConsumeResult, { ok: false }> }
     | { readonly kind: "failed"; readonly status: number; readonly outcome: string; readonly message: string; readonly details?: string | null };
 
+  const CONDITION_CHANGED = "What this proposal rests on changed, so nothing was done. Cancel it, open the connection and look again.";
   async function executeDecideEffect(input: {
     readonly card: DecisionCardData;
     readonly operation: "lesson.decide" | "case.task.complete";
@@ -2502,6 +2505,8 @@ export async function createApplication(
     readonly pendingId?: string;
     /** The keeper request id captured at device-decide start, so a reconcile retry replays the same attempt. */
     readonly keeperRequestId?: string;
+    /** What a proposal rests on, and whether it is still so. */
+    readonly condition?: { readonly because: unknown; readonly holds: () => Promise<boolean> };
     readonly now: Date;
   }): Promise<DecideEffectResult> {
     const store = runtime.runtime.store;
@@ -2577,8 +2582,8 @@ export async function createApplication(
       }
     }
     if (input.source === "desk") {
-      // The code confirms this step, this version of the case and this reason. If any of them changes, a new code is needed.
-      const waiting = await confirmationGate(store, { tenant: caller.tenant, operator: caller.actor.id, operationId: "case.task.complete", params: { card_id: card.id, choice, preview_code: card.preview.code, records: card.preview.records, reason }, what: terminalText(`mark done: "${card.title}" (step ${itemId} of case ${caseId}) with the reason "${reason}"`, 500), now: clock() }, confirmationTerminal());
+      // The code confirms this step, this version of the case, this reason and the condition it rests on. If any of them changes, a new code is needed.
+      const waiting = await confirmationGate(store, { tenant: caller.tenant, operator: caller.actor.id, operationId: "case.task.complete", params: { card_id: card.id, choice, preview_code: card.preview.code, records: card.preview.records, reason, ...(input.condition === undefined ? {} : { because: input.condition.because as Json }) }, what: terminalText(`mark done: "${card.title}" (step ${itemId} of case ${caseId}) with the reason "${reason}"`, 500), now: clock() }, confirmationTerminal());
       if (!waiting.ok) return { kind: "awaiting_confirmation", waiting };
     }
     if (input.source === "device" && !reconcile) {
@@ -2590,6 +2595,11 @@ export async function createApplication(
     }
     const humanBase = `horizon:human:${caseId}:${itemId}`;
     const humanId = input.keeperRequestId ?? (await requestIdFor(store, caller.tenant, humanBase));
+    // The last thing before it is sent: reading the case and the code took time, and the condition may have changed in it.
+    if (input.condition !== undefined && !(await input.condition.holds())) {
+      await audit("refused_condition_changed");
+      return failed(409, "condition_changed", CONDITION_CHANGED);
+    }
     const result = await humanTaskComplete(caseKeeper, { case_id: caseId, item_id: itemId, justification: reason, request_id: humanId, preconditions: { records: [{ ref: pinned.ref, expected_digest: pinned.expected_digest }] } });
     if (result.kind === "stale" || result.kind === "refused") await attemptRefused(store, caller.tenant, humanBase, humanId);
     if (result.kind === "ok") {
@@ -2599,7 +2609,7 @@ export async function createApplication(
     await audit(result.kind);
     if (result.kind === "stale") return failed(409, "stale", `The case keeper refused this: ${result.words}`);
     if (input.source === "desk" && result.kind === "unreachable" && result.maybe_written) {
-      return failed(502, result.kind, "The case keeper did not answer, so the step may or may not be marked done. If its card is gone, it was done and your reason is kept. If the card still waits, press the button again and confirm with a new code. It is never applied twice.", detailsOf(result));
+      return failed(502, result.kind, "The case keeper did not answer, so the step may or may not be marked done. If its card is gone, the step no longer waits: the case shows whether it was done, and by whom. If the card still waits, press the button again and confirm with a new code. It is never applied twice.", detailsOf(result));
     }
     return failed(result.kind === "refused" ? 409 : 502, result.kind, result.words, detailsOf(result));
   }
@@ -2866,6 +2876,8 @@ export async function createApplication(
       return fail(503, "unavailable", `The identity catalog could not be loaded, so nothing was decided (${error instanceof Error ? error.message : String(error)}).`);
     }
     if (operation === null) return fail(400, "px", "That decision is not one Horizon knows. Nothing was done.");
+    // Only finishing a step can rest on a condition of the case. Any other decision naming one is refused, not carried out without it.
+    if (body.because !== undefined && choice !== "accept") return fail(400, "unreadable", "Only finishing a step can rest on a connection. Nothing was done.");
     if (choice === "release") {
       if (operation !== "decision.release") return fail(400, "px", "That decision is not one Horizon knows. Nothing was done.");
       if (card.held === null) return fail(409, "not_held", "That card is not on hold.");
@@ -2932,10 +2944,16 @@ export async function createApplication(
       return Response.json({ ok: confirmed.ok, ...(confirmed.ok ? {} : { outcome: "unconfirmed" }), message: confirmed.message, receipt: intentId }, { headers: { "cache-control": "no-store" } });
     }
 
+    // A proposal rests on a condition the person looked at. It is asked for again each time, also between the code and the decision.
+    const condition = body.because === undefined ? undefined : { because: body.because, holds: () => conditionHolds(boardPorts(), body.because, card.id) };
+    if (condition !== undefined && (operation !== "case.task.complete" || !(await condition.holds()))) {
+      await audit("refused_condition_changed");
+      return fail(409, "condition_changed", CONDITION_CHANGED);
+    }
     if (operation === "lesson.decide" || operation === "case.task.complete") {
       // The shared decide executor (#141 S4): the desk consumes the terminal-code confirmation
       // inside it; the phone path consumes its UV-confirmed pending record there instead.
-      const effect = await executeDecideEffect({ card, operation, choice, reason, sentRecords, previewCode, source: "desk", now });
+      const effect = await executeDecideEffect({ card, operation, choice, reason, sentRecords, previewCode, source: "desk", ...(condition === undefined ? {} : { condition }), now });
       if (effect.kind === "awaiting_confirmation") return awaitingDeskConfirmation(effect.waiting, confirmationPlace());
       if (effect.kind === "failed") return fail(effect.status, effect.outcome, effect.message, effect.details ?? null);
       return Response.json({ ok: true, message: effect.message }, { headers: { "cache-control": "no-store" } });
@@ -4485,6 +4503,10 @@ export async function createApplication(
       return Response.json({ ok: false, message: "That note could not be read. Try typing it again." }, { status: 400 });
     }
     try {
+      // Asked again after a lost answer: the note is there, and is neither written nor recorded a second time.
+      const before = await savedBefore(runtime.runtime.store, deskWho, body);
+      if (before === "other words") return Response.json({ ok: false, saved_before: true, message: SAVED_BEFORE_WORDS }, { status: 409 });
+      if (before !== null) return Response.json({ ok: true, note: before }, { headers: { "cache-control": "no-store" } });
       const note = await saveNote(runtime.runtime.store, { ...deskWho, input: body, now: clock(), timeZone: deskTimeZone });
       const recorded = await logRow({ source: "you", kind: "note", words: note.body, outcome: `Saved to ${note.day}.`, status: "done", refs: note.case_ref ? { case_id: note.case_ref } : {} });
       return Response.json({ ok: true, note, ...(recorded ? {} : { recorded: false, recorded_words: NOT_RECORDED_WORDS }) }, { headers: { "cache-control": "no-store" } });
@@ -4518,7 +4540,11 @@ export async function createApplication(
     read: (pin) => (options.readSource ?? ((asked) => readCapture(loaded.config.workshop, asked, async (writtenAt) => (await deskOwner, ownsCaptureKey(runtime.runtime.store, deskWho, writtenAt)))))(pin),
   });
 
-  async function deskSource(request: Request, act: (body: unknown) => Promise<Record<string, unknown>>): Promise<Response> {
+  // ---- The arrangement of a case's notes (#79). ----
+  const boardPorts = (): ArrangementPorts => ({ store: runtime.runtime.store, who: deskWho, now: clock, caseOf: sourcePorts().caseOf });
+
+  /** One JSON question from the desk, its answer or the reason there is none. */
+  async function deskJson(request: Request, act: (body: unknown) => Promise<Record<string, unknown>>): Promise<Response> {
     const headers = { "cache-control": "no-store" };
     const text = await request.text();
     if (text.length > 1_000_000) return Response.json({ ok: false, message: "That note is too large to save. Split it into smaller notes." }, { status: 413, headers });
@@ -4532,7 +4558,7 @@ export async function createApplication(
       return Response.json(await asShown({ ok: true, ...(await act(body)) }), { headers });
     } catch (error) {
       if (error instanceof NoteRefused) return Response.json({ ok: false, message: error.message }, { status: 400, headers });
-      return Response.json({ ok: false, message: "Horizon could not finish this. Press the button again: a note that was already saved is not saved twice." }, { status: 500, headers });
+      return Response.json({ ok: false, message: "Horizon could not finish this. Press the button again: what was already saved is not saved twice." }, { status: 500, headers });
     }
   }
 
@@ -4840,20 +4866,24 @@ export async function createApplication(
             return discarded.ok ? presentedJson({ ok: true, row: discarded.row }, { "cache-control": "no-store" }) : Response.json({ ok: false, message: discarded.message }, { status: discarded.status, headers: { "cache-control": "no-store" } });
           }
           if (url.pathname === "/desk/note" && request.method === "POST") return deskSaveNote(request);
-          if (url.pathname === "/desk/source/prepare" && request.method === "POST") return deskSource(request, async (body) => ({ preview: await whileShown(sourceMayShow, () => prepareSourceSave(sourcePorts(), body)) }));
+          if (url.pathname === "/desk/board/read" && request.method === "POST") return deskJson(request, async (body) => ({ board: await readBoard(boardPorts(), body) }));
+          if (url.pathname === "/desk/board/place" && request.method === "POST") return deskJson(request, async (body) => ({ board: await placeOnBoard(boardPorts(), body) }));
+          if (url.pathname === "/desk/connection/save" && request.method === "POST") return deskJson(request, async (body) => ({ connection: await saveConnection(boardPorts(), body) }));
+          if (url.pathname === "/desk/connection/remove" && request.method === "POST") return deskJson(request, async (body) => (await removeConnection(boardPorts(), body), {}));
+          if (url.pathname === "/desk/source/prepare" && request.method === "POST") return deskJson(request, async (body) => ({ preview: await whileShown(sourceMayShow, () => prepareSourceSave(sourcePorts(), body)) }));
           if (url.pathname === "/desk/source/save" && request.method === "POST") {
-            return deskSource(request, async (body) => {
+            return deskJson(request, async (body) => {
               const { receipt, note } = await commitSourceSave(sourcePorts(), body);
               return { receipt, note };
             });
           }
           if (url.pathname === "/desk/source/open" && request.method === "POST") {
-            return deskSource(request, async (body) => {
+            return deskJson(request, async (body) => {
               const read = await whileShown(sourceMayShow, () => openSource(sourcePorts(), body));
               return read.ok ? { source: read.source } : { ok: false, message: SOURCE_WORDS[read.reason] };
             });
           }
-          if (url.pathname === "/desk/source/receipt" && request.method === "POST") return deskSource(request, async (body) => ({ receipt: await readReceipt(sourcePorts(), body) }));
+          if (url.pathname === "/desk/source/receipt" && request.method === "POST") return deskJson(request, async (body) => ({ receipt: await readReceipt(sourcePorts(), body) }));
           if (url.pathname === "/desk/draft" && request.method === "GET") {
             return Response.json({ ...(await currentDraft(runtime.runtime.store, caller.tenant, caller.actor.id)), agent: deskAgent() }, { headers: { "cache-control": "no-store" } });
           }

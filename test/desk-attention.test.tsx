@@ -96,7 +96,7 @@ describe("attention rules (desk)", () => {
     // Part health is words too: a missing part never relies on colour.
     const html = draw({ ...START, data: deskState() });
     expect(html).toContain("Records: Not connected");
-    expect(html).toContain("Rulebook edition 01dc0671");
+    expect(html).toContain("Rulebook edition f7048869");
   });
 
   test("attention rule 7: a step with no record shows not recorded and counts as unchecked", () => {
@@ -208,5 +208,35 @@ describe("attention rules (desk)", () => {
     // The contradicted item stays first however the others arrive.
     const shuffled = workData([sessions[2]!, sessions[0]!, sessions[1]!].reverse());
     expect(shuffled.items[0]!.id).toBe("session:s-bad");
+  });
+});
+
+describe("what is kept and what goes (#79 to #84)", () => {
+  const view = { connection_id: "connection:1", case_ref: "case:1" } as never;
+  const onBoard: UiState = { ...START, data: deskState(), board: "case:1", connection: view };
+
+  test("words typed while a note was being saved stay in the box", () => {
+    const typed = deskReducer({ ...START, data: deskState() }, { type: "draft", text: "First. And the next" });
+    expect(deskReducer(typed, { type: "sent", was: "First." }).composer.text).toBe("First. And the next");
+    expect(deskReducer(typed, { type: "sent", was: "First. And the next" }).composer.text).toBe("");
+  });
+
+  test("without its board a connection does not stay in Details as it once was", () => {
+    expect(deskReducer(onBoard, { type: "find", q: "tide" }).connection).toBeNull();
+    expect(deskReducer(onBoard, { type: "poll", state: deskState() }).connection).toBe(view);
+  });
+
+  test("a late answer for a connection that is no longer open changes nothing", () => {
+    const late = { connection_id: "connection:2", case_ref: "case:1" } as never;
+    expect(deskReducer(onBoard, { type: "connection", of: "connection:2", view: late })).toBe(onBoard);
+    expect(deskReducer({ ...onBoard, connection: null }, { type: "connection", of: "connection:1", view }).connection).toBeNull();
+  });
+
+  test("turning Presenting on or off closes the connection and the proposal opened before", () => {
+    const before = deskState();
+    const open: UiState = { ...onBoard, decision: { cardId: "c", choice: "accept", code: "x", records: [], reason: "Secret harbour", busy: false, problem: null, because: { on: {} as never, words: "Secret harbour" } } };
+    const now = deskReducer(open, { type: "poll", state: { ...before, status: { ...before.status, presenting: !before.status.presenting } } });
+    expect([now.connection, now.decision]).toEqual([null, null]);
+    expect(deskReducer(open, { type: "poll", state: before }).decision).toBe(open.decision);
   });
 });

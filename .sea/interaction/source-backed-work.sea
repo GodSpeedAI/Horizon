@@ -72,3 +72,35 @@ export entity "SourceSaveReceipt" {
     outcome: SourceSaveOutcome
     recorded_at: timestamp
 }
+
+// A note written from one exact earlier input (S3a, REQ-DESK-004). The input is named once, at the creation of the derived note.
+export entity "NoteDerivation" {
+    key derived_note_ref: string (min_length 1)
+    input_note_ref: string
+    input_revision: string
+    input_capture_ref: ref<CaptureReference> optional
+    operator_ref: string
+    tenant_ref: string
+}
+
+// What a connected item was when a person last looked at the connection (S3b, REQ-DESK-005).
+export entity "ReviewedBasis" {
+    key basis_ref: string (min_length 1)
+    connection_ref: string
+    first_revision: string
+    second_revision: string
+    reviewed_by: string
+    reviewed_at: timestamp
+}
+
+export entity "WorkConnection" {
+    key connection_ref: string (min_length 1)
+    case_ref: string
+    operator_ref: string
+    tenant_ref: string
+    first_item_ref: string
+    second_item_ref: string
+    label: string (min_length 1)
+    current_basis: ref<ReviewedBasis>
+    removed: bool
+}

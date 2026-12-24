@@ -6,7 +6,7 @@
  * This is the one composer for every view: the conversation (the stored record of moves) is drawn by Conversation.tsx and shares this box.
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { MODES, conversationWaiting, type Action, type Mode, type UiState } from "./attention.ts";
+import { MODES, START, conversationWaiting, type Action, type Mode, type UiState } from "./attention.ts";
 import { NOT_CONNECTED, VIEWS, parseFind } from "./model.ts";
 import type { NoteIo } from "./NoteEditor.tsx";
 import { Words } from "./Words.tsx";
@@ -273,13 +273,42 @@ export interface ComposerProps {
   readonly request?: ComposerRequest | null;
 }
 
+/** The case the words in the box were begun for. It is kept beside the draft, so both come back together after a reload. */
+type Begun = { readonly case_ref: string | null };
+const BEGUN_KEY = "horizon.draft-case";
+function readBegun(): Begun | null {
+  try {
+    const kept = JSON.parse(window.localStorage.getItem(BEGUN_KEY) ?? "null") as Partial<Begun> | null;
+    return kept !== null && (kept.case_ref === null || typeof kept.case_ref === "string") ? { case_ref: kept.case_ref ?? null } : null;
+  } catch {
+    return null;
+  }
+}
+function keepBegun(begun: Begun | null): void {
+  try {
+    if (begun === null) window.localStorage.removeItem(BEGUN_KEY);
+    else window.localStorage.setItem(BEGUN_KEY, JSON.stringify(begun));
+  } catch {
+    // Blocked storage keeps no draft either.
+  }
+}
+
 export function Composer({ ui, dispatch, io, request = null }: ComposerProps): ReactNode {
   const { mode, text, selStart } = ui.composer;
   const data = ui.data;
+  // A note goes to the case being worked on; without one, to the case that is open.
+  const noteCase = ui.board === null ? (data?.status.openCase ?? null) : (data?.cases.find((c) => c.case_ref === ui.board) ?? { case_ref: ui.board, purpose: "the case you are working on" });
   const latest: ConversationRow | undefined = ui.rows[ui.rows.length - 1];
   const waitingRows = conversationWaiting(ui.rows, data?.panels?.open ?? []);
   const inConversation = ui.view === "conversation";
   const [active, setActive] = useState(0);
+  // Rows that came since the conversation was last open: said quietly, and nothing moves.
+  const lastSeen = useRef<string | null>(null);
+  if ((inConversation || lastSeen.current === null) && latest !== undefined) lastSeen.current = latest.row_id;
+  // Read, and empty: the first row that comes is new.
+  else if (lastSeen.current === null && ui.rows !== START.rows) lastSeen.current = "";
+  const seenAt = ui.rows.findIndex((row) => row.row_id === lastSeen.current);
+  const newRows = lastSeen.current === null || inConversation ? 0 : ui.rows.length - 1 - seenAt;
   const [busy, setBusy] = useState(false);
   const [noticeTone, setNoticeTone] = useState<"ok" | "bad">("bad");
   /** Shows words in the status line; a problem unless said otherwise. */
@@ -388,6 +417,7 @@ export function Composer({ ui, dispatch, io, request = null }: ComposerProps): R
   }, [request?.n]);
   const confirmHandoff = async (): Promise<void> => {
     if (pv === null || draft === null) return;
+    const was = text;
     setBusy(true);
     const result = await io.handoff.send({ draft_id: pv.draft_id, text: pvText, case_id: pv.case_id, plan_precondition: pv.plan_precondition, also_starts: (pv.also_starts ?? []).map((o) => o.step_id), assign: assign && pv.agent.offered, ...(pv.preview_id === undefined ? {} : { preview_id: pv.preview_id }), ...(pv.review ? { review: { step_id: reviewStep } } : {}) });
     setBusy(false);
@@ -396,7 +426,7 @@ export function Composer({ ui, dispatch, io, request = null }: ComposerProps): R
       setOutOfDate(false);
       setAssign(false);
       setDraft({ ...draft, draftId: result.draft_id || draft.draftId, text: "" });
-      dispatch({ type: "sent" });
+      dispatch({ type: "sent", was });
       notify(result.message, true);
     } else if (result.outcome === "preview_out_of_date") {
       setOutOfDate(true);
@@ -406,12 +436,31 @@ export function Composer({ ui, dispatch, io, request = null }: ComposerProps): R
     }
   };
 
+  // The case these words were begun for. Another one now is said once before anything is saved there.
+  const begunFor = useRef(readBegun());
+  useEffect(() => {
+    const before = begunFor.current;
+    if (text.trim() === "") begunFor.current = null;
+    else if (begunFor.current === null && data !== null) begunFor.current = { case_ref: noteCase?.case_ref ?? null };
+    if (begunFor.current !== before) keepBegun(begunFor.current);
+  });
   const saveWords = async (words: string): Promise<void> => {
+    const now = { case_ref: noteCase?.case_ref ?? null, purpose: noteCase?.purpose ?? "no case" };
+    if (begunFor.current !== null && begunFor.current.case_ref !== now.case_ref) {
+      // Its name is read now, never kept: while presenting it is shown another way.
+      const then = begunFor.current.case_ref;
+      const begunName = then === null ? "no case" : (data?.cases.find((c) => c.case_ref === then)?.purpose ?? "another case");
+      notify(`You began this for ${begunName}. Not saved yet: press Enter again to save it for ${now.purpose}.`);
+      begunFor.current = { case_ref: now.case_ref };
+      keepBegun(begunFor.current);
+      return;
+    }
     setBusy(true);
-    const result = await io.saveNote({ body: words, case_ref: data?.status.openCase?.case_ref ?? null });
+    const was = text;
+    const result = await io.saveNote({ body: words, case_ref: noteCase?.case_ref ?? null });
     setBusy(false);
     if (result.ok) {
-      dispatch({ type: "sent" });
+      dispatch({ type: "sent", was });
       notify(result.recorded_words ? `Saved. ${result.recorded_words}` : "Saved.", true);
     } else notify(result.message);
   };
@@ -481,7 +530,7 @@ export function Composer({ ui, dispatch, io, request = null }: ComposerProps): R
   };
 
   const agentConnected = data?.status.parts.find((p) => p.name === "Agent work")?.connected === true;
-  const openCase = data?.status.openCase?.purpose ?? "no case open";
+  const openCase = noteCase?.purpose ?? "no case open";
   const sendLabel = mode === "write" ? "Save note" : mode === "find" ? "Find" : mode === "ask" ? "Ask" : "Preview hand off";
   const shownNotice = ui.notice !== null && ui.notice !== "" ? ui.notice : null;
   // The notice carries successes too (Saved, Handed off); only a problem is shown as an alert.
@@ -514,7 +563,7 @@ export function Composer({ ui, dispatch, io, request = null }: ComposerProps): R
             onRefresh={() => void showPreview(pvText)}
           />
         </div>
-      ) : tries.length > 0 && empty && !inConversation ? (
+      ) : tries.length > 0 && empty ? (
         <p className="cv-try">
           <span className="cv-meta">Try</span>
           {tries.map((phrase) => (
@@ -574,7 +623,7 @@ export function Composer({ ui, dispatch, io, request = null }: ComposerProps): R
                 </select>
               </label>
             ) : (
-              <span className="cv-chip cv-chip-static">{handoff ? `Case: ${keeperCases[0]?.purpose ?? "none running"}` : mode === "write" ? `Today${data?.status.openCase ? ` · ${openCase}` : ""}` : "All notes"}</span>
+              <span className="cv-chip cv-chip-static">{handoff ? `Case: ${keeperCases[0]?.purpose ?? "none running"}` : mode === "write" ? `Today${noteCase ? ` · ${openCase}` : ""}` : "All notes"}</span>
             )}
             {handoff && agentConnected ? (
               <label className="cv-chip cv-chip-check">
@@ -632,7 +681,7 @@ export function Composer({ ui, dispatch, io, request = null }: ComposerProps): R
                   dispatch({ type: "cycle-mode" });
                 } else if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                   event.preventDefault();
-                  void send();
+                  if (!event.repeat) void send(); // a key held down is one answer, not two
                 }
               }}
             />
@@ -675,7 +724,7 @@ export function Composer({ ui, dispatch, io, request = null }: ComposerProps): R
         ) : null}
         <p id="composer-hint" className="sr-only">
           {mode === "write"
-            ? `Saves a note on today (${data?.today ?? "…"})${data?.status.openCase ? ` and on the case "${data.status.openCase.purpose}"` : ""}. Enter saves, Shift+Enter adds a line, @ adds a link.`
+            ? `Saves a note on today (${data?.today ?? "…"})${noteCase ? ` and on the case "${noteCase.purpose}"` : ""}. Enter saves, Shift+Enter adds a line, @ adds a link.`
             : mode === "find"
               ? "Searches notes, days, tags and cases. Enter shows the results in Explore."
               : handoff
@@ -688,12 +737,10 @@ export function Composer({ ui, dispatch, io, request = null }: ComposerProps): R
           <span className="cv-where">
             {data?.status.setup ?? "no setup"} · {openCase} · {viewLabel}
           </span>
-          {!inConversation ? (
-            <button type="button" className="cv-open" data-open-conversation onClick={() => dispatch({ type: "view", view: "conversation" })}>
-              Conversation ({waitingRows})
-              <span className="sr-only"> {waitingRows === 1 ? "1 item is" : `${waitingRows} items are`} waiting for you. Opens the full conversation.</span>
-            </button>
-          ) : null}
+          <button type="button" className="cv-open" data-open-conversation aria-expanded={inConversation} aria-controls="conversation-sheet" onClick={() => dispatch(inConversation ? { type: "close-conversation" } : { type: "view", view: "conversation" })}>
+            Conversation ({waitingRows}){newRows > 0 ? <span data-new-rows={newRows}> · {newRows} new</span> : null}
+            <span className="sr-only"> {waitingRows === 1 ? "1 item is" : `${waitingRows} items are`} waiting for you. {inConversation ? "Closes" : "Opens"} the full conversation.</span>
+          </button>
           <span className="cv-keys" aria-hidden="true">
             <kbd>Enter</kbd> send <span>·</span> <kbd>Shift</kbd>+<kbd>Enter</kbd> new line <span>·</span> <kbd>Tab</kbd> mode <span>·</span> <kbd>Esc</kbd> leave
           </span>

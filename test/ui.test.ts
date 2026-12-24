@@ -5,7 +5,7 @@ import { GUI_VIEW_SCHEMA } from "../src/ui/surface2/project.ts";
 import type { LoadedWorld } from "../src/adapters/semantic.ts";
 
 const world = {
-  worldRef: "world:horizon@sha256:01dc0671783ecf468491edd21167f72190187cdc2ac55ff68c1fb3587ce0b9cb",
+  worldRef: "world:horizon@sha256:f7048869146491597cd57271e609a2dab59c754298485c12009457a52a8d2cf7",
   cognateWorldRef: "world:horizon@sha256:aa459cf9c096b8102824d5d0a0d7a3b29bbf3f2537013800c88d7e7690300a9b",
   projection: { objects: [], relations: [] },
   objectCount: 0,

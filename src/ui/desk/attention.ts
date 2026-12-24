@@ -4,6 +4,7 @@
  * Rule 5: a list you scrolled up in is frozen; new items are counted, not shown. Rule 6: states are words.
  * Rule 7: no record means "not recorded", counted as unchecked. Rule 9: a pin keeps its content and says when its source moved.
  */
+import type { Because, ConnectionView } from "../../domain/connection.ts";
 import { NOT_RECORDED } from "../workspace/compare-model.ts";
 import type { ConversationRow } from "./conversation-model.ts";
 import { isOpenAsk, type Panel } from "./panels-model.ts";
@@ -139,6 +140,8 @@ export interface OpenDecision {
   readonly busy: boolean;
   /** A refusal or an error from the last attempt, in plain words. */
   readonly problem: string | null;
+  /** The condition a proposal rests on, with the words that say so. */
+  readonly because?: { readonly on: Because; readonly words: string };
 }
 export interface DecideNote {
   readonly ok: boolean;
@@ -169,6 +172,12 @@ export interface UiState {
   readonly selection: string | null;
   /** Counts selections, so choosing the same thing again still opens the inspector. */
   readonly selections: number;
+  /** The case being worked on in the centre, or none. What Details shows is `selection`: neither follows the other. */
+  readonly board: string | null;
+  /** The connection in Details, as the board last read it. A chosen item takes its place. */
+  readonly connection: ConnectionView | null;
+  /** The work under the open conversation: closing it returns exactly here. Null while it is closed. */
+  readonly beneath: Beneath | null;
   /** Whether the Freeform & Flow canvas stands in place of the view. Going to any view leaves it. */
   readonly composing: boolean;
   readonly layers: readonly Layer[];
@@ -198,12 +207,25 @@ export interface UiState {
   readonly inspection: { readonly operation: string; readonly query: string; readonly busy: boolean; readonly answer: InspectionAnswer | null; readonly problem: string | null } | null;
 }
 
+interface Beneath {
+  readonly view: ViewId;
+  readonly day: string | null;
+  readonly cursor: number;
+  readonly selection: string | null;
+}
+const BENEATH_NOTHING: Beneath = { view: "today", day: null, cursor: 0, selection: null };
+/** The view that holds the work: the conversation is never one. */
+export const workView = (ui: Pick<UiState, "view" | "beneath">): ViewId => (ui.view === "conversation" ? (ui.beneath ?? BENEATH_NOTHING).view : ui.view);
+
 export const START: UiState = {
   view: "today",
   day: null,
   cursor: 0,
   selection: null,
   selections: 0,
+  board: null,
+  connection: null,
+  beneath: null,
   composing: false,
   layers: [],
   focus: "list",
@@ -227,17 +249,22 @@ export const START: UiState = {
 export type Action =
   | { readonly type: "poll"; readonly state: DeskState; readonly now?: Date }
   | { readonly type: "view"; readonly view: ViewId }
+  | { readonly type: "close-conversation" }
+  | { readonly type: "connection"; readonly view: ConnectionView | null; /** The connection it answers for. */ readonly of?: string }
+  | { readonly type: "board"; readonly case_ref: string | null }
   | { readonly type: "day"; readonly day: string | null }
   | { readonly type: "cursor"; readonly delta: number; readonly length: number }
   | { readonly type: "select"; readonly id: string | null }
   | { readonly type: "compose"; readonly on: boolean }
   | { readonly type: "open-layer"; readonly kind: LayerKind }
-  | { readonly type: "escape" }
+  /** `writing`: the key was pressed in the writing box. Without it, the last focus asked for is taken. */
+  | { readonly type: "escape"; readonly writing?: boolean }
   | { readonly type: "focus"; readonly target: string }
   | { readonly type: "mode"; readonly mode: Mode }
   | { readonly type: "cycle-mode" }
   | { readonly type: "typing"; readonly text: string; readonly selStart: number; readonly selEnd: number }
-  | { readonly type: "sent" }
+  /** `was` is what stood in the box when it was sent: words typed since stay. */
+  | { readonly type: "sent"; readonly was?: string }
   | { readonly type: "scrolled"; readonly atBottom: boolean; readonly total: number }
   | { readonly type: "jump-to-new" }
   | { readonly type: "find"; readonly q: string; readonly day?: string | null; readonly tag?: string | null; readonly record?: boolean }
@@ -252,6 +279,7 @@ export type Action =
   | { readonly type: "draft"; readonly text: string }
   | { readonly type: "preview-open"; readonly cardId: string; readonly choice: OpenDecision["choice"] }
   | { readonly type: "preview-close" }
+  | { readonly type: "propose"; readonly cardId: string; readonly on: Because; readonly words: string }
   | { readonly type: "reason"; readonly text: string }
   | { readonly type: "decision-busy" }
   | { readonly type: "decision-result"; readonly ok: boolean; readonly message: string }
@@ -272,22 +300,50 @@ export function currentRevOf(state: DeskState | null): (id: string) => string | 
 }
 
 export function deskReducer(ui: UiState, action: Action): UiState {
+  const next = step(ui, action);
+  // Only an open board keeps a connection up to date. Without one it would be shown as it once was.
+  return next.board === null && next.connection !== null ? { ...next, connection: null } : next;
+}
+
+function step(ui: UiState, action: Action): UiState {
   switch (action.type) {
     case "poll":
       // Rule 2: an update from outside changes the numbers, list ends and inspector (all derived from `data`) and nothing else.
-      return { ...ui, data: action.state, pins: checkPins(ui.pins, currentRevOf(action.state)) };
+      // Presenting was turned on or off: what still holds the words from before goes. It can be opened again, as it is shown now.
+      return {
+        ...ui,
+        data: action.state,
+        pins: checkPins(ui.pins, currentRevOf(action.state)),
+        ...(ui.data !== null && ui.data.status.presenting !== action.state.status.presenting ? { connection: null, decision: ui.decision?.because === undefined ? ui.decision : null } : {}),
+      };
+    case "close-conversation": {
+      if (ui.view !== "conversation") return ui;
+      const { view, day, cursor, selection } = ui.beneath ?? BENEATH_NOTHING;
+      return { ...ui, view, day, cursor, selection, beneath: null, focus: "kept" };
+    }
     case "view":
+      if (action.view === "conversation") {
+        // Opened over the work, which stays as it is.
+        if (ui.view === "conversation") return ui;
+        return { ...ui, view: "conversation", beneath: { view: ui.view, day: ui.day, cursor: ui.cursor, selection: ui.selection }, cursor: 0, focus: "heading" };
+      }
       // Focus lands on the view's heading, so the reader sees where they are and J/K starts from the top.
-      return { ...ui, composing: false, view: action.view, cursor: 0, feed: FEED_START, focus: "heading", decision: null };
+      return { ...ui, composing: false, board: null, connection: null, beneath: null, view: action.view, cursor: 0, feed: FEED_START, focus: "heading", decision: null };
     case "day":
-      return { ...ui, composing: false, view: "today", day: action.day, cursor: 0, feed: FEED_START, focus: "list" };
+      return { ...ui, composing: false, board: null, connection: null, beneath: null, view: "today", day: action.day, cursor: 0, feed: FEED_START, focus: "list" };
     case "cursor": {
       if (action.length === 0) return ui;
       const next = Math.min(action.length - 1, Math.max(0, ui.cursor + action.delta));
       return { ...ui, cursor: next, focus: "list" };
     }
     case "select":
-      return { ...ui, selection: action.id, selections: ui.selections + 1 };
+      return { ...ui, selection: action.id, connection: null, selections: ui.selections + 1 };
+    case "connection":
+      // The answer for one that is no longer open changes nothing on the screen.
+      if (action.of !== undefined && ui.connection?.connection_id !== action.of) return ui;
+      return { ...ui, connection: action.view, ...(action.view !== null && action.view.connection_id !== ui.connection?.connection_id ? { selection: null, selections: ui.selections + 1 } : {}) };
+    case "board":
+      return { ...ui, composing: false, view: workView(ui), beneath: null, connection: null, board: action.case_ref, focus: "heading" };
     case "compose":
       return { ...ui, composing: action.on };
     case "open-layer":
@@ -298,9 +354,12 @@ export function deskReducer(ui: UiState, action: Action): UiState {
         const top = ui.layers[ui.layers.length - 1]!;
         return { ...ui, layers: ui.layers.slice(0, -1), focus: top.returnFocus };
       }
+      // Leaving the writing box closes nothing else.
+      if (action.writing ?? ui.focus === "composer") return { ...ui, focus: "list" };
+      // The conversation lies over the work: what is under it, a decision being read or an open edit, is not closed first.
+      if (ui.view === "conversation") return deskReducer(ui, { type: "close-conversation" });
       if (ui.decision !== null) return { ...ui, decision: null, focus: "list" };
       if (ui.editing !== null) return { ...ui, editing: null, focus: "list" };
-      if (ui.focus === "composer") return { ...ui, focus: "list" };
       return ui;
     }
     case "focus":
@@ -314,13 +373,14 @@ export function deskReducer(ui: UiState, action: Action): UiState {
     case "draft":
       return { ...ui, composer: { ...ui.composer, text: action.text, selStart: action.text.length, selEnd: action.text.length } };
     case "sent":
+      if (action.was !== undefined && action.was !== ui.composer.text) return { ...ui, notice: null };
       return { ...ui, composer: { ...ui.composer, text: "", selStart: 0, selEnd: 0 }, notice: null };
     case "scrolled":
       return { ...ui, feed: onScroll(ui.feed, { atBottom: action.atBottom }, action.total) };
     case "jump-to-new":
       return { ...ui, feed: FEED_START };
     case "find":
-      return { ...ui, composing: false, view: "explore", cursor: 0, feed: FEED_START, find: { q: action.q, day: action.day ?? null, tag: action.tag ?? null, ...(action.record === true ? { record: true as const } : {}) } };
+      return { ...ui, composing: false, beneath: null, board: null, view: "explore", cursor: 0, feed: FEED_START, find: { q: action.q, day: action.day ?? null, tag: action.tag ?? null, ...(action.record === true ? { record: true as const } : {}) } };
     case "rows":
       return { ...ui, rows: action.rows };
     case "results":
@@ -342,6 +402,12 @@ export function deskReducer(ui: UiState, action: Action): UiState {
       // A choice the card does not offer cannot be opened (a key press must not get past a button that is not drawn).
       if (action.choice !== "hold" && (card.preview[action.choice] === null || card.blocked !== null)) return { ...ui, decideNote: { ok: false, message: card.blocked ?? (action.choice === "accept" ? "Accepting is not available here." : "Rejecting is not available here.") } };
       return { ...ui, decision: { cardId: card.id, choice: action.choice, code: card.preview.code, records: card.preview.records, reason: "", busy: false, problem: null }, decideNote: null, focus: "decision" };
+    }
+    case "propose": {
+      // The same preview as pressing the button on that card, with the condition named and a reason to start from. While
+      // presenting names are replaced on the screen, and a replaced name must not become the recorded reason.
+      const there = deskReducer({ ...ui, composing: false, view: "decide", board: null, beneath: null }, { type: "preview-open", cardId: action.cardId, choice: "accept" });
+      return there.decision === null ? there : { ...there, decision: { ...there.decision, reason: ui.data?.status.presenting === true ? "" : action.words.slice(0, 400), because: { on: action.on, words: action.words } } };
     }
     case "preview-close":
       return { ...ui, decision: null, focus: "list" };

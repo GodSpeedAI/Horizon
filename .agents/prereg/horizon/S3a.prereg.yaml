@@ -1,0 +1,35 @@
+preregistration:
+  id: HORIZON-PREREG-S3A-1
+  task: "T27 (issue #81)"
+  title: "Compose and revise a note with inspectable lineage"
+  recorded_at: "2026-12-24"
+  recorded_before_artifacts: true
+  revision: 1
+  status: "written before the code. A run counts from a clean checkout at the commit its evidence names."
+  claim: "Earlier revisions reopen with their own sources after later edits."
+  requirements: [REQ-DESK-004, REQ-SRC-004, REQ-SRC-007]
+  design:
+    document: "A note's text stays the one ordered document; its blocks are its paragraphs. There is no second store of blocks."
+    sources: "Each revision lists the pins confirmed for the note so far. A pin enters only through the confirmed save of #78. A line of the text that is exactly the reference of a listed pin is where that source stands; any other line is text."
+    derivation: "A separate note that records one exact input when it is created: a revision of a note, or one source of that revision. It is never set or changed by an edit."
+  runs: "one journey by pointer and one by keyboard, against a Workbench stand-in that answers exact reads and can change, refuse and stop answering; the domain tests hold the remaining cases"
+  success_oracles:
+    - "Prose is written and saved with no request to a model or an agent."
+    - "A source is placed between two paragraphs after its confirmation and opens there with its exact words, shown as observed and not as the person's."
+    - "Moving a block and changing a word each make one new revision; moving the note on the case board makes none."
+    - "A note written from a source and one written from another note each name their exact input. Details opens that input, with the person's words and observed words told apart."
+    - "After the input was edited, a second source was added, the page changed and Horizon restarted: each earlier revision and each lineage opens the words and the source it had."
+    - "Notes without sources are byte-identical in the store before and after the journey."
+  failure_oracles:
+    - "A reference typed into the text and not confirmed is shown as text, and nothing is asked of Workbench for it."
+    - "A source whose own words are a reference is shown as words, and nothing further is opened."
+    - "A denied, missing or unreachable source says so, and no other or newer words stand in for it."
+    - "An edit against an older revision is refused; the text typed stays. An edit that names an input is refused."
+    - "A lineage to a note, revision or source that is not the person's or not there is refused, and nothing is saved."
+    - "Removing the line of a source from the text keeps the pin on the note, listed below it."
+  not_covered: ["media and other embeds", "embedding one note in another", "agents that write derivations"]
+  stop_rule: "An oracle that is not observed fails the run. The evidence is kept and no oracle is edited."
+  verification:
+    commands: ["just gate-t27"]
+    evidence: ".agents/evidence/horizon/T27/, with a MANIFEST.sha256"
+    independent_confirmation: "An agent that wrote none of the change repeats the journeys and reads the store."

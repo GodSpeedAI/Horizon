@@ -27,7 +27,7 @@ import {
   type SemanticRef,
 } from "../../src/domain/operational.ts";
 
-export const FIXTURE_WORLD_REF = "world:horizon@sha256:01dc0671783ecf468491edd21167f72190187cdc2ac55ff68c1fb3587ce0b9cb";
+export const FIXTURE_WORLD_REF = "world:horizon@sha256:f7048869146491597cd57271e609a2dab59c754298485c12009457a52a8d2cf7";
 
 /** Declared types the fixture uses, verified against the pinned world at fixture time. */
 const FIXTURE_TYPES = [

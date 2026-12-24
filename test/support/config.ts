@@ -4,7 +4,7 @@
  * store path inside the application (the defect the T04 verdict called F5).
  */
 export const PINNED_WORLD_REF =
-  "world:horizon@sha256:01dc0671783ecf468491edd21167f72190187cdc2ac55ff68c1fb3587ce0b9cb";
+  "world:horizon@sha256:f7048869146491597cd57271e609a2dab59c754298485c12009457a52a8d2cf7";
 
 export const RESEARCH_COMMAND = ["uv", "run", "--project", "research", "python", "-m", "horizon_research.contract"];
 

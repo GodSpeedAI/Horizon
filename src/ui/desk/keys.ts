@@ -25,6 +25,7 @@ export type KeyAction =
   | { readonly type: "open" }
   | { readonly type: "preview"; readonly choice: "accept" | "reject" | "hold" }
   | { readonly type: "escape" }
+  | { readonly type: "next-region"; readonly delta: -1 | 1 }
   | { readonly type: "keys-help" };
 
 export interface KeyContext {
@@ -41,6 +42,8 @@ const VIEW_KEYS: Readonly<Record<string, ViewId>> = { "1": "today", "2": "explor
 export function resolveKey(info: KeyInfo, context: KeyContext = { decisionCard: false }): KeyAction | null {
   const mod = info.ctrlKey || info.metaKey;
   if (info.key === "Escape") return { type: "escape" };
+  // Also from the writing box, where Tab changes the mode.
+  if (info.key === "F6" && !mod && !info.altKey) return { type: "next-region", delta: info.shiftKey ? -1 : 1 };
   if (mod && !info.altKey) {
     const key = info.key.toLowerCase();
     if (key === "k") return { type: "focus-composer" };
@@ -70,6 +73,7 @@ export const KEY_TABLE: readonly { readonly keys: string; readonly does: string 
   { keys: "Ctrl/Cmd+P", does: "Quick menu: jump to a day, case or tag, or run any action" },
   { keys: "Ctrl/Cmd+1 / 2 / 3 / 4 / 5", does: "Today, Explore, Decide, Work, Conversation" },
   { keys: "Ctrl/Cmd+[ and ]", does: "Previous / next day" },
+  { keys: "F6 / Shift+F6", does: "Next / previous part of the desk: the work, the composer, the details" },
   { keys: "J / K", does: "Next / previous item" },
   { keys: "Enter", does: "Open the item in the inspector" },
   { keys: "A / R / H", does: "On a decision card: open the preview to accept, reject or hold. Nothing is decided until you confirm in the preview." },

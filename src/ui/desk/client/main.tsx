@@ -9,8 +9,11 @@ import { useCallback, useEffect, useReducer, useRef, useState, type FormEvent } 
 import { createRoot } from "react-dom/client";
 import type { NoteView } from "../../../capabilities/notes.ts";
 import type { SourceReceipt } from "../../../capabilities/source-notes.ts";
-import { sourceCall } from "./source-call.ts";
-import { START, deskReducer, type FirstMove, type Pin, type UiState } from "../attention.ts";
+import { deskCall } from "./desk-call.ts";
+import { lastPlace, type BoardIo } from "../CaseBoard.tsx";
+import type { ConnectionView } from "../../../domain/connection.ts";
+import type { Board } from "../../../domain/arrangement.ts";
+import { workView, START, deskReducer, type FirstMove, type Pin, type UiState } from "../attention.ts";
 import { Desk, type DeskIo } from "../Desk.tsx";
 import type { RemoteInfo } from "../RemotePanel.tsx";
 import type { WorkData } from "../work-build.ts";
@@ -116,15 +119,28 @@ function viewFromPath(): UiState["view"] {
   return path.startsWith("/desk/approvals") ? "decide" : path.startsWith("/desk/economics") ? "work" : "today";
 }
 
+/** One object for the page's life, so the board does not start over at every poll. */
+const BOARD_IO: BoardIo = {
+  read: (case_ref) => deskCall<{ board: Board }>("board/read", { case_ref }),
+  place: (move) => deskCall<{ board: Board }>("board/place", move),
+  connect: (wish) => deskCall<{ connection: ConnectionView }>("connection/save", wish),
+  disconnect: (which) => deskCall<Record<never, never>>("connection/remove", which),
+};
+
 function initial(): UiState {
   const draft = read<string>(DRAFT_KEY, "");
-  return { ...START, view: viewFromPath(), pins: read<Pin[]>(PINS_KEY, []), composer: { ...START.composer, text: draft, selStart: draft.length, selEnd: draft.length } };
+  const view = viewFromPath();
+  // Back to the case worked on last, in this browser. The server decides again whether it may be shown.
+  return { ...START, view, board: view === "today" ? (lastPlace()?.case_ref ?? null) : null, pins: read<Pin[]>(PINS_KEY, []), composer: { ...START.composer, text: draft, selStart: draft.length, selEnd: draft.length } };
 }
 
 function focusTarget(focus: string): HTMLElement | null {
   if (focus === "composer") return document.getElementById("composer-input");
-  if (focus === "list") return document.querySelector<HTMLElement>('[data-focus="list"]');
-  if (focus === "heading") return document.querySelector<HTMLElement>(".view h1");
+  // The open conversation lies over the work; closed, it cannot take the focus.
+  const sheet = document.querySelector<HTMLElement>('.sheet[data-open="true"]');
+  // A case board has its own items instead of a list. There is always somewhere to go, so no box holds the keyboard.
+  if (focus === "list") return (sheet ?? document).querySelector<HTMLElement>('[data-focus="list"]:not(.sheet[data-open="false"] *)') ?? sheet?.querySelector<HTMLElement>("h1") ?? document.querySelector<HTMLElement>('.board [aria-pressed="true"]') ?? document.getElementById("view-heading");
+  if (focus === "heading") return sheet?.querySelector<HTMLElement>("h1") ?? document.querySelector<HTMLElement>(".view h1, .board h1");
   if (focus === "decision") return document.querySelector<HTMLElement>("#decision-preview [data-autofocus]") ?? document.getElementById("decision-preview");
   if (focus.startsWith("layer:")) return document.querySelector<HTMLElement>(`#layer-${focus.slice(6)} [data-autofocus], #layer-${focus.slice(6)} button`);
   return null;
@@ -247,16 +263,17 @@ function App() {
       // The last Work screen stays; the next read tries again.
     }
   }, []);
+  const centre = workView(ui); // also under the open conversation
   useEffect(() => {
-    if (ui.view !== "work") return;
+    if (centre !== "work") return;
     void loadWork();
     const timer = window.setInterval(() => void loadWork(), 15_000);
     return () => window.clearInterval(timer);
-  }, [ui.view, workKey, loadWork]);
+  }, [centre, workKey, loadWork]);
 
   // The next decision comes from the shared frame; read when Decide opens and every 15 seconds while it is open.
   useEffect(() => {
-    if (ui.view !== "decide") return;
+    if (centre !== "decide") return;
     const load = (): void => {
       void fetch("/desk/next.json")
         .then((r) => r.json() as Promise<NextState>)
@@ -266,7 +283,7 @@ function App() {
     load();
     const timer = window.setInterval(load, 15_000);
     return () => window.clearInterval(timer);
-  }, [ui.view]);
+  }, [centre]);
 
   // The first move is built only when the first-run path reaches it, because building it makes a frame.
   // A link from Workbench names a case: open that one once, when the desk's cases are known.
@@ -303,7 +320,7 @@ function App() {
   const findKey = JSON.stringify(ui.find);
   const recorded = useRef("");
   useEffect(() => {
-    if (ui.view !== "explore") return;
+    if (centre !== "explore") return;
     const params = new URLSearchParams({ q: ui.find.q });
     if (ui.find.day) params.set("day", ui.find.day);
     if (ui.find.tag) params.set("tag", ui.find.tag);
@@ -323,7 +340,7 @@ function App() {
     return () => {
       live = false;
     };
-  }, [ui.view, findKey]);
+  }, [centre, findKey]);
 
   useEffect(() => {
     focusTarget(ui.focus)?.focus();
@@ -334,6 +351,8 @@ function App() {
       const target = event.target as HTMLElement | null;
       if (target?.closest(".cw")) return;
       const current = latest.current;
+      // These walk the list of a view. On a case the board has its own keys.
+      if (current.board !== null && current.view !== "conversation" && !event.ctrlKey && !event.metaKey && !event.altKey && ["j", "k", "Enter"].includes(event.key)) return;
       const action = resolveKey(
         { key: event.key, ctrlKey: event.ctrlKey, metaKey: event.metaKey, altKey: event.altKey, shiftKey: event.shiftKey, targetTag: target?.tagName.toLowerCase() ?? "", editable: target?.isContentEditable === true },
         { decisionCard: current.view === "decide" && (current.data?.decide.cards.some((c) => c.held === null) ?? false) },
@@ -368,8 +387,19 @@ function App() {
           break;
         }
         case "escape":
-          dispatch({ type: "escape" });
+          dispatch({ type: "escape", writing: target?.id === "composer-input" });
+          // Asked for the same place as last time, the focus would not move by itself.
+          if (target?.id === "composer-input") requestAnimationFrame(() => { if ((document.activeElement === target || document.activeElement === document.body) && latest.current.layers.length === 0) focusTarget(latest.current.focus)?.focus(); });
           break;
+        case "next-region": {
+          if (current.layers.length > 0) break; // a dialog keeps the keyboard
+          const regions = [focusTarget("list") ?? focusTarget("heading"), document.getElementById("composer-input"), document.getElementById("secondary")].filter((one): one is HTMLElement => one !== null && one.offsetParent !== null);
+          const active = document.activeElement;
+          // Everything that is neither the composer nor the details is the work.
+          const here = Math.max(0, regions.findIndex((one) => one === document.getElementById("secondary") ? one.contains(active) : one.id === "composer-input" && active?.closest(".convo") != null));
+          regions[(here + action.delta + regions.length) % regions.length]?.focus();
+          break;
+        }
         case "keys-help":
           dispatch({ type: "open-layer", kind: "keys" });
           break;
@@ -548,11 +578,12 @@ function App() {
         await fetch(`/desk/remote/${action}`, { method: "POST", redirect: "manual" });
       },
     },
+    board: BOARD_IO,
     source: {
       presenting: ui.data?.status.presenting === true,
-      prepare: (draft) => sourceCall("prepare", draft),
+      prepare: (draft) => deskCall("source/prepare", draft),
       save: async (confirmation_id, draft) => {
-        const answer = await sourceCall<{ receipt: SourceReceipt; note: NoteView }>("save", { confirmation_id, draft });
+        const answer = await deskCall<{ receipt: SourceReceipt; note: NoteView }>("source/save", { confirmation_id, draft });
         if (answer.ok) {
           rev.current = "";
           void poll();
@@ -560,19 +591,19 @@ function App() {
         }
         return answer;
       },
-      open: (note_id, revision) => sourceCall("open", { note_id, rev: revision }),
+      open: (note_id, revision, reference) => deskCall("source/open", { note_id, rev: revision, reference }),
     },
     saveNote: async (input) => {
       try {
         const response = await fetch("/desk/note", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) });
-        const body = (await response.json()) as { ok: true; note: NoteView; recorded?: boolean; recorded_words?: string } | { ok: false; message?: string };
+        const body = (await response.json()) as { ok: true; note: NoteView; recorded?: boolean; recorded_words?: string } | { ok: false; message?: string; saved_before?: boolean };
         if (response.ok && body.ok) {
           rev.current = "";
           void poll();
           void loadRows();
           return body;
         }
-        return { ok: false, message: ("message" in body && body.message) || "The note was not saved. Try again." };
+        return { ok: false, message: ("message" in body && body.message) || "The note was not saved. Try again.", ...(!body.ok && body.saved_before === true ? { saved_before: true } : {}) };
       } catch {
         return { ok: false, message: "The note was not saved because Horizon did not answer. Your text is still in the box." };
       }

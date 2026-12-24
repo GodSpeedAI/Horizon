@@ -63,6 +63,8 @@ const FILES = "src/desk/workspace-files.ts";
 const NOTEBOOKS = "node_modules/@godspeedai/cognate-ui-astryx/src/notebooks.ts";
 const PANELS = "src/ui/desk/panels-model.ts";
 const NOTE = "src/domain/note.ts";
+const ARRANGEMENT = "src/capabilities/arrangement.ts";
+const CONNECTIONS = "src/capabilities/connections.ts";
 const SOURCE_NOTES = "src/capabilities/source-notes.ts";
 const REMOTE = "src/remote/server.ts";
 
@@ -171,6 +173,10 @@ const BINDINGS: readonly Binding[] = [
     ],
   },
   // The desk's own writes.
+  { operation: "horizon.arrangement.place", reads: [{ file: ARRANGEMENT, kind: "zod_fields", marker: "export const BoardPlaceInput = z" }] },
+  { operation: "horizon.arrangement.read", reads: [{ file: ARRANGEMENT, kind: "zod_fields", marker: "export const BoardReadInput = z" }] },
+  { operation: "horizon.connection.save", reads: [{ file: CONNECTIONS, kind: "zod_fields", marker: "export const ConnectionSaveInput = z" }] },
+  { operation: "horizon.connection.remove", reads: [{ file: CONNECTIONS, kind: "zod_fields", marker: "export const ConnectionRemoveInput = z" }] },
   { operation: "horizon.source.prepare", reads: [{ file: SOURCE_NOTES, kind: "zod_fields", marker: "export const SourceDraftInput = z" }] },
   { operation: "horizon.source.save", reads: [{ file: SOURCE_NOTES, kind: "zod_fields", marker: "export const SourceSaveInput = z" }] },
   { operation: "horizon.source.open", reads: [{ file: SOURCE_NOTES, kind: "zod_fields", marker: "export const SourceOpenInput = z" }] },
