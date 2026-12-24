@@ -110,7 +110,7 @@ import { answerRowOf, appendRow, discardRow, latestRow, listConversation, newRow
 import { answerEcho, cleanAgentName, MAX_WAITING_PROPOSALS, TOO_MANY_PROPOSALS, WAITING_FOR_AGENT, type ConversationRow, type RowSource, type RowStage } from "./ui/desk/conversation-model.ts";
 import { listLabels, putLabel, type RunLabel } from "./capabilities/labels.ts";
 import { CASE_COLLECTION, presentingOn, setPresenting, UI_STATE_COLLECTION } from "./capabilities/workspace-records.ts";
-import { ownsCaptureKey, readCapture } from "./adapters/capture.ts";
+import { noteDeskOwner, ownsCaptureKey, readCapture } from "./adapters/capture.ts";
 import { SOURCE_WORDS, type ReadSource } from "./domain/source.ts";
 import { commitSourceSave, openSource, prepareSourceSave, readReceipt, type SourcePorts } from "./capabilities/source-notes.ts";
 import { NoteRefused, getNote, listCase, listDay, listDays, listTags, noteHistory, saveNote, search as searchNotes, type Who } from "./capabilities/notes.ts";
@@ -4498,6 +4498,12 @@ export async function createApplication(
 
   // ---- Notes with a source from Workbench (#78): look, confirm, save once, open again. ----
 
+  const deskOwner: Promise<void> = options.readOnly ? Promise.resolve() : noteDeskOwner(runtime.runtime.store, deskWho, clock());
+  deskOwner.catch(() => {}); // told where it matters: no source is read then
+  /** While presenting, private names are replaced on screen. A source is shown exactly or not at all. */
+  const sourceMayShow = async (): Promise<void> => {
+    if (await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) throw new NoteRefused("You are presenting, so sources are not shown. Stop presenting, then try again.");
+  };
   const sourcePorts = (): SourcePorts => ({
     store: runtime.runtime.store,
     who: deskWho,
@@ -4509,7 +4515,7 @@ export async function createApplication(
       const found = (await deskCases()).find((c) => c.case_ref === caseRef);
       return found === undefined ? null : { title: found.purpose };
     },
-    read: (pin) => (options.readSource ?? ((asked) => readCapture(loaded.config.workshop, asked, (digest) => ownsCaptureKey(runtime.runtime.store, deskWho, digest))))(pin),
+    read: (pin) => (options.readSource ?? ((asked) => readCapture(loaded.config.workshop, asked, async (writtenAt) => (await deskOwner, ownsCaptureKey(runtime.runtime.store, deskWho, writtenAt)))))(pin),
   });
 
   async function deskSource(request: Request, act: (body: unknown) => Promise<Record<string, unknown>>): Promise<Response> {
@@ -4834,7 +4840,7 @@ export async function createApplication(
             return discarded.ok ? presentedJson({ ok: true, row: discarded.row }, { "cache-control": "no-store" }) : Response.json({ ok: false, message: discarded.message }, { status: discarded.status, headers: { "cache-control": "no-store" } });
           }
           if (url.pathname === "/desk/note" && request.method === "POST") return deskSaveNote(request);
-          if (url.pathname === "/desk/source/prepare" && request.method === "POST") return deskSource(request, async (body) => ({ preview: await prepareSourceSave(sourcePorts(), body) }));
+          if (url.pathname === "/desk/source/prepare" && request.method === "POST") return deskSource(request, async (body) => (await sourceMayShow(), { preview: await prepareSourceSave(sourcePorts(), body) }));
           if (url.pathname === "/desk/source/save" && request.method === "POST") {
             return deskSource(request, async (body) => {
               const { receipt, note } = await commitSourceSave(sourcePorts(), body);
@@ -4843,6 +4849,7 @@ export async function createApplication(
           }
           if (url.pathname === "/desk/source/open" && request.method === "POST") {
             return deskSource(request, async (body) => {
+              await sourceMayShow();
               const read = await openSource(sourcePorts(), body);
               return read.ok ? { source: read.source } : { ok: false, message: SOURCE_WORDS[read.reason] };
             });

@@ -142,6 +142,17 @@ export async function commitSourceSave(ports: SourcePorts, input: unknown): Prom
   // its expected revision is old only because the first request succeeded.
   const repeated = await receiptFor(ports, confirmation_id);
   if (repeated !== null) return repeated;
+  try {
+    return await firstSave(ports, confirmation_id, draft);
+  } catch (error) {
+    // The same request at the same moment may have won, at any step of this one. Then its receipt is the answer.
+    const won = await receiptFor(ports, confirmation_id);
+    if (won !== null) return won;
+    throw error;
+  }
+}
+
+async function firstSave(ports: SourcePorts, confirmation_id: string, draft: Draft): Promise<SourceSaved> {
   const pin = pinOf(draft.reference);
   const read = await ports.read(pin);
   if (!read.ok) throw new NoteRefused(`${SOURCE_WORDS[read.reason]} Nothing was saved.`);
@@ -161,8 +172,6 @@ export async function commitSourceSave(ports: SourcePorts, input: unknown): Prom
       ],
     });
   } catch (error) {
-    const won = await receiptFor(ports, confirmation_id);
-    if (won !== null) return won;
     const current = draft.note_id === null ? null : await getNote(ports.store, ports.who, draft.note_id);
     if (current !== null && current.rev !== draft.expected_rev) throw new NoteRefused(NOTE_CHANGED_WORDS);
     throw error;
@@ -195,5 +204,7 @@ export async function openSource(ports: SourcePorts, input: unknown): Promise<So
   const note = await getNote(ports.store, ports.who, asked.data.note_id, asked.data.rev);
   if (note === null) throw new NoteRefused("That note could not be found.");
   if (note.source === undefined) throw new NoteRefused("This wording was saved without a source.");
+  const open = await Promise.all(note.cases.map((ref) => ports.caseOf(ref)));
+  if (open.every((found) => found === null)) throw new NoteRefused("This note is not on a case you can open, so its source is not shown.");
   return ports.read(note.source);
 }

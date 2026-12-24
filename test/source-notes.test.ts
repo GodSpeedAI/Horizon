@@ -60,6 +60,13 @@ describe("a note with a source", () => {
     expect(again.repeated).toBe(true);
     expect((await noteHistory(w.store, me, one.note.note_id)).length).toBe(1);
     expect((await w.store.listRecords(CONVERSATION_COLLECTION, {})).length).toBe(1);
+
+    // The other one finishes while this one is still reading the source of an edit.
+    const edit = await confirm(w.ports(), { note_id: one.note.note_id, expected_rev: 1, body: "Second" });
+    let first: Awaited<ReturnType<typeof commitSourceSave>> | undefined;
+    const slow = await commitSourceSave(w.ports({ read: async (pin) => { first ??= await commitSourceSave(w.ports(), edit); return w.ports().read(pin); } }), edit);
+    expect(slow.receipt).toEqual(first!.receipt);
+    expect((await noteHistory(w.store, me, one.note.note_id)).length).toBe(2);
   });
 
   test("a changed value, another request identity or another person's confirmation saves nothing", async () => {
@@ -180,6 +187,7 @@ describe("a note with a source", () => {
     for (const who of [{ ...me, operator: "op-2" }, { ...me, tenant: "u" }]) await expect(readReceipt(w.ports({ who }), ask)).rejects.toThrow("no receipt");
     w.state.cases.delete(CASE);
     await expect(readReceipt(w.ports(), ask)).rejects.toThrow("no receipt");
+    await expect(openSource(w.ports(), { note_id: note.note_id, rev: 1 })).rejects.toThrow("not on a case you can open");
     await expect(commitSourceSave(w.ports(), request)).rejects.toThrow("no receipt");
     w.state.cases.add(CASE);
     await removeFromCase(w.store, { ...me, noteId: note.note_id, caseRef: CASE, now: new Date() });
