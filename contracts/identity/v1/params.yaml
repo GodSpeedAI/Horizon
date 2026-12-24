@@ -81,6 +81,8 @@ operation_specific:
   horizon.decide.read: params.horizon_decide_read
   horizon.conversation.read: params.horizon_conversation_read
   horizon.draft.read: params.horizon_draft_read
+  horizon.source.open: params.horizon_source_open
+  horizon.source.receipt: params.horizon_source_receipt
   horizon.lesson.read: params.horizon_lesson_read
   session.read: params.session_read
   horizon.surface.read: params.horizon_surface_read
@@ -88,6 +90,8 @@ operation_specific:
   horizon.surface.intent.commit: params.horizon_surface_intent_commit
   horizon.note.save: params.horizon_note_save
   horizon.notebook.save: params.horizon_notebook_save
+  horizon.source.prepare: params.horizon_source_prepare
+  horizon.source.save: params.horizon_source_save
   horizon.draft.save: params.horizon_draft_save
   horizon.conversation.discard: params.horizon_conversation_discard
   horizon.case.open: params.horizon_case_open
@@ -857,10 +861,41 @@ schemas:
       - { name: tags, type: string_array, optional: true }
       - { name: links, type: object_array, optional: true }
       - { name: note_id, type: string, optional: true }
+      - { name: expected_rev, type: integer, optional: true }
       - { name: shared_with_agents, type: boolean, optional: true }
     rule: >-
       A note save edits the caller's own note. `note_id` is present when the save edits an
       existing note; `shared_with_agents` is the person's own choice and defaults to no.
+  params.horizon_source_prepare:
+    fields:
+      - { name: reference, type: string }
+      - { name: case_ref, type: string }
+      - { name: body, type: string }
+      - { name: tags, type: string_array, optional: true }
+      - { name: shared_with_agents, type: boolean, optional: true }
+      - { name: note_id, type: string, nullable: true, optional: true }
+      - { name: expected_rev, type: integer, nullable: true, optional: true }
+    rule: >-
+      `reference` names one capture Workbench keeps, by ids and digest; it holds no text or address.
+      `note_id` and `expected_rev` are both present for a revision and both absent for a new note.
+  params.horizon_source_save:
+    fields:
+      - { name: confirmation_id, type: string }
+      - { name: draft, type: object }
+    rule: >-
+      `draft` repeats every value the caller confirmed under `confirmation_id`. Any difference refuses the
+      save. The same request again returns the same receipt.
+  params.horizon_source_open:
+    fields:
+      - { name: note_id, type: string }
+      - { name: rev, type: integer }
+    rule: >-
+      Names one revision of the caller's own note. The source is the one that revision was saved with.
+  params.horizon_source_receipt:
+    fields:
+      - { name: confirmation_id, type: string }
+    rule: >-
+      Names one confirmed save of the caller's own.
   params.horizon_notebook_save:
     fields:
       - { name: name, type: string }

@@ -219,7 +219,7 @@ export function Desk(props: DeskProps): ReactNode {
               {!presenting && files.changes.map((line,i)=><p key={i}>{line}</p>)}
               {data.activity.map(a=><p key={a.id}>{a.text}</p>)}
               {!data.activity.length && (presenting||!files.changes.length) && <p>No recent activity.</p>}
-              {history.length>0 && <RevisionList history={history} timeZone={data.timezone} onLink={onLink}/>}
+              {history.length>0 && <RevisionList history={history} timeZone={data.timezone} onLink={onLink} source={io.source}/>}
             </div>}
             {selected==="Config" && data && <div className="desk-info"><h3>Desk configuration</h3><p>Setup · {data.status.setup??"None"}</p>
               <p>Time zone · {data.timezone}</p><p>Rulebook · {data.status.rules}</p>
@@ -247,7 +247,7 @@ export function Desk(props: DeskProps): ReactNode {
           </Layer>
         ) : (
           <Layer key={index} id="history" title="Earlier wording" onClose={() => dispatch({ type: "escape" })}>
-            {history.length === 0 ? <p className="empty">{ui.selection === null ? "Select a note first." : "Loading the earlier wording…"}</p> : <RevisionList history={history} timeZone={data?.timezone ?? "UTC"} onLink={onLink} />}
+            {history.length === 0 ? <p className="empty">{ui.selection === null ? "Select a note first." : "Loading the earlier wording…"}</p> : <RevisionList history={history} timeZone={data?.timezone ?? "UTC"} onLink={onLink} source={io.source} />}
           </Layer>
         ),
       )}

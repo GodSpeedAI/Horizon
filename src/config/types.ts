@@ -71,6 +71,8 @@ export interface AssignmentBudgetEntryConfig {
 export interface WorkshopConfig {
   readonly url: string;
   readonly key_path: string;
+  /** False switches saving notes with a Workbench source off. What was saved stays readable. Default: on. */
+  readonly source_notes?: boolean;
   /** The workshop agent that is given handed-off steps. Absent: steps can be handed off but not given to an agent. */
   readonly expert_id?: string;
   readonly workspace_id?: string;

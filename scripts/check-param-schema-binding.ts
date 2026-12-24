@@ -63,6 +63,7 @@ const FILES = "src/desk/workspace-files.ts";
 const NOTEBOOKS = "node_modules/@godspeedai/cognate-ui-astryx/src/notebooks.ts";
 const PANELS = "src/ui/desk/panels-model.ts";
 const NOTE = "src/domain/note.ts";
+const SOURCE_NOTES = "src/capabilities/source-notes.ts";
 const REMOTE = "src/remote/server.ts";
 
 /**
@@ -170,6 +171,10 @@ const BINDINGS: readonly Binding[] = [
     ],
   },
   // The desk's own writes.
+  { operation: "horizon.source.prepare", reads: [{ file: SOURCE_NOTES, kind: "zod_fields", marker: "export const SourceDraftInput = z" }] },
+  { operation: "horizon.source.save", reads: [{ file: SOURCE_NOTES, kind: "zod_fields", marker: "export const SourceSaveInput = z" }] },
+  { operation: "horizon.source.open", reads: [{ file: SOURCE_NOTES, kind: "zod_fields", marker: "export const SourceOpenInput = z" }] },
+  { operation: "horizon.source.receipt", reads: [{ file: SOURCE_NOTES, kind: "zod_fields", marker: "export const SourceReceiptInput = z" }] },
   { operation: "horizon.note.save", reads: [{ file: NOTE, kind: "zod_fields", marker: "export const NoteInput = z" }] },
   { operation: "horizon.notebook.read", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/notebooks" && request.method === "GET"' }] },
   {
