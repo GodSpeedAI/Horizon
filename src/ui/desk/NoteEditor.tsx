@@ -3,7 +3,7 @@
  * Notes are written by people and never shown by agents, so the desk draws them with its own components (ruling CF10):
  * the page-part vocabulary has no note part. Every piece of text goes through React's escaping; nothing is injected as markup.
  */
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { NoteRevision, NoteView } from "../../capabilities/notes.ts";
 import { timeLabel } from "./model.ts";
 import type { BoardIo } from "./CaseBoard.tsx";
@@ -87,8 +87,18 @@ export function NoteEditor({ note, io, timeZone, onDone: done }: { readonly note
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [shared, setShared] = useState(kept?.shared ?? note.shared_with_agents === true);
-  useEffect(() => { unsaved.set(note.note_id, { rev: openedRev, body, tags, shared }); }, [note.note_id, openedRev, body, tags, shared]);
-  const onDone = (after: NoteView | null): void => { unsaved.delete(note.note_id); done(after); };
+  const [asOpened] = useState({ body, tags, shared, kept: kept !== undefined });
+  useEffect(() => {
+    if (asOpened.kept || body !== asOpened.body || tags !== asOpened.tags || shared !== asOpened.shared) unsaved.set(note.note_id, { rev: openedRev, body, tags, shared });
+  }, [note.note_id, openedRev, asOpened, body, tags, shared]);
+  const here = useRef(true);
+  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
+  // The answer may come when Details shows something else: only what was saved is let go, and nothing else is closed.
+  const onDone = (after: NoteView | null): void => {
+    const now = unsaved.get(note.note_id);
+    if (now !== undefined && now.body === body && now.tags === tags && now.shared === shared) unsaved.delete(note.note_id);
+    if (here.current) done(after);
+  };
   // A note that was saved but not recorded in the conversation stays open until its warning has been seen.
   const [saved, setSaved] = useState<{ readonly note: NoteView; readonly warning: string } | null>(null);
   const save = async (): Promise<void> => {
@@ -110,14 +120,14 @@ export function NoteEditor({ note, io, timeZone, onDone: done }: { readonly note
     >
       <label>
         Note
-        <textarea value={body} rows={6} dir="auto" onChange={(event) => setBody(event.target.value)} autoFocus />
+        <textarea value={body} readOnly={busy} rows={6} dir="auto" onChange={(event) => setBody(event.target.value)} autoFocus />
       </label>
       <label>
         Tags (separate with commas)
-        <input type="text" value={tags} onChange={(event) => setTags(event.target.value)} />
+        <input type="text" value={tags} readOnly={busy} onChange={(event) => setTags(event.target.value)} />
       </label>
       <label className="row" data-share-with-agents>
-        <input type="checkbox" checked={shared} onChange={(event) => setShared(event.target.checked)} /> Let agents read this note
+        <input type="checkbox" checked={shared} disabled={busy} onChange={(event) => setShared(event.target.checked)} /> Let agents read this note
       </label>
       <p className="muted">{shared ? "Agents can read this note." : "Agents cannot read this note. Only you can."}</p>
       <p className="muted">Saving keeps the earlier wording. A tag is a label to find things by; it does not approve or prove anything.</p>

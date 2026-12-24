@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { BOARD_COLUMNS, spotOf, type Board, type BoardItem, type Spot } from "../../domain/arrangement.ts";
 
-type Answer = { readonly ok: true; readonly board: Board } | { readonly ok: false; readonly message: string };
+type Answer = { readonly ok: true; readonly board: Board } | { readonly ok: false; readonly message: string; /** Horizon decided against it; without this there was only no answer. */ readonly refused?: boolean };
 export interface BoardIo {
   readonly read: (caseRef: string) => Promise<Answer>;
   readonly place: (move: { readonly case_ref: string; readonly note_id: string; readonly column: number | null; readonly index: number; readonly expected_rev: number }) => Promise<Answer>;
@@ -48,7 +48,7 @@ interface Move {
 const firstLine = (item: BoardItem): string => (item.available ? (item.words.split("\n").find((line) => line.trim() !== "") ?? "Note").slice(0, 80) : "Not available");
 const itemElement = (id: string): HTMLElement | null => document.querySelector<HTMLElement>(`[data-board-item="${CSS.escape(id)}"]`);
 
-export function CaseBoard({ caseRef, io, details, onDetails, onLeave }: { readonly caseRef: string; readonly io: BoardIo; readonly details: string | null; readonly onDetails: (noteId: string) => void; readonly onLeave: () => void }): ReactNode {
+export function CaseBoard({ caseRef, io, details, onDetails, onLeave }: { readonly caseRef: string; readonly io: BoardIo; readonly details: string | null; readonly onDetails: (noteId: string | null) => void; readonly onLeave: () => void }): ReactNode {
   const [board, setBoard] = useState<Board | null>(null);
   const [selected, select] = useState<string | null>(null);
   const [move, setMove] = useState<Move | null>(null);
@@ -58,9 +58,11 @@ export function CaseBoard({ caseRef, io, details, onDetails, onLeave }: { readon
   const focusAfter = useRef<string | null>(null);
   const dragging = useRef<{ readonly id: string; readonly x: number; readonly y: number; readonly pointer: number; moved: boolean } | null>(null);
   // What later events need to see as it is now.
-  const live = useRef({ board, move, busy: false, asked: 0, open: true, restored: false });
+  const live = useRef({ board, move, details, onDetails, busy: false, asked: 0, open: true, restored: false });
   live.current.board = board;
   live.current.move = move;
+  live.current.details = details;
+  live.current.onDetails = onDetails;
 
   const load = useCallback(async (): Promise<void> => {
     if (live.current.busy) return;
@@ -68,7 +70,14 @@ export function CaseBoard({ caseRef, io, details, onDetails, onLeave }: { readon
     const answer = await io.read(caseRef);
     // Late: another question was asked since, or the person has left this case.
     if (!live.current.open || asked !== live.current.asked) return;
+    if (!answer.ok && answer.refused !== true) {
+      say("Horizon does not answer. This is the board as it was last read.");
+      return;
+    }
     if (!answer.ok) {
+      // The words leave the whole screen, not only the board.
+      const { details: shown, onDetails: show, board: last } = live.current;
+      if (shown !== null && last !== null && [...last.items, ...last.waiting].some((item) => item.note_id === shown)) show(null);
       setBoard(null);
       setMove(null);
       setGone(answer.message);
@@ -106,9 +115,27 @@ export function CaseBoard({ caseRef, io, details, onDetails, onLeave }: { readon
     remember(id);
   };
 
+  // An update from elsewhere may put the note being moved in another column: the element is a new one there.
+  useEffect(() => {
+    const now = live.current.move;
+    if (board === null || now === null) return;
+    const element = itemElement(now.note_id);
+    if (element === null) {
+      setMove(null);
+      dragging.current = null;
+      say("That note is no longer on this case. Nothing was moved.");
+      document.getElementById("view-heading")?.focus();
+    } else if (now.by === "keys") {
+      if (document.activeElement === document.body) element.focus();
+    } else if (dragging.current !== null && element.closest(".board-card")?.hasPointerCapture(dragging.current.pointer) !== true) {
+      setMove(null);
+      dragging.current = null;
+      say("That note was moved on another screen. Nothing was moved here.");
+    }
+  }, [board]);
   useEffect(() => {
     if (focusAfter.current === null) return;
-    const element = itemElement(focusAfter.current);
+    const element = itemElement(focusAfter.current) ?? document.getElementById("view-heading");
     focusAfter.current = null;
     element?.focus();
     element?.scrollIntoView({ block: "nearest" });
@@ -127,7 +154,7 @@ export function CaseBoard({ caseRef, io, details, onDetails, onLeave }: { readon
       await load();
       return;
     }
-    focusAfter.current = to === null ? null : note_id;
+    focusAfter.current = note_id;
     if (to !== null) choose(note_id);
     say(to === null ? "Taken off the board. The note itself is unchanged." : `Placed in column ${to.column + 1}, position ${to.index + 1}.`);
     setBoard(answer.board);

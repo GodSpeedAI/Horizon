@@ -6,7 +6,7 @@ import type { Action, UiState } from "./attention.ts";
 import { dayLabel, isLegacyCase, plainWords, type DeskCase, type DeskSettlement, type DeskState } from "./model.ts";
 import { SettlementEntry } from "./SettlementSurface.tsx";
 import { DEBUGGER_QUESTIONS, InspectPanel, type InspectIo } from "./Answers.tsx";
-import { SavedSource, SourceNoteForm, type SourceIo } from "./SourceNote.tsx";
+import { hasUnsavedSource, SavedSource, SourceNoteForm, type SourceIo } from "./SourceNote.tsx";
 import { NoteBody, NoteEditor, TagList, type NoteIo, type OpenLink } from "./NoteEditor.tsx";
 import { StateWord } from "./StateWord.tsx";
 import type { ConversationRow } from "./conversation-model.ts";
@@ -171,7 +171,7 @@ function PinControl({ ui, dispatch, id, kind, title, content, rev }: { readonly 
 }
 
 function CaseSourceNote({ io, target }: { readonly io: SourceIo; readonly target: { readonly case_ref: string; readonly purpose: string } }): ReactNode {
-  const [state, setState] = useState<"closed" | "open" | "saved">("closed");
+  const [state, setState] = useState<"closed" | "open" | "saved">(hasUnsavedSource(null, target.case_ref) ? "open" : "closed");
   if (state === "open") return <SourceNoteForm io={io} note={null} cases={[target]} onDone={(saved) => setState(saved === null ? "closed" : "saved")} />;
   return (
     <p>
@@ -182,7 +182,7 @@ function CaseSourceNote({ io, target }: { readonly io: SourceIo; readonly target
 
 function NoteInspector({ note, ui, dispatch, io, onLink, timeZone }: { readonly note: NoteView; readonly ui: UiState; readonly dispatch: (a: Action) => void; readonly io: NoteIo; readonly onLink: OpenLink; readonly timeZone: string}): ReactNode {
   const title = note.body.split("\n").find((l) => l.trim() !== "")?.slice(0, 60) ?? "Note";
-  const [sourcing, setSourcing] = useState(false);
+  const [sourcing, setSourcing] = useState(hasUnsavedSource(note));
   const known = ((ui.data as DeskState | null)?.cases ?? []).filter((c) => note.cases.includes(c.case_ref));
   return (
     <div data-selected="note">

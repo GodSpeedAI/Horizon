@@ -201,6 +201,22 @@ describe.skipIf(binary === null)("a case arrangement in the browser", () => {
         await second.locator(`[data-board-item="${ids.Gamma}"]`).filter({ hasText: "Not available" }).waitFor({ timeout: 10_000 });
         let release = (): void => {};
         const held = new Promise<void>((resolve) => { release = resolve; });
+        // Taken off by keyboard: the focus stays on the note, now among those not placed.
+        await second.locator(`li:has([data-board-item="${ids.Beta}"]) [data-board-off]`).focus();
+        await second.keyboard.press("Enter");
+        await second.locator(`.board-waiting [data-board-item="${ids.Beta}"]`).waitFor();
+        await second.waitForFunction((id) => document.activeElement?.getAttribute("data-board-item") === id, ids.Beta!);
+        // Being moved by keyboard while another screen places the same note: the move goes on, with the focus on it.
+        await second.keyboard.press("m");
+        await second.evaluate(async ([note_id, expected_rev]) => { await fetch("/desk/board/place", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ case_ref: "case:board", note_id, column: 2, index: 0, expected_rev }) }); }, [ids.Beta!, rev()] as const);
+        await second.locator(`[data-board-column="2"] [data-board-item="${ids.Beta}"]`).waitFor({ timeout: 10_000 });
+        expect(await focused(second)).toBe(ids.Beta!);
+        expect(await second.locator(".board-here").count()).toBe(1);
+        await second.keyboard.press("Escape");
+        await second.locator(".board-here").waitFor({ state: "detached" });
+        // Words begun for one case are not saved to another without being told.
+        const line = second.getByRole("textbox", { name: "Write" });
+        await line.fill("Begun at the harbour");
         await second.route("**/desk/board/read", async (route) => { if ((route.request().postData() ?? "").includes("case:board")) await held; await route.continue().catch(() => {}); });
         await Bun.sleep(3_300); // a read for this case is now under way and held back
         await second.getByRole("button", { name: "Back to the desk" }).click();
@@ -213,6 +229,11 @@ describe.skipIf(binary === null)("a case arrangement in the browser", () => {
         await Bun.sleep(600);
         expect(await second.locator('.board[aria-label="Case Other errand"]').count()).toBe(1);
         expect(await second.locator("[data-board-item]").count()).toBe(0);
+        await line.press("Enter");
+        await second.getByText("You began this for Harbour watch").first().waitFor();
+        expect(rowsOf(root, "horizon-note%")).not.toContain("Begun at the harbour");
+        await line.press("Enter");
+        await second.locator(".board-waiting").getByText("Begun at the harbour").waitFor({ timeout: 10_000 });
         if (process.env.S2A_OUT) {
           mkdirSync(process.env.S2A_OUT, { recursive: true });
           writeFileSync(join(process.env.S2A_OUT, `${mode}.json`), `${JSON.stringify({ run: mode, ran_at: new Date().toISOString(), commit: Bun.spawnSync(["git", "rev-parse", "HEAD"]).stdout.toString().trim(), clean: Bun.spawnSync(["git", "status", "--porcelain"]).stdout.toString().trim() === "", outcome: "every assertion of test/board-e2e.test.ts held", arrangement_revisions: rev() }, null, 2)}\n`);

@@ -408,7 +408,19 @@ export function Composer({ ui, dispatch, io, request = null }: ComposerProps): R
     }
   };
 
+  // The case these words were begun for. Another one now is said once before anything is saved there.
+  const begunFor = useRef<{ readonly case_ref: string | null; readonly purpose: string } | null>(null);
+  useEffect(() => {
+    if (text.trim() === "") begunFor.current = null;
+    else if (begunFor.current === null && data !== null) begunFor.current = { case_ref: noteCase?.case_ref ?? null, purpose: noteCase?.purpose ?? "no case" };
+  });
   const saveWords = async (words: string): Promise<void> => {
+    const now = { case_ref: noteCase?.case_ref ?? null, purpose: noteCase?.purpose ?? "no case" };
+    if (begunFor.current !== null && begunFor.current.case_ref !== now.case_ref) {
+      notify(`You began this for ${begunFor.current.purpose}. Not saved yet: press Enter again to save it for ${now.purpose}.`);
+      begunFor.current = now;
+      return;
+    }
     setBusy(true);
     const result = await io.saveNote({ body: words, case_ref: noteCase?.case_ref ?? null });
     setBusy(false);

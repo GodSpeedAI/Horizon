@@ -94,5 +94,6 @@ export async function placeOnBoard(ports: ArrangementPorts, input: unknown): Pro
     if ((await saved(ports, case_ref)).rev !== before.rev) throw new NoteRefused(BOARD_CHANGED_WORDS);
     throw error;
   }
-  return boardOf(ports, case_ref, found.title, rev, columns, notes);
+  // Read again: a note or the case may have gone while this was saved, and then its words are not in the answer.
+  return readBoard(ports, { case_ref });
 }
