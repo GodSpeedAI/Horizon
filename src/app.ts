@@ -4897,8 +4897,22 @@ export async function createApplication(
           }
           if (url.pathname === "/desk/source/receipt" && request.method === "POST") return deskJson(request, async (body) => ({ receipt: await readReceipt(sourcePorts(), body) }));
           if (url.pathname === "/desk/disclosure/recipients" && request.method === "GET") return Response.json(await checkDisclosureAvailability(disclosurePorts()), { headers: { "cache-control": "no-store" } });
-          if (url.pathname === "/desk/disclosure/preview" && request.method === "POST") return deskJson(request, async (body) => ({ preview: await previewDisclosure(disclosurePorts(), body) }));
-          if (url.pathname === "/desk/disclosure/send" && request.method === "POST") return deskJson(request, async (body) => ({ result: await sendDisclosure(disclosurePorts(), body) }));
+          if (url.pathname === "/desk/disclosure/preview" && request.method === "POST") {
+            return deskJson(request, async (body) => {
+              if (await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) {
+                throw new NoteRefused("You are presenting, so model disclosure is paused. Stop presenting, then try again.");
+              }
+              return { preview: await previewDisclosure(disclosurePorts(), body) };
+            });
+          }
+          if (url.pathname === "/desk/disclosure/send" && request.method === "POST") {
+            return deskJson(request, async (body) => {
+              if (await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) {
+                throw new NoteRefused("You are presenting, so model disclosure is paused. Stop presenting, then try again.");
+              }
+              return { result: await sendDisclosure(disclosurePorts(), body) };
+            });
+          }
           if (url.pathname === "/desk/draft" && request.method === "GET") {
             return Response.json({ ...(await currentDraft(runtime.runtime.store, caller.tenant, caller.actor.id)), agent: deskAgent() }, { headers: { "cache-control": "no-store" } });
           }

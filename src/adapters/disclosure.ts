@@ -72,8 +72,22 @@ export type WorkbenchDisclosureResult =
 const TIMEOUT_MS = 90_000;
 const LIST_TIMEOUT_MS = 5_000;
 
+function isLoopbackHost(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  return lower === "localhost" || lower === "127.0.0.1" || lower === "::1" || lower === "[::1]";
+}
+
 function workshopBase(workshop: WorkshopConfig | undefined): { readonly url: string; readonly token: string } | null {
   if (!workshop?.url || !workshop.key_path) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(workshop.url);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLoopbackHost(parsed.hostname))) {
+    return null;
+  }
   const token = workshopKeyToken(workshop.key_path);
   if (!token || !token.startsWith("wbs1.")) return null;
   return { url: workshop.url.replace(/\/+$/, ""), token };

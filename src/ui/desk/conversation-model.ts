@@ -69,7 +69,7 @@ export type ConversationAction =
   | { readonly type: "append"; readonly row: ConversationRow }
   | { readonly type: "update"; readonly row_id: string; readonly status?: RowStatus; readonly outcome?: string; readonly stages?: readonly RowStage[]; readonly refs?: RowRefs };
 
-const REF_KEYS = ["case_id", "step_id", "intent_id", "panel_id", "ask_id", "draft_id", "executor_key", "sea_assignment_id", "episode_ref", "link_id", "run_id", "trace_id"] as const;
+const REF_KEYS = ["case_id", "step_id", "intent_id", "panel_id", "ask_id", "draft_id", "executor_key", "sea_assignment_id", "episode_ref", "link_id", "run_id", "trace_id", "connection_id", "request_id"] as const;
 const clean = (text: string, max: number): string => text.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 
 /** A name an agent gives itself: plain text, no markup or control characters, at most 60 characters. */

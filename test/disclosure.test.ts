@@ -6,7 +6,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { createMemoryStore } from "@godspeedai/cognate-store-memory";
-import type { WorkbenchDisclosureRequest, WorkbenchRecipient } from "../src/adapters/disclosure.ts";
+import { listWorkbenchRecipients, type WorkbenchDisclosureRequest, type WorkbenchRecipient } from "../src/adapters/disclosure.ts";
 import { saveConnection } from "../src/capabilities/connections.ts";
 import { listConversation } from "../src/capabilities/conversation.ts";
 import { checkDisclosureAvailability, previewDisclosure, sendDisclosure, type DisclosurePorts } from "../src/capabilities/disclosure.ts";
@@ -171,11 +171,38 @@ describe("Horizon #83 disclosure capability (REQ-DESK-006)", () => {
     expect(rows.length).toBe(1);
     const rowStr = JSON.stringify(rows[0]);
     expect(rows[0]!.kind).toBe("disclosure");
+    expect(rows[0]!.refs.request_id).toBe(pv.request_id);
+    expect(rows[0]!.refs.connection_id).toBe(conn.connection_id);
     expect(rowStr).toContain("openrouter-free");
     expect(rowStr).not.toContain("SECRET_NOTE_ALPHA_83");
     expect(rowStr).not.toContain("SECRET_NOTE_BETA_83");
+    expect(rowStr).not.toContain("gauge vs tide");
     expect(rowStr).not.toContain(CANARY_QUESTION);
     expect(rowStr).not.toContain(CANARY_ANSWER);
+
+    // 4b. Replaying the same confirmed request ID is refused (single-use dispatch).
+    await expect(
+      sendDisclosure(ports, {
+        disclosure_id: pv.request_id,
+        mode: pv.mode,
+        case_ref: pv.case_ref,
+        question: pv.question,
+        connection_id: pv.connection_id,
+        expected_rev: pv.expected_rev,
+        first_now: pv.first_now,
+        second_now: pv.second_now,
+        provider_id: pv.recipient.provider_id,
+        model: pv.recipient.model,
+        base_url_origin: pv.recipient.base_url_origin,
+        confirmation_digest: pv.confirmation_digest,
+        confirmed_at: now().toISOString(),
+      }),
+    ).rejects.toThrow(/already sent/i);
+    expect(dispatched.length).toBe(1);
+
+    // 4c. Non-loopback cleartext HTTP Workbench URL is refused before sending operator key.
+    const cleartext = await listWorkbenchRecipients({ url: "http://workbench.example:3290", key_path: "/nonexistent/key" });
+    expect(cleartext.available).toBe(false);
 
     // 5. Stale revision after note edits is refused with ZERO extra model calls.
     await saveNote(store, {

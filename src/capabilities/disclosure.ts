@@ -18,11 +18,24 @@ import type {
   WorkbenchRecipient,
 } from "../adapters/disclosure.ts";
 import { wordsOf } from "../domain/connection.ts";
+import { sourceAt } from "../domain/document.ts";
 import { contentDigest } from "../domain/source.ts";
 import type { ConversationRow } from "../ui/desk/conversation-model.ts";
 import { connectionsOf } from "./connections.ts";
 import { appendRow } from "./conversation.ts";
 import { NoteRefused, getNote, listCase, type Who } from "./notes.ts";
+
+const DISCLOSURE_RECEIPT_COLLECTION = "horizon-disclosure-receipts";
+
+interface DisclosureReceipt {
+  readonly request_id: string;
+  readonly tenant: string;
+  readonly operator: string;
+  readonly digest: string;
+  readonly state: "previewed" | "dispatched";
+  readonly previewed_at: string;
+  readonly dispatched_at?: string;
+}
 
 export interface DisclosurePorts {
   readonly store: DurableStore;
@@ -217,7 +230,7 @@ async function resolveScope(
       if (!wording) throw new NoteRefused(`${labelPrefix} wording ${end.rev} could not be read.`);
       const noteTitle = (wording.body.split("\n").find((l) => l.trim() !== "") ?? "Note").slice(0, 60);
       if (end.scope.reference !== undefined) {
-        const pin = wording.sources.find((s) => s.capture_ref === end.scope.reference);
+        const pin = sourceAt(end.scope.reference, wording.sources);
         if (!pin) throw new NoteRefused(`${labelPrefix} source reference is no longer pinned on wording ${end.rev}.`);
         wbItems.push({
           kind: "capture",
@@ -389,6 +402,28 @@ export async function previewDisclosure(ports: DisclosurePorts, rawInput: unknow
     items: resolved.wbItems,
   });
 
+  // Record a word-free server-issued preview receipt so sendDisclosure can verify Horizon issued this
+  // preview and enforce single-use dispatch before calling Workbench (zero source/question/answer words).
+  const receipt: DisclosureReceipt = {
+    request_id: requestId,
+    tenant: ports.who.tenant,
+    operator: ports.who.operator,
+    digest,
+    state: "previewed",
+    previewed_at: ports.now().toISOString(),
+  };
+  await ports.store.commit({
+    appends: [],
+    records: [
+      {
+        collection: DISCLOSURE_RECEIPT_COLLECTION,
+        id: requestId,
+        expectedVersion: 0,
+        value: JSON.parse(JSON.stringify(receipt)),
+      },
+    ],
+  });
+
   return {
     request_id: requestId,
     mode: input.mode,
@@ -443,6 +478,47 @@ export async function sendDisclosure(ports: DisclosurePorts, rawInput: unknown):
     throw new NoteRefused("The selected material or recipient no longer matches what you confirmed. Review a fresh preview.");
   }
 
+  // 3b. Verify Horizon issued this preview for this operator and atomically claim single-use dispatch
+  // BEFORE calling Workbench so retries or concurrent confirms cannot trigger duplicate sends.
+  const existingReceipt = await ports.store.getRecord(DISCLOSURE_RECEIPT_COLLECTION, input.disclosure_id);
+  const receiptValue = existingReceipt?.value as Partial<DisclosureReceipt> | undefined;
+  if (
+    !existingReceipt ||
+    !receiptValue ||
+    receiptValue.tenant !== ports.who.tenant ||
+    receiptValue.operator !== ports.who.operator ||
+    receiptValue.digest !== expectedDigest
+  ) {
+    throw new NoteRefused("No matching disclosure preview was issued for this request. Review a fresh preview first.");
+  }
+  if (receiptValue.state !== "previewed") {
+    throw new NoteRefused("This disclosure request was already sent. Start a fresh preview to ask again.");
+  }
+  const claimed: DisclosureReceipt = {
+    request_id: input.disclosure_id,
+    tenant: ports.who.tenant,
+    operator: ports.who.operator,
+    digest: expectedDigest,
+    state: "dispatched",
+    previewed_at: typeof receiptValue.previewed_at === "string" ? receiptValue.previewed_at : ports.now().toISOString(),
+    dispatched_at: ports.now().toISOString(),
+  };
+  try {
+    await ports.store.commit({
+      appends: [],
+      records: [
+        {
+          collection: DISCLOSURE_RECEIPT_COLLECTION,
+          id: input.disclosure_id,
+          expectedVersion: existingReceipt.version,
+          value: JSON.parse(JSON.stringify(claimed)),
+        },
+      ],
+    });
+  } catch {
+    throw new NoteRefused("This disclosure request was already sent. Start a fresh preview to ask again.");
+  }
+
   // 4. Dispatch isolated single call to Workbench.
   const answer = await ports.dispatch({
     requestId: input.disclosure_id,
@@ -456,26 +532,49 @@ export async function sendDisclosure(ports: DisclosurePorts, rawInput: unknown):
     throw new NoteRefused(answer.message);
   }
 
-  // 5. Record ONE word-free activity row in ordinary conversation: zero source, question, or answer text.
+  // 5. Record ONE strictly word-free activity row in ordinary conversation: zero note/connection/source/question/answer words.
   const count = resolved.wbItems.length;
+  const contentFreeScope =
+    input.mode === "check_connection"
+      ? "1 saved connection"
+      : `${count} selected ${count === 1 ? "note" : "notes"}`;
   const verb = input.mode === "check_connection" ? "Checked" : "Asked";
-  const row = await appendRow(
-    ports.store,
-    ports.who,
-    {
+  let row: ConversationRow | undefined;
+  try {
+    row = await appendRow(
+      ports.store,
+      ports.who,
+      {
+        source: "you",
+        kind: "disclosure",
+        words: `${verb} ${live.providerId}/${live.model} about ${contentFreeScope}`,
+        outcome: "Answered in the active view. No source, question, or answer words were kept.",
+        status: "done",
+        refs: {
+          case_id: input.case_ref,
+          ...(resolved.connectionId !== undefined ? { connection_id: resolved.connectionId } : {}),
+          request_id: input.disclosure_id,
+        },
+      },
+      ports.now(),
+    );
+  } catch {
+    // Workbench already completed the call; preserve the active answer rather than returning HTTP 500.
+    row = {
+      row_id: `local-${input.disclosure_id}`,
+      at: ports.now().toISOString(),
       source: "you",
       kind: "disclosure",
-      words: `${verb} ${live.providerId}/${live.model} about ${resolved.scopeLabel} (${count} ${count === 1 ? "item" : "items"})`,
-      outcome: "Answered in the active view. No source, question, or answer words were kept.",
+      words: `${verb} ${live.providerId}/${live.model} about ${contentFreeScope}`,
+      outcome: "Answered in the active view (activity row could not be recorded).",
       status: "done",
       refs: {
         case_id: input.case_ref,
         ...(resolved.connectionId !== undefined ? { connection_id: resolved.connectionId } : {}),
         request_id: input.disclosure_id,
       },
-    },
-    ports.now(),
-  );
+    };
+  }
 
   return {
     request_id: answer.requestId,
