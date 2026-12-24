@@ -96,7 +96,7 @@ describe("attention rules (desk)", () => {
     // Part health is words too: a missing part never relies on colour.
     const html = draw({ ...START, data: deskState() });
     expect(html).toContain("Records: Not connected");
-    expect(html).toContain("Rulebook edition 75d49987");
+    expect(html).toContain("Rulebook edition 01dc0671");
   });
 
   test("attention rule 7: a step with no record shows not recorded and counts as unchecked", () => {

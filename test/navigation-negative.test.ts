@@ -19,7 +19,7 @@ import {
   type GateAssessment,
 } from "../src/domain/navigation.ts";
 
-const WORLD = "world:horizon@sha256:75d49987f09a462b79d40c320e1b949e6a2b2e30fde74c8fb6325c5efa898110";
+const WORLD = "world:horizon@sha256:01dc0671783ecf468491edd21167f72190187cdc2ac55ff68c1fb3587ce0b9cb";
 const CHECKPOINT = "cognate-checkpoint/1@42;horizon.operational-objects@1.0.0";
 
 function gates(overrides: Partial<Record<keyof AffordanceGates, GateAssessment>> = {}): AffordanceGates {

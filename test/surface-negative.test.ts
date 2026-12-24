@@ -22,7 +22,7 @@ import { projectSurface } from "../src/ui/surface2/project.ts";
 import { escapeHtml, renderHtml, renderText } from "../src/ui/surface2/render.ts";
 
 const world = {
-  worldRef: "world:horizon@sha256:75d49987f09a462b79d40c320e1b949e6a2b2e30fde74c8fb6325c5efa898110",
+  worldRef: "world:horizon@sha256:01dc0671783ecf468491edd21167f72190187cdc2ac55ff68c1fb3587ce0b9cb",
   cognateWorldRef: "world:horizon@sha256:aa459cf9c096b8102824d5d0a0d7a3b29bbf3f2537013800c88d7e7690300a9b",
   projection: { objects: [], relations: [] },
   objectCount: 0,

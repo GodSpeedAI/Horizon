@@ -27,9 +27,10 @@ export function renderSetupConfig(base: string, mapping: SetupMapping, timezone 
 
 /** The operator's file with this version's `world_ref`. Everything else stays as it is. */
 export function refreshWorldRef(current: string, base: string): string {
-  const pin = /^world_ref = "[^"\n]*"/m;
+  const pin = /^[ \t]*world_ref[ \t]*=[ \t]*(?:"[^"\n]*"|'[^'\n]*')/m;
   const shipped = pin.exec(base)?.[0];
   if (shipped === undefined) throw new Error("setup-init: config/horizon.toml names no world_ref");
+  if (!pin.test(current)) throw new Error("setup-init: this setup's horizon.toml has no world_ref line to update");
   return current.replace(pin, shipped);
 }
 

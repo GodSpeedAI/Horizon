@@ -90,7 +90,7 @@ describe("setup-init", () => {
     await capture(runInit, ["--setup", "testing"]);
     const m = testing();
     const shipped = readFileSync(m.config, "utf8");
-    const older = shipped.replace(/^world_ref = .*$/m, `world_ref = "world:horizon@sha256:${"1".repeat(64)}"`).replace("port = 4339", "port = 4999");
+    const older = shipped.replace(/^world_ref = .*$/m, `world_ref='world:horizon@sha256:${"1".repeat(64)}'`).replace("port = 4339", "port = 4999");
     expect(older).not.toBe(shipped);
     writeFileSync(m.config, older);
     expect((await capture(runInit, ["--setup", "testing"])).code).toBe(0);
