@@ -310,8 +310,9 @@ function App() {
   }, [wantsFirstMove]);
 
   useEffect(() => {
+    if (ui.composer.mode === "ask") return;
     write(DRAFT_KEY, ui.composer.text);
-  }, [ui.composer.text]);
+  }, [ui.composer.mode, ui.composer.text]);
   useEffect(() => {
     write(PINS_KEY, ui.pins);
   }, [ui.pins]);

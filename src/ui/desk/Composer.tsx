@@ -339,7 +339,6 @@ export function Composer({
   const presenting = data?.status.presenting === true;
   const presentingRef = useRef(presenting);
   presentingRef.current = presenting;
-  const [askText, setAskText] = useState("");
   const [discPreview, setDiscPreview] = useState<DisclosurePreview | null>(null);
   const [discResult, setDiscResult] = useState<DisclosureAnswerView | null>(null);
   const [discBusy, setDiscBusy] = useState(false);
@@ -352,7 +351,7 @@ export function Composer({
     setDiscPreview(null);
     setDiscResult(null);
     setDiscBusy(false);
-    setAskText("");
+    if (mode === "ask") dispatch({ type: "typing", text: "", selStart: 0, selEnd: 0 });
     onClearDisclosureRequest?.();
   }, [presenting]);
   const loadDisclosurePreview = async (
@@ -423,7 +422,7 @@ export function Composer({
     if (answer.ok) {
       setDiscPreview(null);
       setDiscResult(answer.result);
-      setAskText("");
+      if (mode === "ask") dispatch({ type: "typing", text: "", selStart: 0, selEnd: 0 });
       onClearDisclosureRequest?.();
       notify("Answered in this view only.", true);
     } else {
@@ -458,17 +457,16 @@ export function Composer({
       if (saveTimer.current !== null) clearTimeout(saveTimer.current);
     };
   }, [text, handoff, draft?.draftId]);
-  const inputText = mode === "ask" ? askText : text;
   const keeperCases = (data?.cases ?? []).filter((c) => c.source === "case keeper" && (c.state === "Running" || c.state === "Waiting for your approval"));
-  const at = atQuery(inputText, selStart);
+  const at = atQuery(text, selStart);
   const suggestions = at && mode === "write" ? suggestionsFor(ui, at.query) : [];
-  const hints = hintsFor(inputText);
-  const typed = parseLine(inputText);
+  const hints = hintsFor(text);
+  const typed = parseLine(text);
   const selectedNoteId = ui.selection?.startsWith("note:") ? ui.selection : undefined;
   const askCaseRef = ui.connection?.case_ref ?? ui.board ?? noteCase?.case_ref ?? undefined;
   const canAskScoped = Boolean(!presenting && io.disclosure && disclosureAvailable && askCaseRef && (ui.connection !== null || selectedNoteId !== undefined));
   const askBlocked = mode === "ask" && typed.kind === "plain" && !canAskScoped;
-  const empty = inputText.trim() === "";
+  const empty = text.trim() === "";
   useEffect(() => {
     if (!empty) setTriedEmpty(false);
   }, [empty]);
@@ -647,7 +645,7 @@ export function Composer({
           ? {
               mode: "check_connection",
               case_ref: ui.connection.case_ref,
-              question: askText.trim(),
+              question: text.trim(),
               connection_id: ui.connection.connection_id,
               expected_rev: ui.connection.rev,
               first_now: ui.connection.first.now?.rev ?? ui.connection.first.rev,
@@ -656,7 +654,7 @@ export function Composer({
           : {
               mode: "ask",
               case_ref: askCaseRef,
-              question: askText.trim(),
+              question: text.trim(),
               note_ids: selectedNoteId ? [selectedNoteId] : [],
             },
       );
@@ -680,8 +678,7 @@ export function Composer({
   const tone = busy ? "wait" : (shownNotice !== null && !noticeIsGood) || (hint !== null && !askBlocked) || askBlocked ? "bad" : hint === null && latest !== undefined ? STATUS_TONE[latest.status] : "ok";
   const tries = TRY[mode];
   const tryOut = (phrase: string): void => {
-    if (mode === "ask") setAskText(phrase);
-    else dispatch({ type: "typing", text: phrase, selStart: phrase.length, selEnd: phrase.length });
+    dispatch({ type: "typing", text: phrase, selStart: phrase.length, selEnd: phrase.length });
     dispatch({ type: "focus", target: "composer" });
   };
   const viewLabel = VIEWS.find((v) => v.id === ui.view)?.label ?? "";
@@ -821,19 +818,14 @@ export function Composer({
               data-focus="composer"
               rows={2}
               dir="auto"
-              value={inputText}
+              value={text}
               placeholder={PLACEHOLDER[mode]}
               aria-describedby="composer-hint"
               onChange={(event) => {
-                if (mode === "ask") {
-                  setAskText(event.target.value);
-                } else {
-                  dispatch({ type: "typing", text: event.target.value, selStart: event.target.selectionStart, selEnd: event.target.selectionEnd });
-                }
+                dispatch({ type: "typing", text: event.target.value, selStart: event.target.selectionStart, selEnd: event.target.selectionEnd });
                 setActive(0);
               }}
               onSelect={(event) => {
-                if (mode === "ask") return;
                 const t = event.currentTarget;
                 if (t.selectionStart !== selStart) dispatch({ type: "typing", text: t.value, selStart: t.selectionStart, selEnd: t.selectionEnd });
               }}
@@ -911,7 +903,9 @@ export function Composer({
               : handoff
                 ? `Turns your words into one step in a case. Enter shows a preview; nothing is sent until you confirm. ${agentConnected ? "An agent can take the step." : "Agent work: Not connected, so the step stays with you."}`
                 : askBlocked
-                  ? (reasonOff ?? `Ask: ${NOT_CONNECTED}.`)
+                  ? !presenting && !(io.disclosure && disclosureAvailable)
+                    ? `Ask: ${NOT_CONNECTED}. No reference library is set up, so questions cannot be answered. Use Find to search your own notes.`
+                    : (reasonOff ?? `Ask: ${NOT_CONNECTED}.`)
                   : "Enter previews the exact selected material and model recipient before anything is sent."}{" "}
           Start a line with / to run a command: {COMMAND_HINTS.map((h) => h.usage).join(", ")}. Tab changes the mode. Esc leaves the box.
           {hint !== null && !askBlocked ? ` (${hint})` : ""}
