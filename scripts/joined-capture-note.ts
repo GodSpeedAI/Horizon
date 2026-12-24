@@ -244,7 +244,7 @@ async function run(browser: Browser, dirs: { workbench: string; horizon: string;
     const operators = deskSeed.filter((row) => row.collection === "identity-operators").map((row) => JSON.parse(row.value) as Record<string, any>);
     const seedOf = (collection: string): Record<string, any>[] => deskSeed.filter((row) => row.collection === collection).map((row) => JSON.parse(row.value) as Record<string, any>);
     const devices = seedOf("identity-devices").filter((device) => device.operatorId === operators[0]?.operatorId);
-    check("the operator is a durable active actor with an enrolled passkey", operators.length === 1 && operators[0]!.status === "active" && seedOf("identity-credentials").some((one) => devices.some((device) => device.deviceId === one.deviceId)));
+    check("the operator is a durable active actor with an enrolled passkey", operators.length === 1 && operators[0]!.status === "active" && seedOf("identity-credentials").some((one) => devices.some((device) => device.id === one.deviceId)));
     const button = (page: Page, label: string | RegExp): Locator => page.getByRole("button", { name: label }).first();
     /** From the filled form to the saved note; what the confirmation showed is checked before it is given. */
     const saveSourced = async (hand: Hand, ref: string, words: string, paragraph: string, goesTo: RegExp): Promise<{ confirmation_id: string; draft: Record<string, unknown> }> => {
