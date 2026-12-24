@@ -4,7 +4,9 @@ preregistration:
   title: "Save and reopen a Workbench capture from a Desk note"
   recorded_at: "2026-12-23"
   recorded_before_artifacts: true
-  status: "draft. No run counts until revision 2 names the exact joined command and the build manifest, and is reviewed."
+  revision: 3
+  revised_at: "2026-12-24"
+  status: "revision 3. Trial runs were made while the command was written; none of them counts. A run counts when both checkouts are clean and at the commits its own evidence names."
 
   claim: >-
     One operator can keep one paragraph from a page in Workbench, save it into one note on an existing Desk case through the
@@ -16,16 +18,19 @@ preregistration:
     design: { issue: "GodSpeedAI/Horizon#76", body_sha256: "8f6cd5c1543b1d0b1e663af6f522009fc5269bde61b6c9a6f6be77552d492ac8", digest_of: "the issue body as the GitHub API returns it, UTF-8, no newline added" }
 
   subject:
-    profile: "local_operator (REQ-SEC-006): the operator is a durable actor paired with a WebAuthn passkey through the normal route and mapped to its SEA-Forge identity; no test identity is injected. The browser's virtual authenticator holds the key and is named as such in the evidence."
-    operator: "op:s1-capture, tenant org:s1-capture (synthetic)"
-    other_operator: "op:s1-other, same tenant; and op:s1-capture in tenant org:s1-other"
+    profile: >-
+      local_operator (REQ-SEC-006): Desk is opened with its one-time pairing code, and the configured durable operator enrols a
+      WebAuthn passkey on Desk's own page. The browser's virtual authenticator holds it; no identity is injected. The mapping to a
+      SEA-Forge actor is not exercised: this journey asks SEA-Forge for nothing.
+    operator: "the configured desktop operator of a clean data home"
+    other_operator: "another operator in the same tenant, and the same operator name in another tenant (product tests)"
     paragraph: { text: "The harbour gauge read 2.31 metres at 06:40, eleven centimetres above the forecast, and the lower gate was still open.", sha256: "7642098d6808aaba61d35e88d699946e875f0e07bdcec0a4ee562daee381b694", code_points: 118 }
-    case: "case:s1-harbour, a notebook case seeded before the run"
+    case: "case:s1-harbour, a case record seeded before the run by the baseline Horizon"
     other_case: "case:s1-unrelated"
     destinations:
       create: "a new note on case:s1-harbour"
-      edit: "note:s1-existing on case:s1-harbour, seeded at revision 1 without a source"
-    authored_text: "Check the lower gate before the next tide. (written by the operator, beside the source)"
+      edit: "a note on case:s1-harbour, written at revision 1 without a source by the baseline Horizon"
+    authored_text: { first: "Check the lower gate before the next tide.", second: "Compare the two readings of the lower gate." }
     second_capture: "in the edit runs, the near copy below is then captured and saved as the source of the next revision of the same note"
     entry_points: { capture: "Workbench, Browser Inspect", save_and_reopen: "Horizon Desk, note editor and Details" }
     runs: "four, each in clean data homes: create and edit, each by pointer and by keyboard only"
@@ -33,7 +38,7 @@ preregistration:
   builds:
     baseline: { workbench: "549c4856cd2b35c771b8acdf357914ae7152430d (0.2.0)", horizon: "a54852f21713f531525a04544b6b9f3e103b5a1d" }
     resolved_today: { horizon_cognate_events: "0.28.6", workbench_cognate_events: "0.28.9" }
-    under_test: "one manifest with both commits, lockfile digests, package digests and the Cognate versions of each product, in revision 2"
+    under_test: "written into every evidence file by the command: both commits, whether each checkout is clean, lockfile digests, Bun and Chromium versions"
     compatibility: "The two products may resolve different Cognate versions only if the exact read passes its contract test in that pairing."
     platform: "linux-x64. Nothing is claimed for other platforms."
 
@@ -57,7 +62,7 @@ preregistration:
     - "In all four runs one confirmation showed source and destination together before the save, and the stored save names exactly what was confirmed."
     - "Opening the live page is a control of its own; using it changes no pin and no note."
     - "Read from both stores after the restarts: for each successful save one new revision, one pin, one activity entry and one receipt, on the chosen case. A create run has one such save, an edit run two."
-    - "At least 20 later captures were made and the capture is shown to be gone from the recent list before it is reopened."
+    - "At least 20 later captures were made and it is shown that Workbench neither holds nor shows the linked capture before it is reopened. (Revision 3: Workbench keeps no list of captures, it holds the newest one. Written before any run that counts.)"
     - "The reopened record equals the owner's original record in ids and bytes. The run computes the digest again from those bytes; it does not compare two reported digests."
     - "In the edit runs, after the restarts, each of the two linked revisions opens its own capture, by id and by bytes."
     - "The two create runs store the same shape as each other, and so do the two edit runs."
@@ -92,18 +97,22 @@ preregistration:
     commands:
       - "Horizon: bun run verify"
       - "Workbench: the verify workflow at the commit under test"
-      - "Joined run: one command, named in revision 2 before it is first run"
-    evidence: ".agents/evidence/<run date>-s1-capture-note/, with a MANIFEST.sha256; the paragraph is referred to by digest"
+      - "Joined run: just joined-capture-note WORKBENCH BASELINE_HORIZON OUT  (scripts/joined-capture-note.ts; all four runs, exit code 0)"
+    where_each_oracle_is_tested:
+      joined_run: "success oracles, except the length edges and the expiry clock; repeats, substituted case and capture, revocation after the save, near copy, legacy note, leak search"
+      horizon: [test/source-notes.test.ts, test/capture-read.test.ts, test/notes.test.ts]
+      workbench: [test/J-BROWSER-capture.test.ts, test/J-AUTH-CONNECT-HORIZON.test.ts, test/J-AUTH-SESSION.test.ts, test/E2E-browser.test.ts]
+    evidence: ".agents/evidence/horizon/T24/, with a MANIFEST.sha256; the paragraph is referred to by digest"
     independent_confirmation: >-
       A person or agent that wrote none of the change repeats the four runs from the manifest in clean data homes and reads
       both stores directly. The builder's own run does not count.
 
   gates:
     - { what: "Owner approval of 1.3.0 by hash; plan rebound; ledger regenerated; frozen and verified", state: "done 2026-12-24, DEC-OWNER-2026-12-24-HZ77" }
-    - { what: "DomainForge model of the capture reference and the pinned source, with the new world_ref", state: "open; before production code" }
-    - { what: "Revision 2 of this file: joined command and build manifest, reviewed", state: "open; before the first run that counts" }
-    - { what: "The profile's binding: passkey pairing through the normal route and the SEA-Forge mapping of the operator", state: "open; shown before the first run that counts" }
-    - { what: "Someone for the independent confirmation", state: "open; named in revision 2" }
+    - { what: "DomainForge model of the capture reference and the pinned source, with the new world_ref", state: "done, #119" }
+    - { what: "Revision 2 of this file: joined command and build manifest, reviewed", state: "this revision" }
+    - { what: "The profile's binding: passkey pairing through the normal route and the SEA-Forge mapping of the operator", state: "passkey shown by a check in every run; SEA-Forge mapping not exercised, see profile" }
+    - { what: "Someone for the independent confirmation", state: "an agent that wrote none of the change; named in the evidence" }
 
   # Every acceptance point of #78, with where it is required and how it is tested.
   trace:

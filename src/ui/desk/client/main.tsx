@@ -8,6 +8,8 @@ import { caseAsked } from "../case-link.ts";
 import { useCallback, useEffect, useReducer, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import type { NoteView } from "../../../capabilities/notes.ts";
+import type { SourceReceipt } from "../../../capabilities/source-notes.ts";
+import { sourceCall } from "./source-call.ts";
 import { START, deskReducer, type FirstMove, type Pin, type UiState } from "../attention.ts";
 import { Desk, type DeskIo } from "../Desk.tsx";
 import type { RemoteInfo } from "../RemotePanel.tsx";
@@ -545,6 +547,20 @@ function App() {
       act: async (action) => {
         await fetch(`/desk/remote/${action}`, { method: "POST", redirect: "manual" });
       },
+    },
+    source: {
+      presenting: ui.data?.status.presenting === true,
+      prepare: (draft) => sourceCall("prepare", draft),
+      save: async (confirmation_id, draft) => {
+        const answer = await sourceCall<{ receipt: SourceReceipt; note: NoteView }>("save", { confirmation_id, draft });
+        if (answer.ok) {
+          rev.current = "";
+          void poll();
+          void loadRows();
+        }
+        return answer;
+      },
+      open: (note_id, revision) => sourceCall("open", { note_id, rev: revision }),
     },
     saveNote: async (input) => {
       try {

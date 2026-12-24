@@ -110,6 +110,9 @@ import { answerRowOf, appendRow, discardRow, latestRow, listConversation, newRow
 import { answerEcho, cleanAgentName, MAX_WAITING_PROPOSALS, TOO_MANY_PROPOSALS, WAITING_FOR_AGENT, type ConversationRow, type RowSource, type RowStage } from "./ui/desk/conversation-model.ts";
 import { listLabels, putLabel, type RunLabel } from "./capabilities/labels.ts";
 import { CASE_COLLECTION, presentingOn, setPresenting, UI_STATE_COLLECTION } from "./capabilities/workspace-records.ts";
+import { noteDeskOwner, ownsCaptureKey, readCapture } from "./adapters/capture.ts";
+import { SOURCE_WORDS, type ReadSource } from "./domain/source.ts";
+import { commitSourceSave, openSource, whileShown, prepareSourceSave, readReceipt, type SourcePorts } from "./capabilities/source-notes.ts";
 import { NoteRefused, getNote, listCase, listDay, listDays, listTags, noteHistory, saveNote, search as searchNotes, type Who } from "./capabilities/notes.ts";
 import { assign as assignToAgent, assignmentApprovalOf, assignmentId, closeWorkshop, retryStep, type AssignRequest, delegateWorkshopAccess, delegatedHandoffConfigured, deriveCaseHandoff, forwardedTraceparent, handOffDelegatedStep, keyState, workshopAccess, workshopKeyToken, type Access } from "./adapters/workshop.ts";
 import { refused as attemptRefused, requestIdFor } from "./adapters/request-id.ts";
@@ -580,6 +583,8 @@ export async function createApplication(
     readonly delegationClient?: Pick<SeaForgeAuthority, "decide">;
     /** Stage 4: how work is handed to a workshop agent. Injected by tests; defaults to the workshop named in the config and its key file. */
     readonly workshop?: () => Access;
+    /** Tests answer for Workbench here. Absent: `POST /capture/read` with the capture key. */
+    readonly readSource?: ReadSource;
     /** Test seam: a promise the desk's record migration waits for before it runs, so a test can hold a migration pending. */
     readonly migrationHold?: Promise<unknown>;
     /** Test seam: called each time a desk read asks for the repository names to hide, before the cache and the one refresh are consulted. */
@@ -4491,6 +4496,46 @@ export async function createApplication(
     }
   }
 
+  // ---- Notes with a source from Workbench (#78): look, confirm, save once, open again. ----
+
+  const deskOwner: Promise<void> = options.readOnly ? Promise.resolve() : noteDeskOwner(runtime.runtime.store, deskWho, clock());
+  deskOwner.catch(() => {}); // told where it matters: no source is read then
+  /** While presenting, private names are replaced on screen. A source is shown exactly or not at all. */
+  const sourceMayShow = async (): Promise<void> => {
+    if (await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) throw new NoteRefused("You are presenting, so sources are not shown. Stop presenting, then try again.");
+  };
+  const sourcePorts = (): SourcePorts => ({
+    store: runtime.runtime.store,
+    who: deskWho,
+    now: clock,
+    timeZone: deskTimeZone,
+    enabled: loaded.config.workshop?.source_notes !== false,
+    caseOf: async (caseRef) => {
+      keeperCaseCache = null; // access is asked for now, not two seconds ago
+      const found = (await deskCases()).find((c) => c.case_ref === caseRef);
+      return found === undefined ? null : { title: found.purpose };
+    },
+    read: (pin) => (options.readSource ?? ((asked) => readCapture(loaded.config.workshop, asked, async (writtenAt) => (await deskOwner, ownsCaptureKey(runtime.runtime.store, deskWho, writtenAt)))))(pin),
+  });
+
+  async function deskSource(request: Request, act: (body: unknown) => Promise<Record<string, unknown>>): Promise<Response> {
+    const headers = { "cache-control": "no-store" };
+    const text = await request.text();
+    if (text.length > 1_000_000) return Response.json({ ok: false, message: "That note is too large to save. Split it into smaller notes." }, { status: 413, headers });
+    let body: unknown;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      return Response.json({ ok: false, message: "That could not be read. Try again." }, { status: 400, headers });
+    }
+    try {
+      return Response.json(await asShown({ ok: true, ...(await act(body)) }), { headers });
+    } catch (error) {
+      if (error instanceof NoteRefused) return Response.json({ ok: false, message: error.message }, { status: 400, headers });
+      return Response.json({ ok: false, message: "Horizon could not finish this. Press the button again: a note that was already saved is not saved twice." }, { status: 500, headers });
+    }
+  }
+
   const remote = new RemoteController(remoteSettings(), {
     store: runtime.runtime.store,
     tenant: caller.tenant,
@@ -4795,6 +4840,20 @@ export async function createApplication(
             return discarded.ok ? presentedJson({ ok: true, row: discarded.row }, { "cache-control": "no-store" }) : Response.json({ ok: false, message: discarded.message }, { status: discarded.status, headers: { "cache-control": "no-store" } });
           }
           if (url.pathname === "/desk/note" && request.method === "POST") return deskSaveNote(request);
+          if (url.pathname === "/desk/source/prepare" && request.method === "POST") return deskSource(request, async (body) => ({ preview: await whileShown(sourceMayShow, () => prepareSourceSave(sourcePorts(), body)) }));
+          if (url.pathname === "/desk/source/save" && request.method === "POST") {
+            return deskSource(request, async (body) => {
+              const { receipt, note } = await commitSourceSave(sourcePorts(), body);
+              return { receipt, note };
+            });
+          }
+          if (url.pathname === "/desk/source/open" && request.method === "POST") {
+            return deskSource(request, async (body) => {
+              const read = await whileShown(sourceMayShow, () => openSource(sourcePorts(), body));
+              return read.ok ? { source: read.source } : { ok: false, message: SOURCE_WORDS[read.reason] };
+            });
+          }
+          if (url.pathname === "/desk/source/receipt" && request.method === "POST") return deskSource(request, async (body) => ({ receipt: await readReceipt(sourcePorts(), body) }));
           if (url.pathname === "/desk/draft" && request.method === "GET") {
             return Response.json({ ...(await currentDraft(runtime.runtime.store, caller.tenant, caller.actor.id)), agent: deskAgent() }, { headers: { "cache-control": "no-store" } });
           }

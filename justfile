@@ -330,6 +330,15 @@ teeth-t23: teeth-t23-mutation
 gate-t23: check-t23 teeth-t23 test check boundaries idm-integrity acceptance-claims witness-claims contract-modals ledger wayfinder teeth
     @echo "gate-t23: ok — closed operation catalog, frozen record schemas and cross-language identity fixtures"
 
+# T24 (#78): a Workbench capture saved into a Desk note and opened again. The joined run needs a Workbench checkout and a released Horizon checkout.
+gate-t24:
+    bun test test/source-notes.test.ts test/capture-read.test.ts test/notes.test.ts
+    bun run scripts/check-run-evidence.ts .agents/evidence/horizon/T24 create-pointer create-keyboard edit-pointer edit-keyboard
+    @echo "gate-t24: ok — save, repeat, refusal and pin tests hold; the recorded joined runs passed and are unchanged"
+
+joined-capture-note workbench baseline out:
+    bun run scripts/joined-capture-note.ts --workbench {{quote(workbench)}} --baseline-horizon {{quote(baseline)}} --out {{quote(out)}}
+
 # SEA-Forge gateway and Horizon runtime, two service accounts (Linux/WSL). Nothing here runs privileged
 # commands on its own; the only privileged step is the sudo command gateway-install prints.
 # gateway-stage [--development]: unprivileged. Writes the staging bundle (plan, runtime tree, manifest, units, status).

@@ -260,6 +260,7 @@ function asWorkshop(value: unknown): WorkshopConfig | undefined {
   return {
     url: asWorkshopUrl(doc.url),
     key_path: asString(doc.key_path, "workshop.key_path"),
+    ...(doc.source_notes === undefined ? {} : { source_notes: asSwitch(doc.source_notes, "workshop.source_notes") }),
     ...(doc.expert_id === undefined ? {} : { expert_id: asString(doc.expert_id, "workshop.expert_id") }),
     ...(doc.workspace_id === undefined ? {} : { workspace_id: asString(doc.workspace_id, "workshop.workspace_id") }),
     ...(doc.task_id === undefined ? {} : { task_id: asString(doc.task_id, "workshop.task_id") }),
@@ -270,6 +271,11 @@ function asWorkshop(value: unknown): WorkshopConfig | undefined {
     ...(doc.assignment_domain_meaning === undefined ? {} : { assignment_domain_meaning: asString(doc.assignment_domain_meaning, "workshop.assignment_domain_meaning") }),
     ...(doc.assignment_budget === undefined ? {} : { assignment_budget: asAssignmentBudget(doc.assignment_budget) }),
   };
+}
+
+function asSwitch(value: unknown, name: string): boolean {
+  if (typeof value !== "boolean") bounded(`${name} must be true or false`);
+  return value as boolean;
 }
 
 function asUi(value: unknown): UiConfig | undefined {

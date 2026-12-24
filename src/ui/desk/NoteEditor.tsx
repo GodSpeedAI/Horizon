@@ -6,10 +6,13 @@
 import { useState, type ReactNode } from "react";
 import type { NoteRevision, NoteView } from "../../capabilities/notes.ts";
 import { timeLabel } from "./model.ts";
+import { SavedSource, type SourceIo } from "./SourceNote.tsx";
 import type { LinkKind } from "../../domain/note.ts";
 
 export interface NoteIo {
-  readonly saveNote: (input: { body: string; note_id?: string; tags?: string[]; case_ref?: string | null; shared_with_agents?: boolean }) => Promise<{ ok: true; note: NoteView; recorded_words?: string } | { ok: false; message: string }>;
+  /** Notes with a source from Workbench. Absent: the screen offers none. */
+  readonly source?: SourceIo;
+  readonly saveNote: (input: { body: string; note_id?: string; expected_rev?: number; tags?: string[]; case_ref?: string | null; shared_with_agents?: boolean }) => Promise<{ ok: true; note: NoteView; recorded_words?: string } | { ok: false; message: string }>;
 }
 
 const TOKEN = /\[\[(case|step|session|record|day|note):([^|\]]{1,300})\|([^\]]{0,200})\]\]/g;
@@ -70,6 +73,8 @@ export function TagList({ tags }: { readonly tags: readonly string[] }): ReactNo
 
 /** Edit one note: a new revision is saved and the earlier wording is kept. */
 export function NoteEditor({ note, io, timeZone, onDone }: { readonly note: NoteView; readonly io: NoteIo; readonly timeZone: string; readonly onDone: (saved: NoteView | null) => void }): ReactNode {
+  // Saved against the wording the person started from: a newer one arriving meanwhile is never overwritten.
+  const [openedRev] = useState(note.rev);
   const [body, setBody] = useState(note.body);
   const [tags, setTags] = useState(note.tags.join(", "));
   const [message, setMessage] = useState<string | null>(null);
@@ -79,7 +84,7 @@ export function NoteEditor({ note, io, timeZone, onDone }: { readonly note: Note
   const [saved, setSaved] = useState<{ readonly note: NoteView; readonly warning: string } | null>(null);
   const save = async (): Promise<void> => {
     setBusy(true);
-    const result = await io.saveNote({ note_id: note.note_id, body, tags: tags.split(/[,\s]+/).filter(Boolean), shared_with_agents: shared });
+    const result = await io.saveNote({ note_id: note.note_id, expected_rev: openedRev, body, tags: tags.split(/[,\s]+/).filter(Boolean), shared_with_agents: shared });
     setBusy(false);
     if (!result.ok) setMessage(result.message);
     else if (result.recorded_words) setSaved({ note: result.note, warning: result.recorded_words });
@@ -151,15 +156,16 @@ export function NoteCard({ note, timeZone, onLink }: { readonly note: NoteView; 
   );
 }
 
-export function RevisionList({ history, timeZone, onLink }: { readonly history: readonly NoteRevision[]; readonly timeZone: string; readonly onLink: OpenLink }): ReactNode {
+export function RevisionList({ history, timeZone, onLink, source }: { readonly history: readonly NoteRevision[]; readonly timeZone: string; readonly onLink: OpenLink; readonly source?: SourceIo | undefined }): ReactNode {
   return (
     <ol className="revisions">
       {history.map((revision) => (
-        <li key={revision.rev}>
+        <li key={`${revision.note_id}:${revision.rev}`}>
           <p className="meta">
             Revision {revision.rev} · {new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone }).format(new Date(revision.at))} · by {revision.author}
           </p>
           <NoteBody body={revision.body} onLink={onLink} />
+          {revision.source && source ? <SavedSource note={revision} rev={revision.rev} io={source} /> : null}
         </li>
       ))}
     </ol>

@@ -1,0 +1,154 @@
+/** @jsxImportSource react */
+/**
+ * A note with a source: one paragraph kept in Workbench (REQ-SRC-004, REQ-SRC-007). The person sees source and
+ * destination together and confirms them; the source of a saved wording is opened again only on request.
+ */
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { SourcePreview, SourceReceipt } from "../../capabilities/source-notes.ts";
+import type { NoteView } from "../../capabilities/notes.ts";
+import type { SourceContent } from "../../domain/source.ts";
+
+export interface SourceDraft {
+  readonly reference: string;
+  readonly case_ref: string;
+  readonly body: string;
+  readonly tags: readonly string[];
+  readonly shared_with_agents: boolean;
+  readonly note_id: string | null;
+  readonly expected_rev: number | null;
+}
+type Refused = { readonly ok: false; readonly message: string };
+export interface SourceIo {
+  /** While presenting, no source is on the screen, also not one opened before. */
+  readonly presenting: boolean;
+  readonly prepare: (draft: SourceDraft) => Promise<{ readonly ok: true; readonly preview: SourcePreview } | Refused>;
+  readonly save: (requestId: string, draft: SourceDraft) => Promise<{ readonly ok: true; readonly receipt: SourceReceipt; readonly note: NoteView } | Refused>;
+  readonly open: (noteId: string, rev: number) => Promise<{ readonly ok: true; readonly source: SourceContent } | Refused>;
+}
+
+function SourceWords({ source }: { readonly source: SourceContent }): ReactNode {
+  const live = /^https?:\/\//i.test(source.url);
+  return (
+    <figure className="source-words">
+      <blockquote dir="auto">{source.text}</blockquote>
+      <figcaption>
+        <span dir="auto">{source.title || "A page without a title"}</span>, seen {source.observed_at.slice(0, 16).replace("T", " ")} UTC
+        <br />
+        <span className="muted">{source.url}</span>{" "}
+        {live ? (
+          <a href={source.url} target="_blank" rel="noopener noreferrer">
+            Open the page as it is now
+          </a>
+        ) : null}
+      </figcaption>
+    </figure>
+  );
+}
+
+const WHILE_PRESENTING = "You are presenting, so sources are not shown.";
+
+/** The source of one saved wording. Nothing is asked of Workbench until the person opens it. */
+export function SavedSource({ note, rev, io }: { readonly note: Pick<NoteView, "note_id">; readonly rev: number; readonly io: SourceIo }): ReactNode {
+  const [shown, setShown] = useState<{ readonly source: SourceContent } | { readonly message: string } | "asking" | null>(null);
+  const presenting = useRef(io.presenting);
+  presenting.current = io.presenting;
+  useEffect(() => { if (io.presenting) setShown(null); }, [io.presenting]);
+  const open = async (): Promise<void> => {
+    setShown("asking");
+    const answer = await io.open(note.note_id, rev);
+    if (presenting.current) return setShown({ message: WHILE_PRESENTING });
+    setShown(answer.ok ? { source: answer.source } : { message: answer.message });
+  };
+  return (
+    <section className="saved-source" aria-label="Source of this wording" data-source-rev={rev}>
+      {!io.presenting && shown !== null && shown !== "asking" && "source" in shown ? <SourceWords source={shown.source} /> : <p>Saved with a source from Workbench.</p>}
+      {shown !== null && shown !== "asking" && "message" in shown ? <p role="status">Source not available. {shown.message}</p> : null}
+      <button type="button" disabled={shown === "asking"} onClick={() => void open()}>
+        {shown === null || shown === "asking" ? "Open the source" : "Open the source again"}
+      </button>
+    </section>
+  );
+}
+
+export function SourceNoteForm({ io, note: current, cases, onDone }: { readonly io: SourceIo; readonly note: NoteView | null; readonly cases: readonly { readonly case_ref: string; readonly purpose: string }[]; readonly onDone: (saved: NoteView | null) => void }): ReactNode {
+  // The wording the person started from. A newer one arriving meanwhile is refused at the save, never overwritten.
+  const [note] = useState(current);
+  const [reference, setReference] = useState("");
+  const [body, setBody] = useState(note?.body ?? "");
+  const [caseRef, setCaseRef] = useState(cases[0]?.case_ref ?? "");
+  const [message, setMessage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState<{ readonly draft: SourceDraft; readonly preview: SourcePreview } | null>(null);
+
+  const look = async (): Promise<void> => {
+    const draft: SourceDraft = { reference, case_ref: caseRef, body, tags: note?.tags ?? [], shared_with_agents: note?.shared_with_agents === true, note_id: note?.note_id ?? null, expected_rev: note?.rev ?? null };
+    setBusy(true);
+    setMessage(null);
+    const answer = await io.prepare(draft);
+    setBusy(false);
+    if (answer.ok) setConfirming({ draft, preview: answer.preview });
+    else setMessage(answer.message);
+  };
+  // Pressed again after a lost answer, this is the same request: it returns the same receipt and saves nothing twice.
+  const save = async (): Promise<void> => {
+    if (confirming === null) return;
+    setBusy(true);
+    setMessage(null);
+    const answer = await io.save(confirming.preview.confirmation_id, confirming.draft);
+    setBusy(false);
+    if (answer.ok) onDone(answer.note);
+    else setMessage(answer.message);
+  };
+
+  if (confirming !== null) {
+    const { preview, draft } = confirming;
+    return (
+      <form className="note-editor" aria-label="Confirm the source and the note" data-source-confirm onSubmit={(event) => { event.preventDefault(); void save(); }}>
+        <h4>Source</h4>
+        {io.presenting ? <p role="status">{WHILE_PRESENTING} Go back, or stop presenting to see what you confirm.</p> : <SourceWords source={preview.source} />}
+        <h4>Goes to</h4>
+        <p>
+          Case: <strong dir="auto">{preview.destination.case_title}</strong>
+          <br />
+          {preview.destination.note === "new" ? "A new note" : <>Your note <strong dir="auto">{preview.destination.note.body.split("\n")[0]?.slice(0, 80)}</strong>, wording {preview.destination.note.rev}. A new wording is saved and this one is kept.</>}
+          <br />
+          {draft.shared_with_agents ? "Your connected agents can read this note." : "Only you can read this note."}
+        </p>
+        <h4>Your words</h4>
+        <p className="source-note-words" dir="auto">{draft.body}</p>
+        <p className="row">
+          <button type="submit" className="primary" disabled={busy || io.presenting} autoFocus>Save with this source</button>
+          <button type="button" disabled={busy} onClick={() => { setConfirming(null); setMessage(null); }}>Back</button>
+        </p>
+        {message ? <p role="alert">{message}</p> : null}
+        <p className="muted">A source is something you read. It is not evidence, and it cannot make a check pass.</p>
+      </form>
+    );
+  }
+  return (
+    <form className="note-editor" aria-label={note === null ? "New note from Workbench" : "Give this note a source"} data-source-form onSubmit={(event) => { event.preventDefault(); void look(); }}>
+      <label>
+        Reference from Workbench
+        <input type="text" value={reference} autoFocus spellCheck={false} onChange={(event) => setReference(event.target.value)} />
+      </label>
+      <p className="muted">In Workbench, select a paragraph in Inspect, press Keep for a Desk note, and copy the reference.</p>
+      {cases.length > 1 ? (
+        <label>
+          Case
+          <select value={caseRef} onChange={(event) => setCaseRef(event.target.value)}>
+            {cases.map((c) => <option key={c.case_ref} value={c.case_ref}>{c.purpose}</option>)}
+          </select>
+        </label>
+      ) : null}
+      <label>
+        Your words
+        <textarea value={body} rows={5} dir="auto" onChange={(event) => setBody(event.target.value)} />
+      </label>
+      <p className="row">
+        <button type="submit" disabled={busy || reference.trim() === "" || body.trim() === "" || caseRef === ""}>Look at source and note</button>
+        <button type="button" onClick={() => onDone(null)}>Cancel</button>
+      </p>
+      {message ? <p role="alert">{message}</p> : null}
+    </form>
+  );
+}
