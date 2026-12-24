@@ -302,7 +302,13 @@ export function deskReducer(ui: UiState, action: Action): UiState {
   switch (action.type) {
     case "poll":
       // Rule 2: an update from outside changes the numbers, list ends and inspector (all derived from `data`) and nothing else.
-      return { ...ui, data: action.state, pins: checkPins(ui.pins, currentRevOf(action.state)) };
+      // Presenting was turned on or off: what still holds the words from before goes. It can be opened again, as it is shown now.
+      return {
+        ...ui,
+        data: action.state,
+        pins: checkPins(ui.pins, currentRevOf(action.state)),
+        ...(ui.data !== null && ui.data.status.presenting !== action.state.status.presenting ? { connection: null, decision: ui.decision?.because === undefined ? ui.decision : null } : {}),
+      };
     case "close-conversation": {
       if (ui.view !== "conversation") return ui;
       const { view, day, cursor, selection } = ui.beneath ?? BENEATH_NOTHING;
@@ -388,9 +394,10 @@ export function deskReducer(ui: UiState, action: Action): UiState {
       return { ...ui, decision: { cardId: card.id, choice: action.choice, code: card.preview.code, records: card.preview.records, reason: "", busy: false, problem: null }, decideNote: null, focus: "decision" };
     }
     case "propose": {
-      // The same preview as pressing the button on that card, with the condition named and a reason to start from.
+      // The same preview as pressing the button on that card, with the condition named and a reason to start from. While
+      // presenting names are replaced on the screen, and a replaced name must not become the recorded reason.
       const there = deskReducer({ ...ui, view: "decide", board: null, beneath: null }, { type: "preview-open", cardId: action.cardId, choice: "accept" });
-      return there.decision === null ? there : { ...there, decision: { ...there.decision, reason: action.words.slice(0, 400), because: { on: action.on, words: action.words } } };
+      return there.decision === null ? there : { ...there, decision: { ...there.decision, reason: ui.data?.status.presenting === true ? "" : action.words.slice(0, 400), because: { on: action.on, words: action.words } } };
     }
     case "preview-close":
       return { ...ui, decision: null, focus: "list" };

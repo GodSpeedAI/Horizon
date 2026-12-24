@@ -169,7 +169,7 @@ const basisSide = (end: EndView): Side => ({ note_id: end.note_id, rev: end.rev,
 
 export function ConnectionDetails({ view, io, source, onChange, onOpen, steps, unread, onPropose }: { readonly view: ConnectionView; readonly io: BoardIo; readonly source: SourceIo | undefined; readonly onChange: (view: ConnectionView | null) => void; readonly onOpen: (noteId: string) => void; readonly steps: readonly DecisionCardData[]; /** What could not be read about waiting steps. */ readonly unread: readonly string[]; readonly onPropose: (cardId: string, on: Because, words: string) => void }): ReactNode {
   const on = becauseOf(view);
-  const mine = steps.filter((card) => card.kind === "human_step" && card.held === null && card.blocked === null && card.preview.accept !== null && card.id.startsWith(`human:${view.case_ref.replace(/^case:/, "")}:`));
+  const mine = steps.filter((card) => card.kind === "human_step" && card.id.startsWith(`human:${view.case_ref.replace(/^case:/, "")}:`));
   // Always the view as it is: a decision keeps which wordings it was about, never a copy of their words.
   const about = JSON.stringify([view.rev, ...[view.first, view.second].map((end) => [end.rev, end.scope, end.condition === "not_available", end.now?.rev, end.now?.scope])]);
   const [asked, ask] = useState(false);
@@ -260,10 +260,11 @@ export function ConnectionDetails({ view, io, source, onChange, onOpen, steps, u
         ) : (
           <>
             <p className="muted">This opens the decision, with this connection named. Nothing is done before you confirm it there.</p>
-            {mine.map((card) => <p key={card.id}><button type="button" disabled={changed || outdated} onClick={() => onPropose(card.id, on, `“${view.label}”: ${summaryOf(view)}`)}>Propose: {card.preview.accept!.button} — {card.title}</button></p>)}
+            {mine.map((card) => card.held !== null || card.blocked !== null || card.preview.accept === null ? <p key={card.id}>{card.title}: {card.held !== null ? "on hold." : (card.blocked ?? "it cannot be marked done here.")}</p> : <p key={card.id}><button type="button" disabled={changed || outdated} onClick={() => onPropose(card.id, on, `“${view.label}”: ${summaryOf(view)}`)}>Propose: {card.preview.accept!.button} — {card.title}</button></p>)}
           </>
         )}
       </section>
+      <p className="muted" data-ask-unavailable>Asking a model about this connection is not available: nothing yet keeps these words out of the history of the conversation they would be sent in.</p>
       {message !== null ? <p role="status">{message}</p> : null}
       <p className="row">
         {ends.map((end) => (end.condition === "not_available" ? null : <button key={end.note_id} type="button" onClick={() => onOpen(end.note_id)}>Open “{end.title.slice(0, 40)}”</button>))}

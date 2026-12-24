@@ -2493,6 +2493,7 @@ export async function createApplication(
     | { readonly kind: "awaiting_confirmation"; readonly waiting: Extract<ConsumeResult, { ok: false }> }
     | { readonly kind: "failed"; readonly status: number; readonly outcome: string; readonly message: string; readonly details?: string | null };
 
+  const CONDITION_CHANGED = "What this proposal rests on changed, so nothing was done. Cancel it, open the connection and look again.";
   async function executeDecideEffect(input: {
     readonly card: DecisionCardData;
     readonly operation: "lesson.decide" | "case.task.complete";
@@ -2504,6 +2505,8 @@ export async function createApplication(
     readonly pendingId?: string;
     /** The keeper request id captured at device-decide start, so a reconcile retry replays the same attempt. */
     readonly keeperRequestId?: string;
+    /** What a proposal rests on, and whether it is still so. */
+    readonly condition?: { readonly because: unknown; readonly holds: () => Promise<boolean> };
     readonly now: Date;
   }): Promise<DecideEffectResult> {
     const store = runtime.runtime.store;
@@ -2579,8 +2582,8 @@ export async function createApplication(
       }
     }
     if (input.source === "desk") {
-      // The code confirms this step, this version of the case and this reason. If any of them changes, a new code is needed.
-      const waiting = await confirmationGate(store, { tenant: caller.tenant, operator: caller.actor.id, operationId: "case.task.complete", params: { card_id: card.id, choice, preview_code: card.preview.code, records: card.preview.records, reason }, what: terminalText(`mark done: "${card.title}" (step ${itemId} of case ${caseId}) with the reason "${reason}"`, 500), now: clock() }, confirmationTerminal());
+      // The code confirms this step, this version of the case, this reason and the condition it rests on. If any of them changes, a new code is needed.
+      const waiting = await confirmationGate(store, { tenant: caller.tenant, operator: caller.actor.id, operationId: "case.task.complete", params: { card_id: card.id, choice, preview_code: card.preview.code, records: card.preview.records, reason, ...(input.condition === undefined ? {} : { because: input.condition.because as Json }) }, what: terminalText(`mark done: "${card.title}" (step ${itemId} of case ${caseId}) with the reason "${reason}"`, 500), now: clock() }, confirmationTerminal());
       if (!waiting.ok) return { kind: "awaiting_confirmation", waiting };
     }
     if (input.source === "device" && !reconcile) {
@@ -2589,6 +2592,11 @@ export async function createApplication(
         if (input.pendingId !== undefined && (await pendingStateOf(store, input.pendingId)) === "applied") reconcile = true;
         else return failed(409, "decide_not_pending", "That device decision was already used or is no longer waiting. Nothing was done.");
       }
+    }
+    // The last thing before it is sent: reading the case and the code took time, and the condition may have changed in it.
+    if (input.condition !== undefined && !(await input.condition.holds())) {
+      await audit("refused_condition_changed");
+      return failed(409, "condition_changed", CONDITION_CHANGED);
     }
     const humanBase = `horizon:human:${caseId}:${itemId}`;
     const humanId = input.keeperRequestId ?? (await requestIdFor(store, caller.tenant, humanBase));
@@ -2601,7 +2609,7 @@ export async function createApplication(
     await audit(result.kind);
     if (result.kind === "stale") return failed(409, "stale", `The case keeper refused this: ${result.words}`);
     if (input.source === "desk" && result.kind === "unreachable" && result.maybe_written) {
-      return failed(502, result.kind, "The case keeper did not answer, so the step may or may not be marked done. If its card is gone, it was done and your reason is kept. If the card still waits, press the button again and confirm with a new code. It is never applied twice.", detailsOf(result));
+      return failed(502, result.kind, "The case keeper did not answer, so the step may or may not be marked done. If its card is gone, the step no longer waits: the case shows whether it was done, and by whom. If the card still waits, press the button again and confirm with a new code. It is never applied twice.", detailsOf(result));
     }
     return failed(result.kind === "refused" ? 409 : 502, result.kind, result.words, detailsOf(result));
   }
@@ -2935,14 +2943,15 @@ export async function createApplication(
     }
 
     // A proposal rests on a condition the person looked at. It is asked for again each time, also between the code and the decision.
-    if (body.because !== undefined && (operation !== "case.task.complete" || !(await conditionHolds(boardPorts(), body.because, card.id)))) {
+    const condition = body.because === undefined ? undefined : { because: body.because, holds: () => conditionHolds(boardPorts(), body.because, card.id) };
+    if (condition !== undefined && (operation !== "case.task.complete" || !(await condition.holds()))) {
       await audit("refused_condition_changed");
-      return fail(409, "condition_changed", "What this proposal rests on changed, so nothing was done. Cancel it, open the connection and look again.");
+      return fail(409, "condition_changed", CONDITION_CHANGED);
     }
     if (operation === "lesson.decide" || operation === "case.task.complete") {
       // The shared decide executor (#141 S4): the desk consumes the terminal-code confirmation
       // inside it; the phone path consumes its UV-confirmed pending record there instead.
-      const effect = await executeDecideEffect({ card, operation, choice, reason, sentRecords, previewCode, source: "desk", now });
+      const effect = await executeDecideEffect({ card, operation, choice, reason, sentRecords, previewCode, source: "desk", ...(condition === undefined ? {} : { condition }), now });
       if (effect.kind === "awaiting_confirmation") return awaitingDeskConfirmation(effect.waiting, confirmationPlace());
       if (effect.kind === "failed") return fail(effect.status, effect.outcome, effect.message, effect.details ?? null);
       return Response.json({ ok: true, message: effect.message }, { headers: { "cache-control": "no-store" } });

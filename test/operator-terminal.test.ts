@@ -327,27 +327,34 @@ describe("acting on a condition of the case (#84)", () => {
     expect((await press(shown, "checked it", because)).body.outcome).toBe("condition_changed");
     expect(completed).toHaveLength(0);
 
-    // Looked at again. The answer is lost before the step was done: it still waits, and may be sent again.
+    // The code was for the condition it was asked with: left out or replaced, another code is needed.
     const now = { ...because, first_now: 2 };
+    const codeOf = new Map<unknown, string>();
+    const ask = async (because_?: unknown) => {
+      const had = person.seen().length;
+      expect((await press(shown, "checked it", because_)).body.code).toBe("awaiting_local_confirmation");
+      for (let i = 0; i < 100 && !/Code: \d{6}/.test(person.seen().slice(had)); i += 1) await Bun.sleep(10);
+      codeOf.set(because_, /Code: (\d{6})/.exec(person.seen().slice(had))![1]!);
+    };
+    await ask();
+    await ask(now);
+    expect(completed).toHaveLength(0);
+    const confirmed = async (because_?: unknown) => {
+      person.socket.write(`${codeOf.get(because_)}\n`);
+      await Bun.sleep(150);
+      return press(shown, "checked it", because_);
+    };
+
+    // Looked at again. The answer is lost before the step was done: it still waits, and may be sent again.
     next = { lands: false, answers: false };
-    const lost = await press(shown, "checked it", now);
+    const lost = await confirmed(now);
     expect([lost.status, lost.body.ok]).toEqual([502, false]);
     expect(lost.body.message).toContain("may or may not be marked done");
     expect(await card()).toBeDefined();
 
     // Sent again, without the condition: the same act under the same request, so the keeper can tell a repeat.
     next = { lands: true, answers: false };
-    const confirmAgain = async (because_?: unknown) => {
-      let answer = await press(shown, "checked it", because_);
-      if (answer.body.code === "awaiting_local_confirmation") {
-        const codes = [...person.seen().matchAll(/Code: (\d{6})/g)];
-        person.socket.write(`${codes.at(-1)![1]}\n`);
-        await Bun.sleep(150);
-        answer = await press(shown, "checked it", because_);
-      }
-      return answer;
-    };
-    const direct = await confirmAgain();
+    const direct = await confirmed();
     expect(direct.body.ok).toBe(false);
     expect(completed).toHaveLength(2);
     expect(completed[1]).toEqual(completed[0]!);
