@@ -1,0 +1,31 @@
+preregistration:
+  id: HORIZON-PREREG-S2B-1
+  task: "T26 (issue #80)"
+  title: "Expand the Desk composer without losing context"
+  recorded_at: "2026-12-24"
+  recorded_before_artifacts: true
+  revision: 1
+  status: "written before the code. A run counts from a clean checkout at the commit its evidence names."
+  claim: "The conversation opens from the composer over the work and closes again with the draft, the selection and the reading position kept."
+  requirements: [REQ-DESK-003]
+  design:
+    one_conversation: "The existing conversation component is mounted once, above the composer. The separate centre placement goes, because every row, panel, question and preview is the same component in its new place."
+    states: "compact (composer only), open at a chosen height, maximized; pinned on a wide screen makes room instead of covering"
+    device_only: [height, pinned]
+  runs: "one journey by pointer and one by keyboard only, at 1440 wide, and the closing and maximizing steps again at 700 wide"
+  success_oracles:
+    - "Opened and closed from the case board and from each other view, the same view, scroll position, selected item, Details item, unsaved note edit and composer text are there, and the focus is back on the control used."
+    - "Taller, shorter, pin, maximize, restore and close are labelled buttons that work by keyboard; Escape closes."
+    - "Pinned, the work area ends above the conversation; not pinned, it keeps its size."
+    - "Reading away from the end: new rows leave scroll, focus and selection as they are, and a quiet control says there is more and goes there when used. Closed: the composer says how many rows are new."
+    - "The reading position is the same after closing and opening again, with 200 rows, and after switching the case."
+    - "Every way into the conversation that existed (navigation, key 5, the composer's button) opens the same one."
+  failure_oracles:
+    - "Writing a note sends no request to a model or an agent."
+    - "Changing the mode, opening, closing or maximizing loses no unsent text."
+    - "At no time are there two conversations on the page."
+  stop_rule: "An oracle that is not observed fails the run. The evidence is kept and no oracle is edited."
+  verification:
+    commands: ["just gate-t26"]
+    evidence: ".agents/evidence/horizon/T26/, with a MANIFEST.sha256"
+    independent_confirmation: "An agent that wrote none of the change repeats the browser journeys."
