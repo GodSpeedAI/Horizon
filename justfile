@@ -343,6 +343,13 @@ gate-t25:
     bun run scripts/check-run-evidence.ts .agents/evidence/horizon/T25 pointer keyboard
     @echo "gate-t25: ok — placement, refusal, resume and Details oracles hold"
 
+# T26 (#80): the conversation over the work, by pointer and by keyboard. Needs a Chromium build in the Playwright cache.
+gate-t26:
+    bun run build:desk
+    bun test test/desk-conversation.test.tsx test/desk-keys.test.tsx test/composer-e2e.test.ts
+    bun run scripts/check-run-evidence.ts .agents/evidence/horizon/T26 pointer keyboard
+    @echo "gate-t26: ok — size, focus, draft and reading-position oracles hold"
+
 joined-capture-note workbench baseline out:
     bun run scripts/joined-capture-note.ts --workbench {{quote(workbench)}} --baseline-horizon {{quote(baseline)}} --out {{quote(out)}}
 

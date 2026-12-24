@@ -8,7 +8,7 @@ import { DeskFiles } from "./DeskFiles.tsx";
 import { PanelCard } from "./Panels.tsx";
 import type { SandboxedAppProps } from "../apps/SandboxedApp.tsx";
 import { useEffect, useState, type ReactNode } from "react";
-import type { Action, UiState } from "./attention.ts";
+import { workView, type Action, type UiState } from "./attention.ts";
 import { confirmOffReason } from "./Preview.tsx";
 import type { RemoteIo } from "./RemotePanel.tsx";
 import type { SaveLabel } from "./LabelControl.tsx";
@@ -21,6 +21,7 @@ import { Inspector } from "./Inspector.tsx";
 import { KEY_TABLE } from "./keys.ts";
 import { Nav } from "./Nav.tsx";
 import { VIEWS, dayLabel, type ViewId } from "./model.ts";
+import { Elastic } from "./Elastic.tsx";
 import { CaseBoard, keepPlace } from "./CaseBoard.tsx";
 import { RevisionList, type NoteIo, type OpenLink } from "./NoteEditor.tsx";
 import { StatusBar } from "./StatusBar.tsx";
@@ -144,10 +145,11 @@ export function Desk(props: DeskProps): ReactNode {
     if (kind === "day") dispatch({ type: "day", day: ref === data?.today ? null : ref });
     else dispatch({ type: "select", id: kind === "case" || kind === "note" ? ref : `${kind}:${ref}` });
   };
-  const viewProps = { ui, data, dispatch, onLink, ...(props.apps === undefined ? {} : { apps: props.apps }) };
-  const view: Record<ViewId, ReactNode> = {
+  // What lies under the open conversation is drawn as it was left.
+  const centre = ui.view === "conversation" && ui.beneath !== null ? { ...ui, ...ui.beneath } : ui;
+  const viewProps = { ui: centre, data, dispatch, onLink, ...(props.apps === undefined ? {} : { apps: props.apps }) };
+  const view: Record<Exclude<ViewId, "conversation">, ReactNode> = {
     today: <Today {...viewProps} />,
-    conversation: <ConversationView ui={ui} dispatch={dispatch} panels={io.panels} conversation={io.conversation} onConfirm={(row) => ask(requestFor(row).words, requestFor(row).draftId)} onPreviewWords={(words) => ask(words)} />,
     explore: <Explore {...viewProps} />,
     decide: <Decide {...viewProps} confirm={confirm} release={release} {...(props.nowMs === undefined ? {} : { nowMs: props.nowMs })} />,
     work: <Work {...viewProps} saveLabel={io.saveLabel} startCase={io.startCase} />,
@@ -192,10 +194,12 @@ export function Desk(props: DeskProps): ReactNode {
           </div>
           {compose && data && !data.status.presenting ? <CompositionWorkspace openFile={(path,resource)=>{go("Files");reveal({path,resource})}} fileSelection={excerpt} reveal={passage=>{go("Files");reveal({passage})}} endpoint={{url:"/desk/notebooks",principal:data.status.owner}} scope={"desk:"+data.status.org} onDiscuss={words=>ask(words)}
             proposals={(data.panels?.open??[]).flatMap(panel=>panel.blocks.flatMap(block=>block.kind==="text"?[{source:panel.id+"/"+block.id,text:block.text}]:[]))}
-            sources={[...(data.panels?.open??[]).map(panel=>({id:"panel:"+panel.id,label:panel.title,view:<PanelCard panel={panel} io={io.panels} presenting={data.status.presenting}/>})),...data.notes.map(n=>({id:n.note_id,label:n.body.slice(0,48),view:<button onClick={()=>onLink("note",n.note_id)}>{n.body}</button>}))]}/> : ui.board !== null && io.board ? <CaseBoard key={ui.board} caseRef={ui.board} io={io.board} details={ui.selection} onDetails={(id) => dispatch({ type: "select", id })} onLeave={() => { keepPlace(null); dispatch({ type: "board", case_ref: null }); }} /> : view[ui.view]}
-          <Composer ui={ui} dispatch={dispatch} io={io} request={request} />
+            sources={[...(data.panels?.open??[]).map(panel=>({id:"panel:"+panel.id,label:panel.title,view:<PanelCard panel={panel} io={io.panels} presenting={data.status.presenting}/>})),...data.notes.map(n=>({id:n.note_id,label:n.body.slice(0,48),view:<button onClick={()=>onLink("note",n.note_id)}>{n.body}</button>}))]}/> : ui.board !== null && io.board ? <CaseBoard key={ui.board} caseRef={ui.board} io={io.board} details={ui.selection} onDetails={(id) => dispatch({ type: "select", id })} onLeave={() => { keepPlace(null); dispatch({ type: "board", case_ref: null }); }} /> : view[workView(ui) as Exclude<ViewId, "conversation">]}
+          <Elastic open={ui.view === "conversation"} back={ui.focus === "kept"} onClose={() => dispatch({ type: "close-conversation" })} conversation={<ConversationView ui={ui} dispatch={dispatch} panels={io.panels} conversation={io.conversation} onConfirm={(row) => ask(requestFor(row).words, requestFor(row).draftId)} onPreviewWords={(words) => ask(words)} />}>
+            <Composer ui={ui} dispatch={dispatch} io={io} request={request} />
+          </Elastic>
         </main>
-        <section id="secondary" aria-label="Secondary workspace" onKeyDown={(event)=>{if(event.key==="Escape" && ui.board!==null && ui.editing===null && ui.layers.length===0){event.stopPropagation();backToBoard()}}} hidden={!visible} className={expanded?"desk-pane source-max":"desk-pane"}>
+        <section id="secondary" tabIndex={-1} aria-label="Secondary workspace" onKeyDown={(event)=>{if(event.key==="Escape" && ui.board!==null && ui.editing===null && ui.layers.length===0){event.stopPropagation();backToBoard()}}} hidden={!visible} className={expanded?"desk-pane source-max":"desk-pane"}>
           {!expanded && <ResizeHandle edge="left" label="Resize inspector" controls="secondary" min={290} max={typeof window==="undefined"?840:Math.max(290,window.innerWidth-620)} value={width} defaultValue={392} onChange={resize}/>}
           <PaneHeader tabs={tabs} tab={selected} selectTab={selectTab} expanded={expanded} onExpand={()=>expand(!expanded)} closeInspector={closePane}/>
           <div id="inspector-panel" role="tabpanel" aria-labelledby={"inspector-tab-"+selected}>

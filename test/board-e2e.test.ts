@@ -1,67 +1,13 @@
 /** S2a (#79) in Chromium: arrange a case by pointer and by keyboard, look at Details, reload, restart, second browser. */
-import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
-import { createApplication, type HorizonApplication } from "../src/app.ts";
+import { chromium, type Browser, type Locator, type Page } from "playwright-core";
 import { ARRANGEMENT_COLLECTION } from "../src/capabilities/arrangement.ts";
 import { removeFromCase, saveNote } from "../src/capabilities/notes.ts";
-import { horizonDocument, writeConfig } from "./support/config.ts";
+import { binary, CASES, open, press as go, record, rowsOf, start } from "./support/desk-browser.ts";
 
-function chromePath(): string | null {
-  const cache = process.env.PLAYWRIGHT_BROWSERS_PATH ?? join(homedir(), ".cache", "ms-playwright");
-  if (!existsSync(cache)) return null;
-  for (const entry of readdirSync(cache).filter((name) => name.startsWith("chromium_headless_shell-")).sort().reverse()) {
-    const path = join(cache, entry, "chrome-headless-shell-linux64", "chrome-headless-shell");
-    if (existsSync(path)) return path;
-  }
-  return null;
-}
-const binary = chromePath();
-if (binary === null) console.warn("board-e2e skipped (NOT_RUN): no Chromium build in the Playwright cache");
-const CASES = [{ case_ref: "case:board", purpose: "Harbour watch" }, { case_ref: "case:other", purpose: "Other errand" }];
-
-/** The screen as it is in this checkout, built once for each test process: never missing, never an older one. */
-let built = false;
-function buildDesk(): void {
-  if (built) return;
-  const run = Bun.spawnSync(["bun", "run", "build:desk"], { cwd: join(import.meta.dir, "..") });
-  if (run.exitCode !== 0) throw new Error(`build:desk failed: ${run.stderr.toString().slice(-400)}`);
-  built = true;
-}
-
-async function start(root: string) {
-  buildDesk();
-  const configPath = await writeConfig(join(root, "horizon.toml"), horizonDocument({ storePath: join(root, "app.sqlite"), secretPath: join(root, "launch.secret") }));
-  const saved = { a: process.env.HORIZON_AGENT_KEY_FILE, s: process.env.HORIZON_SECRET_FILE };
-  process.env.HORIZON_AGENT_KEY_FILE = join(root, "agent.key");
-  process.env.HORIZON_SECRET_FILE = join(root, "launch.secret");
-  const app: HorizonApplication = await createApplication({ configPath, deskRoot: join(root, "desk") });
-  let code = "";
-  const server = app.startServer(0, { launch: (handoff) => { code = handoff.code; } });
-  await app.migrated;
-  return {
-    app, store: app.runtime.runtime.store, who: { tenant: app.caller.tenant, operator: app.caller.actor.id }, url: `http://127.0.0.1:${server.port}/desk`, code: () => code,
-    stop: async () => {
-      await server.stop(true);
-      await app.close();
-      for (const [key, value] of [["HORIZON_AGENT_KEY_FILE", saved.a], ["HORIZON_SECRET_FILE", saved.s]] as const) if (value === undefined) delete process.env[key]; else process.env[key] = value;
-    },
-  };
-}
-const rowsOf = (root: string, like: string): string => {
-  const db = new Database(join(root, "app.sqlite"), { readonly: true });
-  try { return JSON.stringify(db.query("SELECT collection, id, version, value FROM records WHERE collection LIKE ? ORDER BY 1, 2").all(like)); } finally { db.close(); }
-};
-async function open(context: BrowserContext, url: string, code: string): Promise<Page> {
-  const page = await context.newPage();
-  await page.goto(url);
-  const box = page.getByLabel("Pairing code");
-  if (await box.waitFor({ timeout: 4_000 }).then(() => true, () => false)) { await box.fill(code); await box.press("Enter"); }
-  return page;
-}
 const shown = (page: Page): Promise<string[][]> => page.evaluate(() => [...document.querySelectorAll("[data-board-column]")].map((column) => [...column.querySelectorAll("[data-board-item]")].map((item) => (item as HTMLElement).innerText.split(" ·")[0]!)));
 const focused = (page: Page): Promise<string | null> => page.evaluate(() => document.activeElement?.getAttribute("data-board-item") ?? null);
 
@@ -83,17 +29,7 @@ describe.skipIf(binary === null)("a case arrangement in the browser", () => {
         const rev = (): number => Number(/\\"rev\\":(\d+)/.exec(rowsOf(root, ARRANGEMENT_COLLECTION))?.[1] ?? 0);
         const page = await open(contexts[0]!, desk.url, desk.code());
         const item = (name: string) => page.locator(`[data-board-item="${ids[name]}"]`);
-        const press = async (target: ReturnType<Page["locator"]>): Promise<void> => {
-          await target.waitFor({ timeout: 15_000 });
-          if (mode === "pointer") return target.click();
-          for (let i = 0; i < 200 && !(await target.evaluate((el) => el === document.activeElement)); i += 1) {
-            // Tab belongs to the writing box while one is in it; Esc leaves it, as it says there.
-            if (await page.evaluate(() => document.activeElement?.closest('form[aria-label="Composer"]') !== null && document.activeElement?.tagName === "TEXTAREA")) await page.keyboard.press("Escape");
-            await page.keyboard.press("Tab");
-          }
-          expect(await target.evaluate((el) => el === document.activeElement)).toBe(true);
-          await page.keyboard.press("Enter");
-        };
+        const press = (target: Locator): Promise<void> => go(page, mode, target);
         await press(page.getByRole("button", { name: /^Harbour watch/ }).first());
         await press(page.getByRole("button", { name: "Work on this case" }));
         await item("Alpha").waitFor({ timeout: 10_000 });
@@ -255,10 +191,7 @@ describe.skipIf(binary === null)("a case arrangement in the browser", () => {
         expect(rowsOf(root, "horizon-note%")).not.toContain("Begun at the harbour");
         await line.press("Enter");
         await second.locator(".board-waiting").getByText("Begun at the harbour").waitFor({ timeout: 10_000 });
-        if (process.env.S2A_OUT) {
-          mkdirSync(process.env.S2A_OUT, { recursive: true });
-          writeFileSync(join(process.env.S2A_OUT, `${mode}.json`), `${JSON.stringify({ run: mode, ran_at: new Date().toISOString(), commit: Bun.spawnSync(["git", "rev-parse", "HEAD"]).stdout.toString().trim(), clean: Bun.spawnSync(["git", "status", "--porcelain"]).stdout.toString().trim() === "", passed: true, outcome: "every assertion of test/board-e2e.test.ts held", arrangement_revisions: rev() }, null, 2)}\n`);
-        }
+        record(process.env.S2A_OUT, mode, { arrangement_revisions: rev() });
       } catch (error) {
         for (const [i, one] of contexts.flatMap((c) => c.pages()).entries()) await one.screenshot({ path: join(root, `failed-${i}.png`) }).catch(() => {});
         console.log(`kept: ${root}`);

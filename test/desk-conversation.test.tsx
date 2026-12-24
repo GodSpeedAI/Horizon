@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
-import { START, type UiState } from "../src/ui/desk/attention.ts";
+import { START, deskReducer, type UiState } from "../src/ui/desk/attention.ts";
 import { BANNED } from "../src/ui/desk/banned-words.ts";
 import { COMMANDS, hintsFor, parseLine, unknownCommandWords } from "../src/ui/desk/commands.ts";
 import { Desk } from "../src/ui/desk/Desk.tsx";
@@ -115,7 +115,7 @@ describe("the one composer", () => {
     }
     const inside = convo(rows);
     expect((inside.match(/id="composer-input"/g) ?? []).length).toBe(1);
-    expect(inside).not.toContain("data-open-conversation");
+    expect(inside).toMatch(/data-open-conversation="true" aria-expanded="true"/); // the same control closes it
   });
   test("the per-page thread is gone", () => {
     const html = draw({ view: "today", rows: [] });
@@ -208,4 +208,13 @@ describe("who an entry is waiting on", () => {
     expect(statusWord({ status: "waiting", kind: "handoff-proposal" })).toBe("Waiting for you");
     expect(statusWord({ status: "done", kind: "answer" })).toBe("Done");
   });
+});
+
+test("a decision being read and its reason stay under the conversation, and Esc closes the conversation first", () => {
+  const under = { ...START, view: "decide" as const, decision: { cardId: "c", choice: "hold" as const, code: "x", records: [], reason: "Waiting for the supplier", busy: false, problem: null } };
+  const open = deskReducer(under, { type: "view", view: "conversation" });
+  expect(open.decision?.reason).toBe("Waiting for the supplier");
+  const closed = deskReducer(open, { type: "escape", writing: false });
+  expect([closed.view, closed.focus, closed.decision?.reason]).toEqual(["decide", "kept", "Waiting for the supplier"]);
+  expect(deskReducer(closed, { type: "escape", writing: false }).decision).toBeNull();
 });

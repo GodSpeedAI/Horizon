@@ -302,6 +302,11 @@ export function Composer({ ui, dispatch, io, request = null }: ComposerProps): R
   const waitingRows = conversationWaiting(ui.rows, data?.panels?.open ?? []);
   const inConversation = ui.view === "conversation";
   const [active, setActive] = useState(0);
+  // Rows that came since the conversation was last open: said quietly, and nothing moves.
+  const lastSeen = useRef<string | null>(null);
+  if ((inConversation || lastSeen.current === null) && latest !== undefined) lastSeen.current = latest.row_id;
+  const seenAt = ui.rows.findIndex((row) => row.row_id === lastSeen.current);
+  const newRows = lastSeen.current === null || inConversation ? 0 : ui.rows.length - 1 - seenAt;
   const [busy, setBusy] = useState(false);
   const [noticeTone, setNoticeTone] = useState<"ok" | "bad">("bad");
   /** Shows words in the status line; a problem unless said otherwise. */
@@ -551,7 +556,7 @@ export function Composer({ ui, dispatch, io, request = null }: ComposerProps): R
             onRefresh={() => void showPreview(pvText)}
           />
         </div>
-      ) : tries.length > 0 && empty && !inConversation ? (
+      ) : tries.length > 0 && empty ? (
         <p className="cv-try">
           <span className="cv-meta">Try</span>
           {tries.map((phrase) => (
@@ -725,12 +730,10 @@ export function Composer({ ui, dispatch, io, request = null }: ComposerProps): R
           <span className="cv-where">
             {data?.status.setup ?? "no setup"} · {openCase} · {viewLabel}
           </span>
-          {!inConversation ? (
-            <button type="button" className="cv-open" data-open-conversation onClick={() => dispatch({ type: "view", view: "conversation" })}>
-              Conversation ({waitingRows})
-              <span className="sr-only"> {waitingRows === 1 ? "1 item is" : `${waitingRows} items are`} waiting for you. Opens the full conversation.</span>
-            </button>
-          ) : null}
+          <button type="button" className="cv-open" data-open-conversation aria-expanded={inConversation} aria-controls="conversation-sheet" onClick={() => dispatch(inConversation ? { type: "close-conversation" } : { type: "view", view: "conversation" })}>
+            Conversation ({waitingRows}){newRows > 0 ? <span data-new-rows={newRows}> · {newRows} new</span> : null}
+            <span className="sr-only"> {waitingRows === 1 ? "1 item is" : `${waitingRows} items are`} waiting for you. {inConversation ? "Closes" : "Opens"} the full conversation.</span>
+          </button>
           <span className="cv-keys" aria-hidden="true">
             <kbd>Enter</kbd> send <span>·</span> <kbd>Shift</kbd>+<kbd>Enter</kbd> new line <span>·</span> <kbd>Tab</kbd> mode <span>·</span> <kbd>Esc</kbd> leave
           </span>

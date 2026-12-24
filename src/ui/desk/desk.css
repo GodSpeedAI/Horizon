@@ -267,3 +267,13 @@ li[data-cursor="true"]::before { content:"Current item"; position:absolute; widt
 .board-off { border:0; background:none; min-width:44px; }
 .board-here { border:2px dashed var(--cg-accent); border-radius:.4rem; padding:.4rem; text-align:center; }
 @media (max-width:60rem) { .board-area:has(.board-waiting) { grid-template-columns:minmax(0, 1fr); } .board-columns { grid-template-columns:minmax(0, 1fr); } .board-columns > section { min-height:4rem; } .board-area { max-height:none; } }
+
+/* The conversation above the composer (#80) */
+.elastic { position:relative; display:flex; flex-direction:column; min-height:0; flex:0 0 auto; z-index:6; }
+.sheet { position:absolute; left:0; right:0; bottom:100%; height:var(--sheet); display:flex; flex-direction:column; min-height:0; background:var(--panel); border-top:1px solid var(--edge); box-shadow:0 -.5rem 1.5rem rgb(0 0 0 / .12); }
+.sheet[data-pinned="true"] { position:relative; bottom:auto; flex:0 0 var(--sheet); box-shadow:none; }
+.sheet[data-open="false"] { position:absolute; bottom:100%; visibility:hidden; pointer-events:none; }
+.sheet > .cv-view { flex:1; }
+.sheet-tools { display:flex; flex-wrap:wrap; gap:.25rem; justify-content:flex-end; padding:.3rem 1rem 0; }
+@media (max-width:60rem) { .elastic { position:sticky; bottom:0; } .elastic .convo { position:static; } .sheet, .sheet[data-pinned="true"] { position:absolute; bottom:100%; } .sheet .cv-view { overflow:hidden; min-height:0; } .sheet .cv-rows-wrap { overflow:auto; } .sheet-pin { display:none; } .sheet-tools button { min-height:44px; } }
+.sheet-tools button[aria-disabled="true"] { opacity:.5; }

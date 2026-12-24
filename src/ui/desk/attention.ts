@@ -171,6 +171,8 @@ export interface UiState {
   readonly selections: number;
   /** The case being worked on in the centre, or none. What Details shows is `selection`: neither follows the other. */
   readonly board: string | null;
+  /** The work under the open conversation: closing it returns exactly here. Null while it is closed. */
+  readonly beneath: Beneath | null;
   /** Whether the Freeform & Flow canvas stands in place of the view. Going to any view leaves it. */
   readonly composing: boolean;
   readonly layers: readonly Layer[];
@@ -200,6 +202,16 @@ export interface UiState {
   readonly inspection: { readonly operation: string; readonly query: string; readonly busy: boolean; readonly answer: InspectionAnswer | null; readonly problem: string | null } | null;
 }
 
+interface Beneath {
+  readonly view: ViewId;
+  readonly day: string | null;
+  readonly cursor: number;
+  readonly selection: string | null;
+}
+const BENEATH_NOTHING: Beneath = { view: "today", day: null, cursor: 0, selection: null };
+/** The view that holds the work: the conversation is never one. */
+export const workView = (ui: Pick<UiState, "view" | "beneath">): ViewId => (ui.view === "conversation" ? (ui.beneath ?? BENEATH_NOTHING).view : ui.view);
+
 export const START: UiState = {
   view: "today",
   day: null,
@@ -207,6 +219,7 @@ export const START: UiState = {
   selection: null,
   selections: 0,
   board: null,
+  beneath: null,
   composing: false,
   layers: [],
   focus: "list",
@@ -230,6 +243,7 @@ export const START: UiState = {
 export type Action =
   | { readonly type: "poll"; readonly state: DeskState; readonly now?: Date }
   | { readonly type: "view"; readonly view: ViewId }
+  | { readonly type: "close-conversation" }
   | { readonly type: "board"; readonly case_ref: string | null }
   | { readonly type: "day"; readonly day: string | null }
   | { readonly type: "cursor"; readonly delta: number; readonly length: number }
@@ -281,11 +295,21 @@ export function deskReducer(ui: UiState, action: Action): UiState {
     case "poll":
       // Rule 2: an update from outside changes the numbers, list ends and inspector (all derived from `data`) and nothing else.
       return { ...ui, data: action.state, pins: checkPins(ui.pins, currentRevOf(action.state)) };
+    case "close-conversation": {
+      if (ui.view !== "conversation") return ui;
+      const { view, day, cursor, selection } = ui.beneath ?? BENEATH_NOTHING;
+      return { ...ui, view, day, cursor, selection, beneath: null, focus: "kept" };
+    }
     case "view":
+      if (action.view === "conversation") {
+        // Opened over the work, which stays as it is.
+        if (ui.view === "conversation") return ui;
+        return { ...ui, view: "conversation", beneath: { view: ui.view, day: ui.day, cursor: ui.cursor, selection: ui.selection }, cursor: 0, focus: "heading" };
+      }
       // Focus lands on the view's heading, so the reader sees where they are and J/K starts from the top.
-      return { ...ui, composing: false, board: null, view: action.view, cursor: 0, feed: FEED_START, focus: "heading", decision: null };
+      return { ...ui, composing: false, board: null, beneath: null, view: action.view, cursor: 0, feed: FEED_START, focus: "heading", decision: null };
     case "day":
-      return { ...ui, composing: false, board: null, view: "today", day: action.day, cursor: 0, feed: FEED_START, focus: "list" };
+      return { ...ui, composing: false, board: null, beneath: null, view: "today", day: action.day, cursor: 0, feed: FEED_START, focus: "list" };
     case "cursor": {
       if (action.length === 0) return ui;
       const next = Math.min(action.length - 1, Math.max(0, ui.cursor + action.delta));
@@ -294,7 +318,7 @@ export function deskReducer(ui: UiState, action: Action): UiState {
     case "select":
       return { ...ui, selection: action.id, selections: ui.selections + 1 };
     case "board":
-      return { ...ui, composing: false, board: action.case_ref, focus: "heading" };
+      return { ...ui, composing: false, view: workView(ui), beneath: null, board: action.case_ref, focus: "heading" };
     case "compose":
       return { ...ui, composing: action.on };
     case "open-layer":
@@ -305,9 +329,11 @@ export function deskReducer(ui: UiState, action: Action): UiState {
         const top = ui.layers[ui.layers.length - 1]!;
         return { ...ui, layers: ui.layers.slice(0, -1), focus: top.returnFocus };
       }
-      if (ui.decision !== null) return { ...ui, decision: null, focus: "list" };
       // Leaving the writing box closes nothing else.
       if (action.writing ?? ui.focus === "composer") return { ...ui, focus: "list" };
+      // The conversation lies over the work: what is under it, a decision being read or an open edit, is not closed first.
+      if (ui.view === "conversation") return deskReducer(ui, { type: "close-conversation" });
+      if (ui.decision !== null) return { ...ui, decision: null, focus: "list" };
       if (ui.editing !== null) return { ...ui, editing: null, focus: "list" };
       return ui;
     }
@@ -328,7 +354,7 @@ export function deskReducer(ui: UiState, action: Action): UiState {
     case "jump-to-new":
       return { ...ui, feed: FEED_START };
     case "find":
-      return { ...ui, composing: false, board: null, view: "explore", cursor: 0, feed: FEED_START, find: { q: action.q, day: action.day ?? null, tag: action.tag ?? null, ...(action.record === true ? { record: true as const } : {}) } };
+      return { ...ui, composing: false, beneath: null, board: null, view: "explore", cursor: 0, feed: FEED_START, find: { q: action.q, day: action.day ?? null, tag: action.tag ?? null, ...(action.record === true ? { record: true as const } : {}) } };
     case "rows":
       return { ...ui, rows: action.rows };
     case "results":

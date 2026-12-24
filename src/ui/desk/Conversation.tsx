@@ -147,7 +147,9 @@ export function ConversationView({ ui, dispatch, panels, conversation, onConfirm
   const [away, setAway] = useState(false);
   const listRef = useRef<HTMLDivElement | null>(null);
   const stuck = useRef(true);
-  const seen = useRef(rows.length);
+  // The newest row, not the count: a long conversation lets its oldest row go for each new one.
+  const newest = rows[rows.length - 1]?.row_id;
+  const seen = useRef(newest);
   const open = data?.panels?.open ?? [];
   const needsYou = conversationWaiting(rows, open);
   const stepWaits = data?.panels?.waiting ?? [];
@@ -160,9 +162,17 @@ export function ConversationView({ ui, dispatch, panels, conversation, onConfirm
     if (stuck.current) {
       el.scrollTop = el.scrollHeight;
       setAway(false);
-    } else if (rows.length > seen.current) setAway(true);
-    seen.current = rows.length;
+    } else if (newest !== seen.current) setAway(true);
+    seen.current = newest;
   }, [rows]);
+  // At the end, a new height keeps the end in sight. Elsewhere the reading position stays as it is.
+  useEffect(() => {
+    const el = listRef.current;
+    if (el === null || typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(() => { if (stuck.current) el.scrollTop = el.scrollHeight; });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
   const onScroll = (): void => {
     const el = listRef.current;
     if (el === null) return;
