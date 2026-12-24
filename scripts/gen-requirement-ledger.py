@@ -51,10 +51,15 @@ ENTITY_BY_PREFIX = {
     "DEV": "ExperimentRun",
     "RES": "ExperimentRun",
     "CMP": "CandidateRevision",
+    # Until T24 models the capture reference and the pinned source, the recorded save stands for them.
+    "SRC": "OperationRecord",
+    "DESK": "NavigationFrame",
 }
 
 # What the fallback binds when no invariant instance names the requirement.
 INVARIANT_BY_PREFIX = {
+    "SRC": "a source is pinned by the recorded save and authorized on every read; it carries no authority",
+    "DESK": "the case arrangement is a view: it never revises content or commits an effect by itself",
     "CASE": "a Case stays a derived view: it references world_ref and does not mint identity",
     "GOAL": "purpose is carried by context, not inferred from presentation",
     "NAV": "an affordance is assessed on its gates before any commitment, never on possibility",

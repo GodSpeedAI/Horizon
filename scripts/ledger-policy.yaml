@@ -17,6 +17,12 @@ verification_quality:
 - REQ-VERIFY-003
 - REQ-VERIFY-005
 overrides:
+  REQ-SRC-005: >-
+    The new note revision, its pinned source, affected placements and tags, the successful activity entry and the request
+    receipt are observed to be committed together or not at all. Creation is observed to be refused when the note exists. The
+    same request again is observed to return the same receipt without a second effect; a stale revision in a request not yet committed, or the same identity
+    with other content, is observed to be refused, and that refusal may be observed to be recorded as a refusal without source
+    content, but is never observed to change a note, pin, placement or tag or to leave a success entry or success receipt.
   REQ-CONFIG-001: An observer identity supplied in presentation metadata (frame, intent or surface payload)
     is ignored; the effective observer_ref is the OS-session-derived operator for local_operator, and
     the attempt is observable in the audit record.
