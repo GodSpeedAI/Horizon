@@ -1,7 +1,7 @@
 # Horizon requirement ledger (generated) — see scripts/gen-requirement-ledger.py
 ledger_version: 1
 project: Horizon
-freeze_hash: sha256:34a6f659f1b7a88abfa70a65ef8cf0b14cae9f0b6fb3c4ee308ef7886cdccf44
+freeze_hash: sha256:0a2cbe94c54252d5970d48328aede49c9331c14769214b647e3bd5e712c7293e
 generated_from:
   spec: .agents/specs/horizon.agent.spec.yaml
   spec_sha256: f854e2c73e4f3e11e2525fb7fd805008f35e3c05aa0cef81c96df55226386c10
@@ -548,8 +548,8 @@ requirements:
   semantic_binding:
     entity: NavigationFrame
     entity_source: .sea/interaction/interaction-model.sea
-    invariant: 'the case arrangement is a view: it never revises content or commits an effect by itself'
-    invariant_source: family
+    invariant: A change of authored blocks or their order creates an immutable revision, and earlier revisions keep their own sources. A derivation is a separate note that names its exact input. A refreshed live view changes no saved revision.
+    invariant_source: sea:INV-22
     additional_invariants: []
   acceptance:
   - AC-DESK-004-01
@@ -573,8 +573,8 @@ requirements:
   semantic_binding:
     entity: NavigationFrame
     entity_source: .sea/interaction/interaction-model.sea
-    invariant: 'the case arrangement is a view: it never revises content or commits an effect by itself'
-    invariant_source: family
+    invariant: A connection comes from an explicit choice of two endpoints and a label and keeps its latest reviewed basis. A material change is stated only by a supported rule on exact authorized versions or by an attributed human assessment, and a scope that cannot be matched is shown as that limit. Removing a connection changes no note and no evidence.
+    invariant_source: sea:INV-23
     additional_invariants: []
   acceptance:
   - AC-DESK-005-01

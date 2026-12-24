@@ -4,7 +4,7 @@
 contract_version: 1
 semantic_source: .sea/interaction/interaction-model.sea
 behavioral_source: behavioral/journeys
-world_ref: "world:horizon@sha256:01dc0671783ecf468491edd21167f72190187cdc2ac55ff68c1fb3587ce0b9cb"
+world_ref: "world:horizon@sha256:f7048869146491597cd57271e609a2dab59c754298485c12009457a52a8d2cf7"
 
 primitives: [identity, label, value, status, metric, message, evidence_item, artifact_reference, action, choice, input, collection, tree, table, graph, timeline, progress, navigation, notification, inspector, comparison, command, workspace, viewport]
 

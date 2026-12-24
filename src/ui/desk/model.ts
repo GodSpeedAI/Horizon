@@ -38,7 +38,7 @@ export interface DeskStatus {
   readonly owner: string;
   /** From HORIZON_SETUP; null when no setup is chosen. */
   readonly setup: "testing" | "production" | null;
-  /** The rulebook edition, as a code only ("01dc0671"); the bar adds the words. */
+  /** The rulebook edition, as a code only ("f7048869"); the bar adds the words. */
   readonly rules: string;
   readonly openCase: { readonly case_ref: string; readonly purpose: string } | null;
   readonly waiting: number;
@@ -429,7 +429,7 @@ export function orgWords(org: string): string {
   return parts[0] === "local" && parts[1] ? `This computer: ${parts[1]}` : org;
 }
 
-/** "horizon@01dc0671" -> "Rulebook edition 01dc0671". */
+/** "horizon@f7048869" -> "Rulebook edition f7048869". */
 export function rulebookWords(rules: string): string {
   const edition = rules.includes("@") ? rules.slice(rules.indexOf("@") + 1) : rules;
   return edition === "" ? `Rulebook: ${NOT_CONNECTED}` : `Rulebook edition ${edition}`;

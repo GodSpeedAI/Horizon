@@ -12,7 +12,7 @@ import * as research from "./research-artifacts.sea"
 import { ProductIntegrationContract, IntegrationDisposition, ProductTargetLevel } from "./product-integration-contract.sea"
 import { StrategistProduct, StrategyEntity, PlanEntity } from "./products/strategist.sea"
 import { ResearchSubsystemProduct } from "./products/godspeed-research.sea"
-import { CaptureReference, SourceSaveConfirmation, PinnedSource, SourceSaveReceipt } from "./source-backed-work.sea"
+import { CaptureReference, SourceSaveConfirmation, PinnedSource, SourceSaveReceipt, NoteDerivation, ReviewedBasis, WorkConnection } from "./source-backed-work.sea"
 
 // ---------------------------------------------------------------------------
 // Closed sets (canonical, from the frozen spec)
@@ -912,6 +912,22 @@ instance inv_capture_is_untrusted_reference of "InteractionInvariant" {
     invariant_id: "INV-21",
     statement: "A capture is an untrusted reference: it grants no authority, is no verified finding and settles no intent, and no positive settlement rests on it before the evidence owner has verified its retention. Capturing, saving and reopening call no model.",
     requirement_ref: "REQ-SRC-009",
+    evidence_class: "declared",
+    status: "active"
+}
+
+instance inv_note_revisions_and_derivations of "InteractionInvariant" {
+    invariant_id: "INV-22",
+    statement: "A change of authored blocks or their order creates an immutable revision, and earlier revisions keep their own sources. A derivation is a separate note that names its exact input. A refreshed live view changes no saved revision.",
+    requirement_ref: "REQ-DESK-004",
+    evidence_class: "declared",
+    status: "active"
+}
+
+instance inv_connection_is_chosen_and_reviewed of "InteractionInvariant" {
+    invariant_id: "INV-23",
+    statement: "A connection comes from an explicit choice of two endpoints and a label and keeps its latest reviewed basis. A material change is stated only by a supported rule on exact authorized versions or by an attributed human assessment, and a scope that cannot be matched is shown as that limit. Removing a connection changes no note and no evidence.",
+    requirement_ref: "REQ-DESK-005",
     evidence_class: "declared",
     status: "active"
 }
