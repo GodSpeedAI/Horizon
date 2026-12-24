@@ -42,6 +42,11 @@ export function SetupWizard({ wizard }: { readonly wizard: WizardView }): ReactN
         setEnrolStatus("Passkeys are not available in this browser.");
         return;
       }
+      if (window.location.hostname !== "localhost") {
+        const port = window.location.port ? `:${window.location.port}` : "";
+        setEnrolStatus(`Open http://localhost${port}/desk to enrol a passkey (localhost RP ID required).`);
+        return;
+      }
       setEnrolStatus("Preparing…");
       const optionsResponse = await fetch("/desk/passkey/enroll/options", {
         method: "POST",
@@ -67,17 +72,28 @@ export function SetupWizard({ wizard }: { readonly wizard: WizardView }): ReactN
       }
       const opts = optionsBody.options;
       setEnrolStatus("Use your passkey to continue.");
-      const created = (await navigator.credentials.create({
-        publicKey: {
-          challenge: decBase64Url(opts.challenge),
-          rp: opts.rp,
-          user: { id: decBase64Url(opts.user.id), name: opts.user.name, displayName: opts.user.displayName },
-          pubKeyCredParams: opts.pubKeyCredParams,
-          authenticatorSelection: opts.authenticatorSelection,
-          attestation: "none",
-          timeout: opts.timeout,
-        },
-      })) as PublicKeyCredential | null;
+      let created: PublicKeyCredential | null;
+      try {
+        created = (await navigator.credentials.create({
+          publicKey: {
+            challenge: decBase64Url(opts.challenge),
+            rp: opts.rp,
+            user: { id: decBase64Url(opts.user.id), name: opts.user.name, displayName: opts.user.displayName },
+            pubKeyCredParams: opts.pubKeyCredParams,
+            authenticatorSelection: opts.authenticatorSelection,
+            attestation: "none",
+            timeout: opts.timeout,
+          },
+        })) as PublicKeyCredential | null;
+      } catch (err) {
+        const name = err instanceof Error ? err.name : "";
+        setEnrolStatus(
+          name === "NotAllowedError" || name === "AbortError"
+            ? "The passkey prompt was closed."
+            : "Passkey creation failed in this browser.",
+        );
+        return;
+      }
       if (!created) {
         setEnrolStatus("The passkey prompt was closed.");
         return;
@@ -108,7 +124,7 @@ export function SetupWizard({ wizard }: { readonly wizard: WizardView }): ReactN
         setEnrolStatus(finishedBody.message ?? "The passkey could not be registered.");
       }
     } catch {
-      setEnrolStatus("The passkey prompt was closed.");
+      setEnrolStatus("Passkey enrolment could not reach the desk server.");
     } finally {
       setEnrolling(false);
     }

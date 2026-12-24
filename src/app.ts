@@ -166,7 +166,7 @@ import { checkWithdraw, questionFingerprint } from "./capabilities/question-rule
 import { notRecordedWarnings } from "./capabilities/reconciliation.ts";
 import { setupMapping } from "./config/setup.ts";
 import type { RecordSource } from "./config/types.ts";
-import { existsSync as fileExists, mkdirSync as makeDir, readFileSync as readFileText, writeFileSync as writeFileText } from "node:fs";
+import { existsSync as fileExists, mkdirSync as makeDir, readFileSync as readFileText, realpathSync, rmSync, writeFileSync as writeFileText } from "node:fs";
 import { dirname as dirOf, join as joinPath } from "node:path";
 import { tmpdir as tmpDir } from "node:os";
 import type { Server } from "bun";
@@ -2324,8 +2324,8 @@ export async function createApplication(
   }
 
   function ensureBaselineSeaWorld(projectPath: string, projectName: string): string | undefined {
-    const resolvedProject = resolve(projectPath);
-    const horizonRoot = resolve(import.meta.dir, "..");
+    const resolvedProject = realpathSync(resolve(projectPath));
+    const horizonRoot = realpathSync(resolve(import.meta.dir, ".."));
     if (resolvedProject === horizonRoot || resolvedProject.startsWith(`${horizonRoot}/`)) return undefined;
     const seaDir = join(resolvedProject, ".sea");
     const interactionModel = join(seaDir, "interaction", "interaction-model.sea");
@@ -2335,11 +2335,20 @@ export async function createApplication(
     if (fileExists(seaDir)) return ".sea";
     const safeName = projectName.replace(/[^A-Za-z0-9._-]/g, "-") || "default";
     makeDir(seaDir, { recursive: true, mode: 0o755 });
-    writeFileText(
-      worldFile,
-      `// Baseline SEA world scaffolded by Horizon onboarding wizard (#148)\nworld "${safeName}"\n`,
-      { encoding: "utf8", mode: 0o644, flag: "wx" },
-    );
+    try {
+      writeFileText(
+        worldFile,
+        `@namespace "project.${safeName}"\n@version "0.1.0"\n@profile "default"\n\n// Baseline SEA world scaffolded by Horizon onboarding wizard (#148)\n`,
+        { encoding: "utf8", mode: 0o644, flag: "wx" },
+      );
+    } catch (err) {
+      try {
+        rmSync(seaDir, { recursive: true, force: true });
+      } catch {
+        // best-effort cleanup
+      }
+      throw err;
+    }
     return ".sea/world.sea";
   }
 
@@ -2373,8 +2382,8 @@ export async function createApplication(
       const name = typeof rawName === "string" && rawName.trim() !== "" ? rawName.trim() : "default";
       let worldPath: string | undefined;
       try {
-        attachProject(projectsPath, name, path);
         worldPath = ensureBaselineSeaWorld(path, name);
+        attachProject(projectsPath, name, path);
       } catch {
         return back("project");
       }
@@ -2404,12 +2413,14 @@ export async function createApplication(
     const templateOptions = await caseTemplateOptions();
     const receiptId = params.get("receipt");
     const receipt = receiptId ? await receiptFor(receiptId) : null;
+    const wizardState = await readWizard(store, caller.tenant, caller.actor.id);
+    const wizardVisible = wizardState.completed_at === null && !skipped;
     const wizard = wizardOf({
-      state: await readWizard(store, caller.tenant, caller.actor.id),
+      state: wizardState,
       operatorPasskey: await operatorPasskeyLive(),
       skipped,
       publicUrl: (await remote.status()).public_url,
-      workbenchProvider: await workbenchProviderSummary(),
+      workbenchProvider: wizardVisible ? await workbenchProviderSummary() : null,
       error: ["invalid", "method", "identity_first", "choice", "provider_first", "project", "too_many"].includes(params.get("wizard_error") ?? "") ? params.get("wizard_error") : null,
       suggestedPath: activeProjectRoot(),
       worldRef: world.worldRef,

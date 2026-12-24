@@ -9,6 +9,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { loadSemanticWorld } from "@godspeedai/cognate-domainforge";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { START } from "../src/ui/desk/attention.ts";
@@ -105,7 +106,10 @@ describe("#148 unified first-run wizard", () => {
     expect(done.wizard?.visible).toBe(false);
     expect(done.wizard?.project?.world_path).toBe(".sea/world.sea");
     expect(existsSync(join(folder, ".sea", "world.sea"))).toBe(true);
-    expect(readFileSync(join(folder, ".sea", "world.sea"), "utf8")).toContain('world "default"');
+    const worldSource = readFileSync(join(folder, ".sea", "world.sea"), "utf8");
+    expect(worldSource).toContain('@namespace "project.default"');
+    const parsedWorld = loadSemanticWorld({ entry: "world.sea", sources: { "world.sea": worldSource }, worldName: "default" });
+    expect(parsedWorld.ok).toBe(true);
     expect(loadProjects(projectsPath).projects.map((p) => p.path)).toContain(folder);
     expect(await markup()).not.toContain('id="setup-wizard"');
 
@@ -143,26 +147,30 @@ describe("#148 unified first-run wizard", () => {
     expect(home.wizard?.steps.every((s) => !s.done)).toBe(true);
   });
 
-  test("Step 2 offers and accepts connected Workbench provider when available", async () => {
+  test("Step 2 offers and accepts connected Workbench provider when available, and stops polling once complete", async () => {
     const root = mkdtempSync(join(tmpdir(), "wizard-wb-"));
     const projectsPath = join(root, "projects.toml");
     const folder = mkdtempSync(join(root, "proj-"));
+    let recipientCalls = 0;
     app = await startDeskApp({
       projectsPath,
       disclosure: {
-        listRecipients: async () => ({
-          available: true,
-          recipients: [
-            {
-              providerId: "local-ollama",
-              displayName: "Local Ollama",
-              model: "qwen3:8b",
-              protocol: "openai-compatible",
-              baseURLOrigin: "http://127.0.0.1:11434",
-              isCurrent: true,
-            },
-          ],
-        }),
+        listRecipients: async () => {
+          recipientCalls += 1;
+          return {
+            available: true,
+            recipients: [
+              {
+                providerId: "local-ollama",
+                displayName: "Local Ollama",
+                model: "qwen3:8b",
+                protocol: "openai-compatible",
+                baseURLOrigin: "http://127.0.0.1:11434",
+                isCurrent: true,
+              },
+            ],
+          };
+        },
         dispatch: async () => ({ ok: false, status: 500, error: "unused", message: "unused" }),
       },
     });
@@ -176,6 +184,8 @@ describe("#148 unified first-run wizard", () => {
     expect((await post("/desk/wizard/provider", { choice: "workbench" })).headers.get("location")).toBe("/desk");
     expect((await homeOf()).wizard?.providerChoice).toBe("workbench");
     expect((await post("/desk/wizard/project", { path: folder, name: "alpha" })).headers.get("location")).toBe("/desk");
+    const callsBeforeDoneRead = recipientCalls;
     expect((await homeOf()).wizard?.complete).toBe(true);
+    expect(recipientCalls).toBe(callsBeforeDoneRead);
   });
 });
