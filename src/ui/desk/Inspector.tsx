@@ -6,8 +6,8 @@ import type { Action, UiState } from "./attention.ts";
 import { dayLabel, isLegacyCase, plainWords, type DeskCase, type DeskSettlement, type DeskState } from "./model.ts";
 import { SettlementEntry } from "./SettlementSurface.tsx";
 import { DEBUGGER_QUESTIONS, InspectPanel, type InspectIo } from "./Answers.tsx";
-import { hasUnsavedSource, SavedSource, SourceNoteForm, type SourceIo } from "./SourceNote.tsx";
-import { NoteBody, NoteEditor, TagList, type NoteIo, type OpenLink } from "./NoteEditor.tsx";
+import { hasUnsavedSource, SourceNoteForm, type SourceIo } from "./SourceNote.tsx";
+import { letGo, Lineage, NoteEditor, SourcedBody, TagList, WriteFromForm, type WriteFrom, type NoteIo, type OpenLink } from "./NoteEditor.tsx";
 import { StateWord } from "./StateWord.tsx";
 import type { ConversationRow } from "./conversation-model.ts";
 import type { WorkspaceMove } from "../workspace/model.ts";
@@ -182,18 +182,27 @@ function CaseSourceNote({ io, target }: { readonly io: SourceIo; readonly target
 
 function NoteInspector({ note, ui, dispatch, io, onLink, timeZone }: { readonly note: NoteView; readonly ui: UiState; readonly dispatch: (a: Action) => void; readonly io: NoteIo; readonly onLink: OpenLink; readonly timeZone: string}): ReactNode {
   const title = note.body.split("\n").find((l) => l.trim() !== "")?.slice(0, 60) ?? "Note";
-  const [sourcing, setSourcing] = useState(hasUnsavedSource(note));
+  const [sourcing, setSourcing] = useState<boolean | { readonly reference: string; readonly words: NoteView }>(hasUnsavedSource(note));
+  const [writing, setWriting] = useState<WriteFrom | null>(null);
+  const input = (ui.data as DeskState | null)?.selected?.input ?? null;
   const known = ((ui.data as DeskState | null)?.cases ?? []).filter((c) => note.cases.includes(c.case_ref));
   return (
     <div data-selected="note">
       {sourcing && io.source ? (
-        <SourceNoteForm io={io.source} note={note} cases={known} onDone={() => setSourcing(false)} />
+        <SourceNoteForm io={io.source} note={sourcing === true ? note : sourcing.words} reference={sourcing === true ? undefined : sourcing.reference} cases={known} onDone={(saved) => {
+          setSourcing(false);
+          if (saved === null) return;
+          letGo(note.note_id);
+          if (ui.editing !== null) dispatch({ type: "edit", id: null });
+        }} />
+      ) : writing ? (
+        <WriteFromForm from={writing} caseRef={known.find((c) => c.case_ref === ui.board)?.case_ref ?? known[0]?.case_ref ?? null} io={io} onDone={(saved) => { setWriting(null); if (saved) dispatch({ type: "select", id: saved.note_id }); }} />
       ) : ui.editing === note.note_id ? (
-        <NoteEditor note={note} io={io} timeZone={timeZone} onDone={() => dispatch({ type: "edit", id: null })} />
+        <NoteEditor note={note} io={io} timeZone={timeZone} onDone={() => dispatch({ type: "edit", id: null })} onSource={io.source && known.length > 0 ? (reference, words) => setSourcing({ reference, words }) : undefined} />
       ) : (
         <>
-          <NoteBody body={note.body} onLink={onLink} />
-          {note.source && io.source ? <SavedSource key={`${note.note_id}:${note.rev}`} note={note} rev={note.rev} io={io.source} /> : null}
+          <SourcedBody note={note} onLink={onLink} io={io.source} onWriteFrom={(pin) => setWriting({ note_id: note.note_id, rev: note.rev, capture_ref: pin.capture_ref })} />
+          {note.derived_from ? <Lineage from={note.derived_from} input={input} io={io.source} onLink={onLink} onOpen={(id) => dispatch({ type: "select", id })} /> : null}
           <TagList tags={note.tags} />
           <p className="muted">
             Written {dayLabel(note.day)} by {note.author}. {note.rev === 1 ? "No edits." : `${note.rev - 1} ${note.rev === 2 ? "edit" : "edits"}, every earlier wording kept.`}
@@ -207,6 +216,9 @@ function NoteInspector({ note, ui, dispatch, io, onLink, timeZone }: { readonly 
                 {note.source ? "New wording with another source" : "Give it a source"}
               </button>
             ) : null}
+            <button type="button" onClick={() => setWriting({ note_id: note.note_id, rev: note.rev })}>
+              Write from this note
+            </button>
             <button type="button" onClick={() => dispatch({ type: "open-layer", kind: "history" })}>
               Earlier wording ({note.rev})
             </button>

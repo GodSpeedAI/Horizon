@@ -4,6 +4,7 @@
  * destination together and confirms them; the source of a saved wording is opened again only on request.
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { PinnedSource } from "../../domain/source.ts";
 import { Unsaved, useUnsaved } from "./unsaved.ts";
 import type { SourcePreview, SourceReceipt } from "../../capabilities/source-notes.ts";
 import type { NoteView } from "../../capabilities/notes.ts";
@@ -25,7 +26,7 @@ export interface SourceIo {
   readonly presenting: boolean;
   readonly prepare: (draft: SourceDraft) => Promise<{ readonly ok: true; readonly preview: SourcePreview } | Refused>;
   readonly save: (requestId: string, draft: SourceDraft) => Promise<{ readonly ok: true; readonly receipt: SourceReceipt; readonly note: NoteView } | Refused>;
-  readonly open: (noteId: string, rev: number) => Promise<{ readonly ok: true; readonly source: SourceContent } | Refused>;
+  readonly open: (noteId: string, rev: number, captureRef: string) => Promise<{ readonly ok: true; readonly source: SourceContent } | Refused>;
 }
 
 function SourceWords({ source }: { readonly source: SourceContent }): ReactNode {
@@ -50,24 +51,25 @@ function SourceWords({ source }: { readonly source: SourceContent }): ReactNode 
 const WHILE_PRESENTING = "You are presenting, so sources are not shown.";
 
 /** The source of one saved wording. Nothing is asked of Workbench until the person opens it. */
-export function SavedSource({ note, rev, io }: { readonly note: Pick<NoteView, "note_id">; readonly rev: number; readonly io: SourceIo }): ReactNode {
+export function SavedSource({ note, rev, pin, io, onWriteFrom }: { readonly note: Pick<NoteView, "note_id">; readonly rev: number; readonly pin: PinnedSource; readonly io: SourceIo; readonly onWriteFrom?: (() => void) | undefined }): ReactNode {
   const [shown, setShown] = useState<{ readonly source: SourceContent } | { readonly message: string } | "asking" | null>(null);
   const presenting = useRef(io.presenting);
   presenting.current = io.presenting;
   useEffect(() => { if (io.presenting) setShown(null); }, [io.presenting]);
   const open = async (): Promise<void> => {
     setShown("asking");
-    const answer = await io.open(note.note_id, rev);
+    const answer = await io.open(note.note_id, rev, pin.capture_ref);
     if (presenting.current) return setShown({ message: WHILE_PRESENTING });
     setShown(answer.ok ? { source: answer.source } : { message: answer.message });
   };
   return (
-    <section className="saved-source" aria-label="Source of this wording" data-source-rev={rev}>
-      {!io.presenting && shown !== null && shown !== "asking" && "source" in shown ? <SourceWords source={shown.source} /> : <p>Saved with a source from Workbench.</p>}
+    <section className="saved-source" aria-label="A source, observed on a page" data-source-rev={rev} data-source={pin.capture_ref}>
+      {!io.presenting && shown !== null && shown !== "asking" && "source" in shown ? <SourceWords source={shown.source} /> : <p>A source from Workbench.</p>}
       {shown !== null && shown !== "asking" && "message" in shown ? <p role="status">Source not available. {shown.message}</p> : null}
       <button type="button" disabled={shown === "asking"} onClick={() => void open()}>
         {shown === null || shown === "asking" ? "Open the source" : "Open the source again"}
       </button>
+      {onWriteFrom ? <button type="button" onClick={onWriteFrom}>Write from this source</button> : null}
     </section>
   );
 }
@@ -79,12 +81,12 @@ const unsaved = new Unsaved<{ readonly note: NoteView | null; readonly reference
 const keyFor = (note: NoteView | null, caseRef: string | undefined): string => (note === null ? `case ${caseRef ?? ""}` : `note ${note.note_id}`);
 export const hasUnsavedSource = (note: NoteView | null, caseRef?: string): boolean => unsaved.get(keyFor(note, caseRef)) !== undefined;
 
-export function SourceNoteForm({ io, note: current, cases, onDone: done }: { readonly io: SourceIo; readonly note: NoteView | null; readonly cases: readonly { readonly case_ref: string; readonly purpose: string }[]; readonly onDone: (saved: NoteView | null) => void }): ReactNode {
+export function SourceNoteForm({ io, note: current, reference: named, cases, onDone: done }: { /** A reference already standing in the text of `note`. */ readonly reference?: string | undefined;  readonly io: SourceIo; readonly note: NoteView | null; readonly cases: readonly { readonly case_ref: string; readonly purpose: string }[]; readonly onDone: (saved: NoteView | null) => void }): ReactNode {
   // The wording the person started from. A newer one arriving meanwhile is refused at the save, never overwritten.
   const key = keyFor(current, cases[0]?.case_ref);
-  const kept = unsaved.get(key);
+  const kept = named === undefined ? unsaved.get(key) : undefined;
   const [note] = useState(kept === undefined ? current : kept.note);
-  const [reference, setReference] = useState(kept?.reference ?? "");
+  const [reference, setReference] = useState(kept?.reference ?? named ?? "");
   const [body, setBody] = useState(kept?.body ?? note?.body ?? "");
   const [caseRef, setCaseRef] = useState(kept?.caseRef ?? cases[0]?.case_ref ?? "");
   const [sent, setSent] = useState<Confirming | null>(kept?.sent ?? null);

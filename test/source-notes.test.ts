@@ -1,4 +1,5 @@
 /** Notes with a Workbench source: REQ-SRC-004 to REQ-SRC-008 against a real store, with Workbench answered by the test. */
+import { movedBlock, notPlaced, unconfirmedReference } from "../src/domain/document.ts";
 import { describe, expect, test } from "bun:test";
 import { createMemoryStore } from "@godspeedai/cognate-store-memory";
 import type { DurableStore } from "@godspeedai/cognate-events";
@@ -215,4 +216,48 @@ describe("a note with a source", () => {
 test("only the exact form of a reference is read", () => {
   expect(parseCaptureReference(` ${reference("a")} `)).toMatchObject({ capture_ref: "capture-a", content_digest: contentDigest(words.a) });
   for (const bad of ["", words.a, "https://source.test/a", reference("a").slice(0, -1), `${reference("a")}/x`, reference("a").replace("run-a", "../x y")]) expect(parseCaptureReference(bad)).toBeNull();
+});
+
+describe("a note as a document with lineage (#81)", () => {
+  const save = (w: ReturnType<typeof world>, input: unknown) => saveNote(w.store, { ...me, input, now: new Date("2026-12-24T11:00:00Z"), timeZone: "UTC" });
+
+  test("each revision keeps the sources it had; removing or moving a line takes none away; an unconfirmed line is text", async () => {
+    const w = world();
+    const first = (await commitSourceSave(w.ports(), await confirm(w.ports(), { body: `One\n\n${reference("a")}\n\nTwo` }))).note;
+    expect(first.sources.map((pin) => pin.capture_ref)).toEqual(["capture-a"]);
+    const over = { note_id: first.note_id, expected_rev: 1, reference: reference("b"), body: `${reference("b")}\n\nOne\n\nTwo` };
+    const second = (await commitSourceSave(w.ports(), await confirm(w.ports(), over))).note;
+    expect(second.sources.map((pin) => pin.capture_ref)).toEqual(["capture-a", "capture-b"]);
+    expect(notPlaced(second.body, second.sources).map((pin) => pin.capture_ref)).toEqual(["capture-a"]);
+    const third = await save(w, { note_id: first.note_id, expected_rev: 2, body: movedBlock(second.body, 0, 1) });
+    expect([third.rev, third.body, third.sources.length]).toEqual([3, `One\n\n${reference("b")}\n\nTwo`, 2]);
+    expect((await getNote(w.store, me, first.note_id, 1))?.sources).toEqual(first.sources);
+    // Which source of which revision: never another one instead.
+    expect(await openSource(w.ports(), { note_id: first.note_id, rev: 1, capture_ref: "capture-a" })).toMatchObject({ ok: true, source: { text: words.a } });
+    await expect(openSource(w.ports(), { note_id: first.note_id, rev: 1, capture_ref: "capture-b" })).rejects.toThrow("without that source");
+    w.state.read = "revoked";
+    expect(await openSource(w.ports(), { note_id: first.note_id, rev: 3, capture_ref: "capture-b" })).toEqual({ ok: false, reason: "not_allowed" });
+
+    const reads = w.state.reads;
+    const typed = await save(w, { body: reference("a"), case_ref: CASE });
+    expect(typed.sources).toEqual([]);
+    expect(unconfirmedReference(typed.body, typed.sources)).toBe(reference("a"));
+    expect(w.state.reads).toBe(reads);
+  });
+
+  test("a note names what it was written from once, exactly, and only what the person has", async () => {
+    const w = world();
+    const input = (await commitSourceSave(w.ports(), await confirm(w.ports()))).note;
+    const from = { from_note: input.note_id, from_rev: 1 };
+    const derived = await save(w, { body: "In my own words", from_capture: "capture-a", ...from });
+    expect(derived).toMatchObject({ rev: 1, sources: [], derived_from: { note_id: input.note_id, rev: 1, capture_ref: "capture-a" } });
+    expect((await save(w, { note_id: derived.note_id, expected_rev: 1, body: "Better words" })).derived_from).toEqual(derived.derived_from!);
+    const before = await w.effects();
+    for (const wrong of [
+      { body: "x", ...from, from_rev: 2 }, { body: "x", ...from, from_note: "note:none" }, { body: "x", ...from, from_capture: "capture-b" }, { body: "x", from_note: input.note_id }, { body: "x", from_capture: "capture-a" },
+      { body: "x", note_id: derived.note_id, expected_rev: 2, ...from },
+    ]) await expect(save(w, wrong)).rejects.toThrow("Nothing was saved");
+    await expect(saveNote(w.store, { tenant: me.tenant, operator: "someone-else", input: { body: "x", ...from }, now: new Date(), timeZone: "UTC" })).rejects.toThrow("Nothing was saved");
+    expect(await w.effects()).toBe(before);
+  });
 });

@@ -49,6 +49,8 @@ export const SourceOpenInput = z
   .object({
     note_id: z.string().min(1).max(100),
     rev: z.number().int().min(1),
+    /** Which source of that revision. Without it, the one the revision was saved with. */
+    capture_ref: z.string().min(1).max(200).optional(),
   })
   .strict();
 export const SourceReceiptInput = z
@@ -203,10 +205,12 @@ export async function openSource(ports: SourcePorts, input: unknown): Promise<So
   if (!asked.success) throw new NoteRefused("That note could not be found.");
   const note = await getNote(ports.store, ports.who, asked.data.note_id, asked.data.rev);
   if (note === null) throw new NoteRefused("That note could not be found.");
-  if (note.source === undefined) throw new NoteRefused("This wording was saved without a source.");
+  const { capture_ref } = asked.data;
+  const pin = capture_ref === undefined ? note.source : note.sources.find((one) => one.capture_ref === capture_ref);
+  if (pin === undefined) throw new NoteRefused(capture_ref === undefined ? "This wording was saved without a source." : "This wording was saved without that source.");
   const open = await Promise.all(note.cases.map((ref) => ports.caseOf(ref)));
   if (open.every((found) => found === null)) throw new NoteRefused("This note is not on a case you can open, so its source is not shown.");
-  return ports.read(note.source);
+  return ports.read(pin);
 }
 
 /** Gives an answer that holds a source only when it may be shown before and after the asking: presenting may begin in between. */

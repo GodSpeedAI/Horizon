@@ -29,9 +29,9 @@ function buildDesk(): void {
   built = true;
 }
 
-export async function start(root: string) {
+export async function start(root: string, more: Record<string, unknown> = {}) {
   buildDesk();
-  const configPath = await writeConfig(join(root, "horizon.toml"), horizonDocument({ storePath: join(root, "app.sqlite"), secretPath: join(root, "launch.secret") }));
+  const configPath = await writeConfig(join(root, "horizon.toml"), { ...horizonDocument({ storePath: join(root, "app.sqlite"), secretPath: join(root, "launch.secret") }), ...more });
   const saved = { a: process.env.HORIZON_AGENT_KEY_FILE, s: process.env.HORIZON_SECRET_FILE };
   process.env.HORIZON_AGENT_KEY_FILE = join(root, "agent.key");
   process.env.HORIZON_SECRET_FILE = join(root, "launch.secret");

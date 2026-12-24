@@ -2190,7 +2190,7 @@ export async function createApplication(
         .map((move) => ({ id: `move:${move.intent_id}`, at: move.at as string, source: "Cases" as const, text: `${move.operation_ref}: ${move.decided.text}` }))
         .sort((a, b) => (a.at < b.at ? -1 : 1)),
       sources,
-      selected: selectedNote ? { note: selectedNote, history: await noteHistory(store, deskWho, selectedNote.note_id) } : null,
+      selected: selectedNote ? { note: selectedNote, history: await noteHistory(store, deskWho, selectedNote.note_id), input: selectedNote.derived_from ? await getNote(store, deskWho, selectedNote.derived_from.note_id, selectedNote.derived_from.rev) : null } : null,
       decide,
       home: await homeState(params, openCaseNow !== null || keeperOpen !== null, allMoves),
       panels: await panelsData(),

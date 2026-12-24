@@ -4,6 +4,7 @@ import { partsOf, sourcesOf } from "../../src/ui/desk/model.ts";
 
 export const note = (n: number, over: Partial<NoteView> = {}): NoteView => ({
   note_id: `note:n${n}`,
+  sources: [],
   day: "2026-11-06",
   created_at: `2026-11-06T09:${String(n % 60).padStart(2, "0")}:00Z`,
   updated_at: `2026-11-06T09:${String(n % 60).padStart(2, "0")}:00Z`,

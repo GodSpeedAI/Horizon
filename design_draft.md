@@ -862,12 +862,12 @@ The frozen parameter schemas are:
 | `params.horizon_surface_read` | `role:string|null?` |
 | `params.horizon_navigation_intent_commit` | `operation_ref:string`, `expected_outcome:json|null?` |
 | `params.horizon_surface_intent_commit` | `transport:"gui"\|"cli"\|"mcp"`, `node_id:string?`, `operation:string?`, `frame_id:string?`, `intent_id:string?` |
-| `params.horizon_note_save` | `body:string`, `case_ref:string|null?`, `tags:string_array?`, `links:object_array?`, `note_id:string?`, `expected_rev:integer?`, `shared_with_agents:boolean?` |
+| `params.horizon_note_save` | `body:string`, `case_ref:string|null?`, `tags:string_array?`, `links:object_array?`, `note_id:string?`, `expected_rev:integer?`, `shared_with_agents:boolean?`, `from_note:string?`, `from_rev:integer?`, `from_capture:string?` |
 | `params.horizon_arrangement_read` | `case_ref:string` |
 | `params.horizon_arrangement_place` | `case_ref:string`, `note_id:string`, `column:integer|null`, `index:integer`, `expected_rev:integer` |
 | `params.horizon_source_prepare` | `reference:string`, `case_ref:string`, `body:string`, `tags:string_array?`, `shared_with_agents:boolean?`, `note_id:string|null?`, `expected_rev:integer|null?` |
 | `params.horizon_source_save` | `confirmation_id:string`, `draft:object` |
-| `params.horizon_source_open` | `note_id:string`, `rev:integer` |
+| `params.horizon_source_open` | `note_id:string`, `rev:integer`, `capture_ref:string?` |
 | `params.horizon_source_receipt` | `confirmation_id:string` |
 | `params.horizon_notebook_save` | `name:string`, `raw:string`, `version:integer` |
 | `params.horizon_draft_save` | `draft_id:string`, `text:string`, `mode:string?` |

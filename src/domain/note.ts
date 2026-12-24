@@ -26,6 +26,10 @@ export const NoteInput = z
     expected_rev: z.number().int().min(1).optional(),
     /** The person lets agents read this note. Only the person sets it; the default is no. */
     shared_with_agents: z.boolean().optional(),
+    /** What a new note is written from: one exact revision of a note, or one source of it. An edit never sets it. */
+    from_note: z.string().min(1).max(100).optional(),
+    from_rev: z.number().int().min(1).optional(),
+    from_capture: z.string().min(1).max(200).optional(),
   })
   .strict();
 export type NoteInput = z.infer<typeof NoteInput>;
@@ -33,8 +37,17 @@ export type NoteInput = z.infer<typeof NoteInput>;
 export const EMPTY_NOTE_MESSAGE = "A note needs some words. Type something, then press Enter.";
 export const TOO_LONG_MESSAGE = `This note is longer than ${NOTE_BODY_MAX.toLocaleString("en-US")} characters. Split it into two notes.`;
 
+export const NO_INPUT_MESSAGE = "What this was to be written from could not be found. Nothing was saved.";
+
+/** The exact input of a note that was written from something: a revision of a note, or one source of that revision. */
+export interface Derivation {
+  readonly note_id: string;
+  readonly rev: number;
+  readonly capture_ref?: string;
+}
+
 export type NoteCheck =
-  | { readonly ok: true; readonly body: string; readonly tags: readonly string[]; readonly links: readonly NoteLink[]; readonly case_ref: string | null; readonly note_id: string | null; readonly expected_rev: number | null; readonly shared_with_agents: boolean | null }
+  | { readonly ok: true; readonly from: Derivation | null; readonly body: string; readonly tags: readonly string[]; readonly links: readonly NoteLink[]; readonly case_ref: string | null; readonly note_id: string | null; readonly expected_rev: number | null; readonly shared_with_agents: boolean | null }
   | { readonly ok: false; readonly message: string };
 
 /** A tag is lower-case words joined by dashes; "Approved" and "approved " are the same tag. It is a label and nothing more. */
@@ -74,6 +87,11 @@ export function checkNote(raw: unknown): NoteCheck {
   const input = shaped.data;
   if (input.body.trim() === "") return { ok: false, message: EMPTY_NOTE_MESSAGE };
   if (input.body.length > NOTE_BODY_MAX) return { ok: false, message: TOO_LONG_MESSAGE };
+  if (input.from_note !== undefined || input.from_rev !== undefined || input.from_capture !== undefined) {
+    if (input.note_id !== undefined) return { ok: false, message: "What a note was written from is set when it is first written. Nothing was saved." };
+    if (input.from_note === undefined || input.from_rev === undefined) return { ok: false, message: NO_INPUT_MESSAGE };
+  }
+  const from: Derivation | null = input.from_note === undefined || input.from_rev === undefined ? null : { note_id: input.from_note, rev: input.from_rev, ...(input.from_capture === undefined ? {} : { capture_ref: input.from_capture }) };
   const tags: string[] = [];
   for (const each of input.tags ?? []) {
     const tag = normalizeTag(each);
@@ -84,5 +102,5 @@ export function checkNote(raw: unknown): NoteCheck {
   if (tags.length > TAGS_MAX) return { ok: false, message: `A note can carry ${TAGS_MAX} tags at most. This one has ${tags.length}.` };
   const links = new Map<string, NoteLink>();
   for (const link of [...extractLinks(input.body), ...(input.links ?? [])]) links.set(`${link.kind}:${link.ref}`, link);
-  return { ok: true, body: input.body, tags, links: [...links.values()], case_ref: input.case_ref ?? null, note_id: input.note_id ?? null, expected_rev: input.expected_rev ?? null, shared_with_agents: input.shared_with_agents ?? null };
+  return { ok: true, from, body: input.body, tags, links: [...links.values()], case_ref: input.case_ref ?? null, note_id: input.note_id ?? null, expected_rev: input.expected_rev ?? null, shared_with_agents: input.shared_with_agents ?? null };
 }

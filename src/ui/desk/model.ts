@@ -252,7 +252,7 @@ export interface DeskState {
   readonly caseNotes: readonly NoteView[];
   readonly activity: readonly ActivityItem[];
   readonly sources: readonly SourceLine[];
-  readonly selected: { readonly note: NoteView; readonly history: readonly NoteRevision[] } | null;
+  readonly selected: { readonly note: NoteView; readonly history: readonly NoteRevision[]; /** What the note was written from, at that revision; null when nothing, or not to be had. */ readonly input?: NoteView | null } | null;
   readonly decide: DecideState;
   readonly home: HomeState;
   /** Panels from agents (stage 4). Absent in older fixtures: none open. */

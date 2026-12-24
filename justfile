@@ -350,6 +350,13 @@ gate-t26:
     bun run scripts/check-run-evidence.ts .agents/evidence/horizon/T26 pointer keyboard
     @echo "gate-t26: ok — size, focus, draft and reading-position oracles hold"
 
+# T27 (#81): sources in their place, lineage, and earlier wordings with their own sources. Needs a Chromium build in the Playwright cache.
+gate-t27:
+    bun run build:desk
+    bun test test/source-notes.test.ts test/notes.test.ts test/lineage-e2e.test.ts
+    bun run scripts/check-run-evidence.ts .agents/evidence/horizon/T27 pointer keyboard
+    @echo "gate-t27: ok — revision, source, lineage and refusal oracles hold"
+
 joined-capture-note workbench baseline out:
     bun run scripts/joined-capture-note.ts --workbench {{quote(workbench)}} --baseline-horizon {{quote(baseline)}} --out {{quote(out)}}
 
