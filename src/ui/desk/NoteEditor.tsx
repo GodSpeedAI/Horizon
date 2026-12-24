@@ -73,6 +73,8 @@ export function TagList({ tags }: { readonly tags: readonly string[] }): ReactNo
 
 /** Edit one note: a new revision is saved and the earlier wording is kept. */
 export function NoteEditor({ note, io, timeZone, onDone }: { readonly note: NoteView; readonly io: NoteIo; readonly timeZone: string; readonly onDone: (saved: NoteView | null) => void }): ReactNode {
+  // Saved against the wording the person started from: a newer one arriving meanwhile is never overwritten.
+  const [openedRev] = useState(note.rev);
   const [body, setBody] = useState(note.body);
   const [tags, setTags] = useState(note.tags.join(", "));
   const [message, setMessage] = useState<string | null>(null);
@@ -82,7 +84,7 @@ export function NoteEditor({ note, io, timeZone, onDone }: { readonly note: Note
   const [saved, setSaved] = useState<{ readonly note: NoteView; readonly warning: string } | null>(null);
   const save = async (): Promise<void> => {
     setBusy(true);
-    const result = await io.saveNote({ note_id: note.note_id, expected_rev: note.rev, body, tags: tags.split(/[,\s]+/).filter(Boolean), shared_with_agents: shared });
+    const result = await io.saveNote({ note_id: note.note_id, expected_rev: openedRev, body, tags: tags.split(/[,\s]+/).filter(Boolean), shared_with_agents: shared });
     setBusy(false);
     if (!result.ok) setMessage(result.message);
     else if (result.recorded_words) setSaved({ note: result.note, warning: result.recorded_words });
@@ -158,7 +160,7 @@ export function RevisionList({ history, timeZone, onLink, source }: { readonly h
   return (
     <ol className="revisions">
       {history.map((revision) => (
-        <li key={revision.rev}>
+        <li key={`${revision.note_id}:${revision.rev}`}>
           <p className="meta">
             Revision {revision.rev} · {new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone }).format(new Date(revision.at))} · by {revision.author}
           </p>

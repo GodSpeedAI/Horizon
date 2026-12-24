@@ -2,6 +2,8 @@
  * Reads one kept paragraph from Workbench with the capture key (REQ-SRC-003). That key opens
  * `POST /capture/read` and nothing else; it is read from its file for each request and never leaves this module.
  */
+import { createHash } from "node:crypto";
+import type { DurableStore } from "@godspeedai/cognate-events";
 import { readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { z } from "zod";
@@ -30,9 +32,28 @@ function readKey(path: string): string | null {
   }
 }
 
-export async function readCapture(config: WorkshopConfig | undefined, pin: PinnedSource, timeoutMs = 5_000): Promise<SourceRead> {
+export const CONNECTION_COLLECTION = "horizon-source-connections";
+
+/**
+ * A capture key opens one person's captures, and the file does not say whose. The first person to use a key here is
+ * its owner; after a change of operator or tenant the key is not used until Workbench is connected again.
+ */
+export async function ownsCaptureKey(store: DurableStore, who: { readonly tenant: string; readonly operator: string }, keyDigest: string): Promise<boolean> {
+  for (let attempt = 0; ; attempt += 1) {
+    const owner = (await store.getRecord(CONNECTION_COLLECTION, keyDigest))?.value;
+    if (owner !== undefined) return owner.tenant === who.tenant && owner.operator === who.operator;
+    try {
+      await store.commit({ appends: [], records: [{ collection: CONNECTION_COLLECTION, id: keyDigest, expectedVersion: 0, value: { tenant: who.tenant, operator: who.operator } }] });
+    } catch (error) {
+      if (attempt > 0) throw error; // someone else was first: read whose it is
+    }
+  }
+}
+
+export async function readCapture(config: WorkshopConfig | undefined, pin: PinnedSource, mayUse: (keyDigest: string) => Promise<boolean>, timeoutMs = 5_000): Promise<SourceRead> {
   const key = config === undefined ? null : readKey(captureKeyPath(config));
   if (config === undefined || key === null) return { ok: false, reason: "not_connected" };
+  if (!(await mayUse(createHash("sha256").update(key).digest("hex")))) return { ok: false, reason: "not_connected" };
   let response: Response;
   let body: unknown;
   try {

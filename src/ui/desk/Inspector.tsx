@@ -71,7 +71,7 @@ export function Inspector({ ui, dispatch, io, onLink }: InspectorProps): ReactNo
       {selected === null ? (
         <p className="empty">Nothing is selected. Press J or K to move through the list, then Enter to look at an item here.</p>
       ) : selected.kind === "note" ? (
-        <NoteInspector note={selected.note} ui={ui} dispatch={dispatch} io={io} onLink={onLink} timeZone={timeZone} />
+        <NoteInspector key={selected.note.note_id} note={selected.note} ui={ui} dispatch={dispatch} io={io} onLink={onLink} timeZone={timeZone} />
       ) : selected.kind === "row" ? (
         <RowInspector row={selected.row} move={selected.move} />
       ) : selected.kind === "case" ? (

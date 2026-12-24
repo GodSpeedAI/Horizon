@@ -95,6 +95,32 @@ describe("a note with a source", () => {
     await expect(commitSourceSave(w.ports(), request)).rejects.toThrow("not on this case");
   });
 
+  test("a note taken off the case while it is being saved stays off, whenever that happens", async () => {
+    for (const moment of ["before the plan", "before the commit"] as const) {
+      const w = world();
+      const first = await commitSourceSave(w.ports(), await confirm(w.ports()));
+      const id = first.note.note_id;
+      const request = await confirm(w.ports(), { note_id: id, expected_rev: 1, body: "Second" });
+      let done = false;
+      const leave = async () => { if (!done) { done = true; await removeFromCase(w.store, { ...me, noteId: id, caseRef: CASE, now: new Date() }); } };
+      let checks = 0;
+      const store: DurableStore = {
+        ...w.store,
+        commit: async (r) => { await leave(); return w.store.commit(r); },
+        getRecord: async (c, k) => {
+          const found = await w.store.getRecord(c, k);
+          // The last look at the placement before the plan reads it again.
+          if (moment === "before the plan" && c === NOTE_PLACEMENT_COLLECTION && k.includes(CASE) && (checks += 1) === 2) await leave();
+          return found;
+        },
+      };
+      await expect(commitSourceSave(w.ports({ store }), request)).rejects.toThrow();
+      expect(done).toBe(true);
+      const now = (await getNote(w.store, me, id))!;
+      expect({ rev: now.rev, cases: now.cases }).toEqual({ rev: 1, cases: [] });
+    }
+  });
+
   test("a commit that stops leaves nothing, and the same request then succeeds", async () => {
     const w = world();
     const request = await confirm(w.ports());

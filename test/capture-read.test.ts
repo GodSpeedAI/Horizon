@@ -1,15 +1,19 @@
 /** Reading one capture: a real file key and a stand-in for Workbench's `POST /capture/read`. */
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { captureKeyPath, readCapture } from "../src/adapters/capture.ts";
+import { createMemoryStore } from "@godspeedai/cognate-store-memory";
+import { captureKeyPath, ownsCaptureKey, readCapture as read } from "../src/adapters/capture.ts";
 import { contentDigest, type PinnedSource } from "../src/domain/source.ts";
 
 const root = mkdtempSync(join(tmpdir(), "desk-source-"));
 const text = "A paragraph Workbench keeps.";
 const pin: PinnedSource = { run_ref: "run-1", browser_session_ref: "session-1", capture_ref: "capture-1", content_digest: contentDigest(text) };
 const good = { runId: "run-1", browserSessionId: "session-1", captureId: "capture-1", digest: pin.content_digest, text, url: "https://source.test/", title: "Title", observedAt: "2026-12-24T09:59:00Z" };
+const store = createMemoryStore();
+const me = { tenant: "t", operator: "op-1" };
+const readCapture = (config: Parameters<typeof read>[0], asked: PinnedSource, who = me) => read(config, asked, (digest) => ownsCaptureKey(store, who, digest));
 let reply: () => Response = () => Response.json(good);
 let asked: { path: string; key: string | null; body: unknown } | null = null;
 let server: ReturnType<typeof Bun.serve>;
@@ -42,4 +46,20 @@ test("one exact capture is read with the capture key, and only an exact answer i
     chmodSync(captureKeyPath(config), 0o644); // others can read it: not used
     expect(await readCapture(config, pin)).toEqual({ ok: false, reason: "not_connected" });
   }
+});
+
+test("a key left behind by another operator or tenant is not used; a newly connected one is", async () => {
+  reply = () => Response.json(good);
+  const config = { url: `http://127.0.0.1:${server.port}`, key_path: join(root, "second", "workbench.key") };
+  mkdirSync(join(root, "second"));
+  writeFileSync(captureKeyPath(config), "wbc1.first\n", { mode: 0o600 });
+  const others = [{ ...me, operator: "op-2" }, { ...me, tenant: "u" }];
+  const [mine] = await Promise.all([readCapture(config, pin), readCapture(config, pin)]);
+  expect(mine).toMatchObject({ ok: true });
+  asked = null;
+  for (const who of others) expect(await readCapture(config, pin, who)).toEqual({ ok: false, reason: "not_connected" });
+  expect(asked).toBeNull();
+  writeFileSync(captureKeyPath(config), "wbc1.second\n", { mode: 0o600 });
+  expect(await readCapture(config, pin, others[0]!)).toMatchObject({ ok: true });
+  expect(JSON.stringify(await store.listRecords("horizon-source-connections", {}))).not.toContain("wbc1");
 });

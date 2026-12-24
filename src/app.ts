@@ -110,7 +110,7 @@ import { answerRowOf, appendRow, discardRow, latestRow, listConversation, newRow
 import { answerEcho, cleanAgentName, MAX_WAITING_PROPOSALS, TOO_MANY_PROPOSALS, WAITING_FOR_AGENT, type ConversationRow, type RowSource, type RowStage } from "./ui/desk/conversation-model.ts";
 import { listLabels, putLabel, type RunLabel } from "./capabilities/labels.ts";
 import { CASE_COLLECTION, presentingOn, setPresenting, UI_STATE_COLLECTION } from "./capabilities/workspace-records.ts";
-import { readCapture } from "./adapters/capture.ts";
+import { ownsCaptureKey, readCapture } from "./adapters/capture.ts";
 import { SOURCE_WORDS, type ReadSource } from "./domain/source.ts";
 import { commitSourceSave, openSource, prepareSourceSave, readReceipt, type SourcePorts } from "./capabilities/source-notes.ts";
 import { NoteRefused, getNote, listCase, listDay, listDays, listTags, noteHistory, saveNote, search as searchNotes, type Who } from "./capabilities/notes.ts";
@@ -4509,7 +4509,7 @@ export async function createApplication(
       const found = (await deskCases()).find((c) => c.case_ref === caseRef);
       return found === undefined ? null : { title: found.purpose };
     },
-    read: (pin) => (options.readSource ?? ((asked) => readCapture(loaded.config.workshop, asked)))(pin),
+    read: (pin) => (options.readSource ?? ((asked) => readCapture(loaded.config.workshop, asked, (digest) => ownsCaptureKey(runtime.runtime.store, deskWho, digest))))(pin),
   });
 
   async function deskSource(request: Request, act: (body: unknown) => Promise<Record<string, unknown>>): Promise<Response> {

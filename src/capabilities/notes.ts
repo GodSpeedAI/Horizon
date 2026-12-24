@@ -137,6 +137,12 @@ export async function planNote(store: DurableStore, options: SaveNoteOptions): P
   const place = async (kind: "day" | "case", ref: string): Promise<void> => {
     const id = placementKey(note.note_id, kind, ref);
     const current = await store.getRecord(NOTE_PLACEMENT_COLLECTION, id);
+    // A save with a source was confirmed for a note on this case: it neither puts the note back nor misses a removal.
+    if (kind === "case" && options.source !== undefined && checked.note_id !== null) {
+      if (current === undefined || current.value.removed === true) throw new NoteRefused("That note is no longer on this case. Nothing was saved.");
+      records.push({ collection: NOTE_PLACEMENT_COLLECTION, id, expectedVersion: current.version, value: current.value });
+      return;
+    }
     if (current && current.value.removed !== true) return;
     records.push({ collection: NOTE_PLACEMENT_COLLECTION, id, expectedVersion: current?.version ?? 0, value: asJson({ note_id: note.note_id, kind, ref, at, tenant: who.tenant, operator: who.operator, removed: false }) });
   };

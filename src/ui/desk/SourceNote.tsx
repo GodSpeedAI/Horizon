@@ -62,7 +62,9 @@ export function SavedSource({ note, rev, io }: { readonly note: Pick<NoteView, "
   );
 }
 
-export function SourceNoteForm({ io, note, cases, onDone }: { readonly io: SourceIo; readonly note: NoteView | null; readonly cases: readonly { readonly case_ref: string; readonly purpose: string }[]; readonly onDone: (saved: NoteView | null) => void }): ReactNode {
+export function SourceNoteForm({ io, note: current, cases, onDone }: { readonly io: SourceIo; readonly note: NoteView | null; readonly cases: readonly { readonly case_ref: string; readonly purpose: string }[]; readonly onDone: (saved: NoteView | null) => void }): ReactNode {
+  // The wording the person started from. A newer one arriving meanwhile is refused at the save, never overwritten.
+  const [note] = useState(current);
   const [reference, setReference] = useState("");
   const [body, setBody] = useState(note?.body ?? "");
   const [caseRef, setCaseRef] = useState(cases[0]?.case_ref ?? "");
@@ -100,7 +102,9 @@ export function SourceNoteForm({ io, note, cases, onDone }: { readonly io: Sourc
         <p>
           Case: <strong dir="auto">{preview.destination.case_title}</strong>
           <br />
-          {preview.destination.note === "new" ? "A new note" : `Your note, wording ${preview.destination.note.rev}. A new wording is saved and this one is kept.`}
+          {preview.destination.note === "new" ? "A new note" : <>Your note <strong dir="auto">{preview.destination.note.body.split("\n")[0]?.slice(0, 80)}</strong>, wording {preview.destination.note.rev}. A new wording is saved and this one is kept.</>}
+          <br />
+          {draft.shared_with_agents ? "Your connected agents can read this note." : "Only you can read this note."}
         </p>
         <h4>Your words</h4>
         <p className="source-note-words" dir="auto">{draft.body}</p>
