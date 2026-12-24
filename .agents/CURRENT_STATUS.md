@@ -1,6 +1,6 @@
 # Current status
 
-**Status revision:** 77
+**Status revision:** 78
 
 **Stage:** HORIZON-001 1.3.0 is approved and frozen (#77)
 
@@ -10,14 +10,18 @@
 
 - Freeze check: 121 requirements, 121 acceptance contracts, 0 errors; the active specification has the approved hash
 - Nothing in 1.2.0 was edited or removed; its 105 acceptance contracts are unchanged
+- The gateway was upgraded on 2026-12-23 to SEA-Forge server 0.9.0 and Horizon 0.2.0; the installer printed the ledger-trust fingerprint named below, its check says ok and both services run
 
 **Limits:**
 
 - None of the 16 new requirements is implemented or settled.
 - The preregistration of the first journey is a draft: no run counts before a reviewed revision 2.
 - The identity contracts of Stage 0A keep naming specification 1.2.0, under which they were frozen.
+- Pairing a browser on the installed desk has not been shown since that upgrade.
+- Case approvals and settlement acceptance stay refused at the desk; their cards say so first.
+- Any later gateway package must keep the ledger-trust fingerprint 98d523b70f539fd0a1f099e880cb5aa3ed47e8aea41b57bfb5bf134f4c867177 and the live server.yaml key_id sea-forge-gateway-v1. STOP if the printed fingerprint differs.
 
-**Next:** T24 (#78): model the capture reference and the pinned source, then the capture in Workbench.
+**Next:** T24 (#78): model the capture reference and the pinned source, then the capture in Workbench. Separately: pair a browser on the installed desk.
 
 **Evidence:**
 

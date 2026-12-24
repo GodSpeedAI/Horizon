@@ -1,18 +1,18 @@
 # Horizon requirement ledger (generated) — see scripts/gen-requirement-ledger.py
 ledger_version: 1
 project: Horizon
-freeze_hash: sha256:b59562bce94aabef064e4c2ace8895ac100b6828a06e0a961f7b9c59beafd831
+freeze_hash: sha256:06ec5946c816d9677671573a538a64e9ed777500c207bd399dc5ca4481d19c19
 generated_from:
   spec: .agents/specs/horizon.agent.spec.yaml
   spec_sha256: f854e2c73e4f3e11e2525fb7fd805008f35e3c05aa0cef81c96df55226386c10
   plan: .agents/plans/horizon.plan.yaml
-  plan_sha256: a99d0dd4eeb0131faf91e786e8d01b17463fa2836a3b15717dde0f27ceeadbf7
+  plan_sha256: ce0d7deaccdc6db1507cdbe42ce733fc96754c2ea93478dbc8e832a566b69ddd
   semantic_sources:
   - .sea/interaction/interaction-model.sea
   - .sea/interaction/research-artifacts.sea
   - .sea/interaction/product-integration-contract.sea
   policy: scripts/ledger-policy.yaml
-  policy_sha256: 4a80b38b84790474bbd27a3f04d4fd37a734d248b01f5ca65dc7e143729d68aa
+  policy_sha256: d6bbef5e78c6c856878ee9b2143d3f08eb892877c8947616868acf05f033e0d5
   generator: scripts/gen-requirement-ledger.py
 population: 'candidate at T04. At freeze, scripts/freeze-formation.sh replaces freeze_hash with the sha256 of this document with the marker normalised to ''candidate'' (fragment digest: a document cannot contain its own whole-file sha256). The Wayfinder freeze header''s hashes block is authoritative: it records the whole-file sha256 of this ledger as written. scripts/check-ledger-freeze.sh verifies both and their agreement.'
 unmapped_requirements: []
@@ -947,6 +947,7 @@ requirements:
   - REQ-CASE-001
   - REQ-CASE-002
   - REQ-CMP-001
+  - REQ-DESK-007
   - REQ-GOAL-001
   - REQ-GOAL-005
   - REQ-INT-003
@@ -2652,6 +2653,7 @@ requirements:
   - REQ-CASE-002
   - REQ-CASE-003
   - REQ-CMP-001
+  - REQ-DESK-007
   - REQ-DEV-001
   - REQ-DEV-002
   - REQ-DEV-003
@@ -2910,6 +2912,7 @@ requirements:
   - REQ-CONFIG-003
   - REQ-CONFIG-004
   - REQ-CONFIG-010
+  - REQ-DESK-007
   - REQ-DEV-001
   - REQ-DEV-002
   - REQ-DEV-003
@@ -3032,6 +3035,7 @@ requirements:
   dependencies:
   - REQ-CASE-003
   - REQ-CMP-001
+  - REQ-DESK-007
   - REQ-DEV-001
   - REQ-DEV-002
   - REQ-DEV-003
@@ -3703,6 +3707,7 @@ requirements:
   dependencies:
   - REQ-CASE-003
   - REQ-CMP-001
+  - REQ-DESK-007
   - REQ-DEV-001
   - REQ-DEV-002
   - REQ-DEV-003
@@ -3830,6 +3835,7 @@ requirements:
   - REQ-CONFIG-003
   - REQ-CONFIG-004
   - REQ-CONFIG-010
+  - REQ-DESK-007
   - REQ-DEV-001
   - REQ-DEV-002
   - REQ-DEV-003
@@ -4091,6 +4097,7 @@ requirements:
   - REQ-CMP-001
   - REQ-CONFIG-011
   - REQ-CONFIG-012
+  - REQ-DESK-007
   - REQ-DEV-001
   - REQ-DEV-002
   - REQ-DEV-003
@@ -5005,6 +5012,7 @@ requirements:
   - REQ-CMP-001
   - REQ-CONFIG-011
   - REQ-CONFIG-012
+  - REQ-DESK-007
   - REQ-DEV-001
   - REQ-DEV-002
   - REQ-DEV-003
@@ -5339,6 +5347,7 @@ requirements:
   - REQ-CONFIG-003
   - REQ-CONFIG-004
   - REQ-CONFIG-010
+  - REQ-DESK-007
   - REQ-DEV-001
   - REQ-DEV-002
   - REQ-DEV-003
@@ -5526,6 +5535,7 @@ requirements:
   dependencies:
   - REQ-CASE-003
   - REQ-CMP-001
+  - REQ-DESK-007
   - REQ-DEV-001
   - REQ-DEV-002
   - REQ-DEV-003
@@ -6274,7 +6284,7 @@ acceptance_contracts:
   status: candidate
 - id: AC-SRC-005-01
   requirement: REQ-SRC-005
-  expected: The new note revision, its pinned source, affected placements and tags, the successful activity entry and the request receipt are observed to be committed together or not at all. Creation is observed to be refused when the note exists. The same request again is observed to return the same receipt without a second effect; a stale revision, or the same identity with other content, is observed to be refused, and that refusal may be observed to be recorded as a refusal without source content, but is never observed to change a note, pin, placement or tag or to leave a success entry or success receipt.
+  expected: The new note revision, its pinned source, affected placements and tags, the successful activity entry and the request receipt are observed to be committed together or not at all. Creation is observed to be refused when the note exists. The same request again is observed to return the same receipt without a second effect; a stale revision in a request not yet committed, or the same identity with other content, is observed to be refused, and that refusal may be observed to be recorded as a refusal without source content, but is never observed to change a note, pin, placement or tag or to leave a success entry or success receipt.
   gate_command: *id072
   status: candidate
 - id: AC-SRC-006-01

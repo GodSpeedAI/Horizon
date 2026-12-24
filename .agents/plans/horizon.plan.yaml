@@ -254,6 +254,8 @@ dependency_graph:
       - "T29"
     - - "T29"
       - "T30"
+    - - "T30"
+      - "T19"
   critical_path:
     - "T00"
     - "T01"
@@ -396,6 +398,7 @@ initial_state:
       - "T21"
       - "T22"
       - "T23"
+      - "T30"
     T20:
       - "T06"
       - "T07"
@@ -1495,6 +1498,8 @@ tasks:
       - "T20"
       - "T21"
       - "T22"
+      - "T23"
+      - "T30"
     proof_level: "P3"
     confirmation: "fresh_independent_adversarial"
     settles:
