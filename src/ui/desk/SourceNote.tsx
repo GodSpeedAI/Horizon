@@ -3,7 +3,7 @@
  * A note with a source: one paragraph kept in Workbench (REQ-SRC-004, REQ-SRC-007). The person sees source and
  * destination together and confirms them; the source of a saved wording is opened again only on request.
  */
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Unsaved, useUnsaved } from "./unsaved.ts";
 import type { SourcePreview, SourceReceipt } from "../../capabilities/source-notes.ts";
 import type { NoteView } from "../../capabilities/notes.ts";

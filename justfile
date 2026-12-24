@@ -340,7 +340,7 @@ gate-t24:
 gate-t25:
     bun run build:desk
     bun test test/arrangement.test.ts test/board-e2e.test.ts
-    cd .agents/evidence/horizon/T25 && for run in builder confirmation; do (cd $run && sha256sum --check --quiet MANIFEST.sha256) || exit 1; done
+    bun run scripts/check-run-evidence.ts .agents/evidence/horizon/T25 pointer keyboard
     @echo "gate-t25: ok — placement, refusal, resume and Details oracles hold"
 
 joined-capture-note workbench baseline out:

@@ -253,7 +253,7 @@ describe.skipIf(binary === null)("a case arrangement in the browser", () => {
         await second.locator(".board-waiting").getByText("Begun at the harbour").waitFor({ timeout: 10_000 });
         if (process.env.S2A_OUT) {
           mkdirSync(process.env.S2A_OUT, { recursive: true });
-          writeFileSync(join(process.env.S2A_OUT, `${mode}.json`), `${JSON.stringify({ run: mode, ran_at: new Date().toISOString(), commit: Bun.spawnSync(["git", "rev-parse", "HEAD"]).stdout.toString().trim(), clean: Bun.spawnSync(["git", "status", "--porcelain"]).stdout.toString().trim() === "", outcome: "every assertion of test/board-e2e.test.ts held", arrangement_revisions: rev() }, null, 2)}\n`);
+          writeFileSync(join(process.env.S2A_OUT, `${mode}.json`), `${JSON.stringify({ run: mode, ran_at: new Date().toISOString(), commit: Bun.spawnSync(["git", "rev-parse", "HEAD"]).stdout.toString().trim(), clean: Bun.spawnSync(["git", "status", "--porcelain"]).stdout.toString().trim() === "", passed: true, outcome: "every assertion of test/board-e2e.test.ts held", arrangement_revisions: rev() }, null, 2)}\n`);
         }
       } catch (error) {
         for (const [i, one] of contexts.flatMap((c) => c.pages()).entries()) await one.screenshot({ path: join(root, `failed-${i}.png`) }).catch(() => {});
