@@ -1,0 +1,44 @@
+preregistration:
+  id: HORIZON-PREREG-S2A-1
+  task: "T25 (issue #79)"
+  title: "Resume a case arrangement while inspecting Details"
+  recorded_at: "2026-12-24"
+  recorded_before_artifacts: true
+  revision: 1
+  status: "written before the code. A run counts from a clean checkout at the commit its evidence names."
+  claim: "An operator resumes a saved arrangement of a case's notes and inspects an item without losing it, by pointer and by keyboard."
+  requirements: [REQ-DESK-001, REQ-DESK-002]
+
+  design:
+    arrangement: "three ordered columns of note ids, one record per tenant, operator and case, with a revision. It holds no note text."
+    material: "notes on the case, with and without a source. A passage is arranged as the note that carries it."
+    placement: "one server commit per deliberate drop, against the arrangement revision the person saw"
+    details: "the existing Inspector. Its target and the item selected on the board are two values."
+    device_only: [last case worked on, scroll position, pane width, unsaved drafts]
+    model: "No new domain entity: the arrangement refers to notes and cases that exist, and owns neither."
+
+  runs: "one journey by pointer and one by keyboard only: place three notes, move one, open another in Details, reload, restart, open on a second paired browser"
+
+  success_oracles:
+    - "Each drop makes exactly one new arrangement revision. A move that is only previewed, or cancelled with Escape, makes none."
+    - "Every note's revision, text, source and placements are equal before and after all placements."
+    - "After a reload, a restart and on a second paired browser the same arrangement is shown. The scroll position of the first browser is not on the second."
+    - "Opening Details changes neither the board's selected item, its scroll position nor an open draft. Closing returns the focus to the item it was opened from."
+    - "By keyboard, after a placement the focus is on the moved item in its new place."
+    - "At 1440 and at 700 pixels wide, with Details open and collapsed, every placed item is reachable and movable."
+    - "The stored record, read directly, equals what the screens show."
+  failure_oracles:
+    - "A placement against an older arrangement revision is refused, changes nothing, and the screen says so and shows the present arrangement."
+    - "Two placements at once from the same revision: one is saved, the other refused."
+    - "A note of another case, of another operator, or one that does not exist: refused."
+    - "A case the operator can no longer open: neither its arrangement nor a note's words are returned, and nothing can be placed."
+    - "Another operator or tenant gets an empty arrangement of their own."
+    - "A placed note taken off the case shows as unavailable, without its words, and can be taken off the board."
+    - "A late answer for the case left behind changes nothing on the case now open."
+    - "An update from elsewhere during a move does not end the move or change the selection."
+  refusal_rule: "After a refusal the arrangement and all notes are unchanged."
+  stop_rule: "An oracle that is not observed fails the run. The evidence is kept and no oracle is edited."
+  verification:
+    commands: ["just gate-t25"]
+    evidence: ".agents/evidence/horizon/T25/, with a MANIFEST.sha256"
+    independent_confirmation: "An agent that wrote none of the change repeats the browser journeys and reads the store directly."
