@@ -90,8 +90,8 @@ describe("workbench proxy prefix and target rules (unit)", () => {
       port: 0,
       fetch: (request) => {
         const { pathname } = new URL(request.url);
-        // A late request of another test can reach a port that was used before. Whatever the proxy sends for this one is counted.
-        if (pathname === "/hello") seen.push(request.headers.get("authorization") ?? "");
+        // A late request of another test can reach a port that was used before. Whatever the proxy sends for this one, under any prefix, is counted.
+        if (pathname.includes("hello")) seen.push(request.headers.get("authorization") ?? "");
         else strays.push(pathname);
         return new Response("upstream");
       },
