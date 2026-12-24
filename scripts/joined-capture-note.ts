@@ -408,7 +408,9 @@ async function run(browser: Browser, dirs: { workbench: string; horizon: string;
     const readings = readStore(storePath).filter((row) => row.collection === "horizon-note-revisions").map((row) => String((JSON.parse(row.value) as Record<string, any>).body));
     const pageNow = await (await fetch(address)).text();
     const opened = checks.filter((one) => one.name.endsWith("source's own paragraph, byte for byte"));
-    const comparison = { linked, manual: { steps: manual.hand.steps, ms: Date.now() - byHand, copied_steps_not_performed: 4 }, manual_paragraph_equal: readings.includes(`${PARAGRAPH} ${address}`), address_in_the_manual_note_shows_the_paragraph: pageNow.includes(PARAGRAPH), linked_note_opened_the_paragraph: opened.length === (kind === "edit" ? 3 : 1) && opened.every((one) => one.ok) };
+    const openedAll = opened.length === (kind === "edit" ? 3 : 1) && opened.every((one) => one.ok);
+    check("each source of each wording was opened", openedAll);
+    const comparison = { linked, manual: { steps: manual.hand.steps, ms: Date.now() - byHand, copied_steps_not_performed: 4 }, manual_paragraph_equal: readings.includes(`${PARAGRAPH} ${address}`), address_in_the_manual_note_shows_the_paragraph: pageNow.includes(PARAGRAPH), linked_note_opened_the_paragraph: openedAll };
     return { name, checks, comparison, shape: { revision: Object.keys(revisions[0] ?? {}).sort(), receipt: Object.keys(receipts[0] ?? {}).sort() } };
   } catch (error) {
     // What the person would have seen, for whoever looks into it. Only in the run's own folder.
