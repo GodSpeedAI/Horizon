@@ -20,7 +20,7 @@ describe.skipIf(binary === null)("the expanding conversation", () => {
       const desk = await start(root);
       const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
       try {
-        for (const one of CASES) await desk.store.commit({ appends: [], records: [{ collection: "horizon-cases", id: one.case_ref, expectedVersion: 0, value: { ...one, opened_at: new Date().toISOString(), ...desk.who } }] });
+        for (const one of CASES) await desk.store.commit({ appends: [], records: [{ collection: "horizon-cases", id: one.case_ref, expectedVersion: 0, value: { ...one, opened_at: new Date(Date.now() - 60_000 + 1_000 * CASES.indexOf(one)).toISOString(), ...desk.who } }] });
         const ids: string[] = [];
         for (let i = 0; i < 30; i += 1) ids.push((await saveNote(desk.store, { ...desk.who, input: { body: `Item ${i}`, case_ref: CASES[0]!.case_ref }, now: new Date(), timeZone: "UTC" })).note_id);
         const row = (n: number): Promise<unknown> => appendRow(desk.store, desk.who, { source: "you", kind: "note", words: `Row ${n}`, outcome: "Saved.", status: "done", refs: {} }, new Date(Date.now() - 1_000_000 + n * 1_000));

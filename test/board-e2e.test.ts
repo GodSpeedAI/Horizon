@@ -22,7 +22,7 @@ describe.skipIf(binary === null)("a case arrangement in the browser", () => {
       let desk = await start(root);
       const contexts = [await browser.newContext({ viewport: { width: 1440, height: 900 } }), await browser.newContext({ viewport: { width: 700, height: 900 } })];
       try {
-        for (const one of CASES) await desk.store.commit({ appends: [], records: [{ collection: "horizon-cases", id: one.case_ref, expectedVersion: 0, value: { ...one, opened_at: new Date().toISOString(), ...desk.who } }] });
+        for (const one of CASES) await desk.store.commit({ appends: [], records: [{ collection: "horizon-cases", id: one.case_ref, expectedVersion: 0, value: { ...one, opened_at: new Date(Date.now() - 60_000 + 1_000 * CASES.indexOf(one)).toISOString(), ...desk.who } }] });
         const ids: Record<string, string> = {};
         for (const body of ["Alpha", "Beta", "Gamma", ...Array.from({ length: 24 }, (_, i) => `Filler ${i}`)]) ids[body] = (await saveNote(desk.store, { ...desk.who, input: { body, case_ref: CASES[0]!.case_ref }, now: new Date(), timeZone: "UTC" })).note_id;
         const notes = rowsOf(root, "horizon-note%");
