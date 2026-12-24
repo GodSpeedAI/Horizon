@@ -108,7 +108,11 @@ export function CaseBoard({ caseRef, io, details, onDetails, onLeave, connection
     live.current.open = true;
     void load();
     const timer = setInterval(() => void load(), 3_000);
-    const changed = (): void => void load();
+    // What is being read now may be from before the change: it no longer counts.
+    const changed = (): void => {
+      live.current.asked += 1;
+      void load();
+    };
     window.addEventListener(BOARD_CHANGED, changed);
     return () => {
       window.removeEventListener(BOARD_CHANGED, changed);
@@ -341,7 +345,7 @@ export function CaseBoard({ caseRef, io, details, onDetails, onLeave, connection
       <p id="board-help" className="muted">Drag a note, or press M on it and use the arrow keys. Enter opens it in Details. C connects it to another.</p>
       <p role="status" className="board-said">{message}</p>
       {linking !== null && linking.second !== null ? (
-        <ConnectForm key={`${linking.first} ${linking.second}`} caseRef={caseRef} first={items.get(linking.first)} second={items.get(linking.second)} io={io} onCancel={stopLinking} onDone={(view) => { link(null); say("Connected."); onConnection(view); void load(); }} />
+        <ConnectForm key={`${linking.first} ${linking.second}`} caseRef={caseRef} first={items.get(linking.first)} second={items.get(linking.second)} io={io} onCancel={stopLinking} onDone={(view) => { link(null); say("Connected."); onConnection(view); window.dispatchEvent(new Event(BOARD_CHANGED)); }} />
       ) : null}
       {board.connections.length > 0 ? (
         <section className="board-connections" aria-label="Connections">

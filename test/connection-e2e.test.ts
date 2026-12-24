@@ -34,7 +34,7 @@ describe.skipIf(binary === null)("connections", () => {
       writeFileSync(captureKeyPath(workshop), "wbc1.capture\n", { mode: 0o600 });
       const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
       try {
-        for (const one of CASES) await desk.store.commit({ appends: [], records: [{ collection: "horizon-cases", id: one.case_ref, expectedVersion: 0, value: { ...one, opened_at: new Date().toISOString(), ...desk.who } }] });
+        for (const one of CASES) await desk.store.commit({ appends: [], records: [{ collection: "horizon-cases", id: one.case_ref, expectedVersion: 0, value: { ...one, opened_at: new Date(Date.now() - 60_000 + 1_000 * CASES.indexOf(one)).toISOString(), ...desk.who } }] });
         const write = (input: Record<string, unknown>) => saveNote(desk.store, { ...desk.who, input, now: new Date(), timeZone: "UTC" });
         const gauge = await write({ body: "Gauge notes\n\nWater 2.31 at dawn\n\nWind low", case_ref: CASE });
         const table = await write({ body: "Tide table\n\nHigh at nine", case_ref: CASE });
