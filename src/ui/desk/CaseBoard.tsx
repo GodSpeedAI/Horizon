@@ -115,8 +115,9 @@ export function CaseBoard({ caseRef, io, details, onDetails, onLeave }: { readon
     remember(id);
   };
 
+  // Before the screen is painted, so the new board is never there without its focus.
   // An update from elsewhere may put the note being moved in another column: the element is a new one there.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const now = live.current.move;
     if (board === null || now === null) return;
     const element = itemElement(now.note_id);
@@ -133,7 +134,7 @@ export function CaseBoard({ caseRef, io, details, onDetails, onLeave }: { readon
       say("That note was moved on another screen. Nothing was moved here.");
     }
   }, [board]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (focusAfter.current === null) return;
     const element = itemElement(focusAfter.current) ?? document.getElementById("view-heading");
     focusAfter.current = null;
