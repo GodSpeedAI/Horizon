@@ -23,7 +23,17 @@ const binary = chromePath();
 if (binary === null) console.warn("board-e2e skipped (NOT_RUN): no Chromium build in the Playwright cache");
 const CASES = [{ case_ref: "case:board", purpose: "Harbour watch" }, { case_ref: "case:other", purpose: "Other errand" }];
 
+/** The screen as it is in this checkout, built once for each test process: never missing, never an older one. */
+let built = false;
+function buildDesk(): void {
+  if (built) return;
+  const run = Bun.spawnSync(["bun", "run", "build:desk"], { cwd: join(import.meta.dir, "..") });
+  if (run.exitCode !== 0) throw new Error(`build:desk failed: ${run.stderr.toString().slice(-400)}`);
+  built = true;
+}
+
 async function start(root: string) {
+  buildDesk();
   const configPath = await writeConfig(join(root, "horizon.toml"), horizonDocument({ storePath: join(root, "app.sqlite"), secretPath: join(root, "launch.secret") }));
   const saved = { a: process.env.HORIZON_AGENT_KEY_FILE, s: process.env.HORIZON_SECRET_FILE };
   process.env.HORIZON_AGENT_KEY_FILE = join(root, "agent.key");
