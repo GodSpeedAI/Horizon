@@ -415,6 +415,7 @@ export function Composer({ ui, dispatch, io, request = null }: ComposerProps): R
   }, [request?.n]);
   const confirmHandoff = async (): Promise<void> => {
     if (pv === null || draft === null) return;
+    const was = text;
     setBusy(true);
     const result = await io.handoff.send({ draft_id: pv.draft_id, text: pvText, case_id: pv.case_id, plan_precondition: pv.plan_precondition, also_starts: (pv.also_starts ?? []).map((o) => o.step_id), assign: assign && pv.agent.offered, ...(pv.preview_id === undefined ? {} : { preview_id: pv.preview_id }), ...(pv.review ? { review: { step_id: reviewStep } } : {}) });
     setBusy(false);
@@ -423,7 +424,7 @@ export function Composer({ ui, dispatch, io, request = null }: ComposerProps): R
       setOutOfDate(false);
       setAssign(false);
       setDraft({ ...draft, draftId: result.draft_id || draft.draftId, text: "" });
-      dispatch({ type: "sent" });
+      dispatch({ type: "sent", was });
       notify(result.message, true);
     } else if (result.outcome === "preview_out_of_date") {
       setOutOfDate(true);
@@ -450,10 +451,11 @@ export function Composer({ ui, dispatch, io, request = null }: ComposerProps): R
       return;
     }
     setBusy(true);
+    const was = text;
     const result = await io.saveNote({ body: words, case_ref: noteCase?.case_ref ?? null });
     setBusy(false);
     if (result.ok) {
-      dispatch({ type: "sent" });
+      dispatch({ type: "sent", was });
       notify(result.recorded_words ? `Saved. ${result.recorded_words}` : "Saved.", true);
     } else notify(result.message);
   };

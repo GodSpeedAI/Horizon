@@ -167,6 +167,11 @@ export function CaseBoard({ caseRef, io, details, onDetails, onLeave, connection
   }, [board]);
 
   const commit = async (note_id: string, to: Spot | null, rev: number): Promise<void> => {
+    // One after the other: two answers under way could arrive in the wrong order. What is being moved stays in the hand.
+    if (live.current.busy) {
+      if (live.current.move?.by === "pointer") setMove(null); // it was let go already
+      return say("The move before this one is still being saved. Try again in a moment.");
+    }
     setMove(null);
     live.current.busy = true;
     live.current.asked += 1;
@@ -175,15 +180,16 @@ export function CaseBoard({ caseRef, io, details, onDetails, onLeave, connection
     if (!live.current.open) return;
     if (!answer.ok) {
       say(answer.message);
-      if (live.current.move === null) focusAfter.current = note_id;
+      if (live.current.move === null && (document.activeElement === document.body || document.activeElement?.closest(".board"))) focusAfter.current = note_id;
       await load();
       return;
     }
     // Another note may be on its way by now: this answer takes neither its focus nor its words.
-    const free = live.current.move === null;
+    const at = document.activeElement;
+    const free = live.current.move === null && (at === null || at === document.body || at.closest(".board") !== null);
     if (free) focusAfter.current = note_id;
     if (free && to !== null) choose(note_id);
-    if (free) say(to === null ? "Taken off the board. The note itself is unchanged." : `Placed in column ${to.column + 1}, position ${to.index + 1}.`);
+    if (live.current.move === null) say(to === null ? "Taken off the board. The note itself is unchanged." : `Placed in column ${to.column + 1}, position ${to.index + 1}.`);
     setBoard(answer.board);
   };
 

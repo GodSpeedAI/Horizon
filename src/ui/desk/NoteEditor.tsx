@@ -220,18 +220,18 @@ export interface WriteFrom {
   readonly rev: number;
   readonly reference?: string;
 }
-/** Kept by what it is written from, with the exact wording it was begun from: a newer wording neither hides nor replaces that. */
+/** Kept by what it is written from and the case it goes to, with the exact wording it was begun from: a newer wording neither hides nor replaces that. */
 const unsavedFrom = new Unsaved<{ readonly from: WriteFrom; readonly body: string }>();
-const fromKey = (from: WriteFrom): string => JSON.stringify([from.note_id, from.reference ?? null]);
+const fromKey = (from: WriteFrom, caseRef: string | null): string => JSON.stringify([from.note_id, from.reference ?? null, caseRef]);
 
 /** A new note in the person's own words, which names what it was written from. The input stays as it is. */
 export function WriteFromForm({ from: asked, caseRef, io, onDone: done }: { readonly from: WriteFrom; readonly caseRef: string | null; readonly io: NoteIo; readonly onDone: (saved: NoteView | null) => void }): ReactNode {
-  const kept = unsavedFrom.get(fromKey(asked));
+  const kept = unsavedFrom.get(fromKey(asked, caseRef));
   const [from] = useState(kept?.from ?? asked);
   const [body, setBody] = useState(kept?.body ?? "");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const onDone = useUnsaved(unsavedFrom, fromKey(from), body === "" ? null : { from, body }, done);
+  const onDone = useUnsaved(unsavedFrom, fromKey(from, caseRef), body === "" ? null : { from, body }, done);
   const save = async (): Promise<void> => {
     setBusy(true);
     const result = await io.saveNote({ body, case_ref: caseRef, from_note: from.note_id, from_rev: from.rev, ...(from.reference === undefined ? {} : { from_reference: from.reference }) });

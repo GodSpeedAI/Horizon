@@ -137,9 +137,10 @@ export function SourceNoteForm({ io, note: current, reference: named, cases, onD
         <p className="source-note-words" dir="auto">{draft.body}</p>
         <p className="row">
           <button type="submit" className="primary" disabled={busy || io.presenting} autoFocus>Save with this source</button>
-          <button type="button" disabled={busy} onClick={() => { setConfirming(null); setMessage(null); }}>Back</button>
+          <button type="button" disabled={busy || sent !== null} onClick={() => { setConfirming(null); setMessage(null); }}>Back</button>
         </p>
         {message ? <p role="alert">{message}</p> : null}
+        {sent !== null && !busy ? <p className="muted">Whether this was saved is not known yet. Press Save again: nothing is saved twice. After that you can go back and change it.</p> : null}
         <p className="muted">A source is something you read. It is not evidence, and it cannot make a check pass.</p>
       </form>
     );

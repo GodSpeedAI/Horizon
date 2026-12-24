@@ -263,7 +263,8 @@ export type Action =
   | { readonly type: "mode"; readonly mode: Mode }
   | { readonly type: "cycle-mode" }
   | { readonly type: "typing"; readonly text: string; readonly selStart: number; readonly selEnd: number }
-  | { readonly type: "sent" }
+  /** `was` is what stood in the box when it was sent: words typed since stay. */
+  | { readonly type: "sent"; readonly was?: string }
   | { readonly type: "scrolled"; readonly atBottom: boolean; readonly total: number }
   | { readonly type: "jump-to-new" }
   | { readonly type: "find"; readonly q: string; readonly day?: string | null; readonly tag?: string | null; readonly record?: boolean }
@@ -299,6 +300,12 @@ export function currentRevOf(state: DeskState | null): (id: string) => string | 
 }
 
 export function deskReducer(ui: UiState, action: Action): UiState {
+  const next = step(ui, action);
+  // Only an open board keeps a connection up to date. Without one it would be shown as it once was.
+  return next.board === null && next.connection !== null ? { ...next, connection: null } : next;
+}
+
+function step(ui: UiState, action: Action): UiState {
   switch (action.type) {
     case "poll":
       // Rule 2: an update from outside changes the numbers, list ends and inspector (all derived from `data`) and nothing else.
@@ -364,6 +371,7 @@ export function deskReducer(ui: UiState, action: Action): UiState {
     case "draft":
       return { ...ui, composer: { ...ui.composer, text: action.text, selStart: action.text.length, selEnd: action.text.length } };
     case "sent":
+      if (action.was !== undefined && action.was !== ui.composer.text) return { ...ui, notice: null };
       return { ...ui, composer: { ...ui.composer, text: "", selStart: 0, selEnd: 0 }, notice: null };
     case "scrolled":
       return { ...ui, feed: onScroll(ui.feed, { atBottom: action.atBottom }, action.total) };
