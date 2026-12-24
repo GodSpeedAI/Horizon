@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/GodSpeedAI/Horizon/compare/horizon-v0.3.0...horizon-v0.4.0) (2026-12-24)
+
+
+### Features
+
+* **desk:** ask about selected material with explicit disclosure ([#83](https://github.com/GodSpeedAI/Horizon/issues/83)) ([#129](https://github.com/GodSpeedAI/Horizon/issues/129)) ([5f7bdc2](https://github.com/GodSpeedAI/Horizon/commit/5f7bdc20c00f27fd46eb4377175ba0fb0432bb12))
+
 ## [0.3.0](https://github.com/GodSpeedAI/Horizon/compare/horizon-v0.2.0...horizon-v0.3.0) (2026-12-24)
 
 
