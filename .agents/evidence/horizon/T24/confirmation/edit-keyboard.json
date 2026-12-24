@@ -1,0 +1,176 @@
+{
+  "run": "edit-keyboard",
+  "ran_at": "2026-12-24T04:59:01.368Z",
+  "passed": true,
+  "clean": true,
+  "same_shape": true,
+  "builds": {
+    "workbench": {
+      "commit": "180d3555932dd2be912dc82914fe5966240954f3",
+      "clean": true,
+      "lock_sha256": "16430f540810f4653e42acfd588cc9cd4afa42e5aa8565746a6c270451575273"
+    },
+    "horizon": {
+      "commit": "a13cdd9aa2792038f55189f1d7cc4313592d02a4",
+      "clean": true,
+      "lock_sha256": "907e042f81c5c6381d5c68e13988484b60117984c77391b4d71c657ee182ea3b"
+    },
+    "baseline_horizon": {
+      "commit": "b2b5ae4c0daf13d00a77d7fd53b2f92c25eddb5c",
+      "clean": true,
+      "lock_sha256": "fe01c5d790f4e20387757fc504b0f3bc9625f8e764c03d6c93cdbd9bc3ef4af1"
+    },
+    "platform": "linux-x64",
+    "bun": "1.4.0",
+    "chromium": "153.0.8010.12"
+  },
+  "paragraph_sha256": "7642098d6808aaba61d35e88d699946e875f0e07bdcec0a4ee562daee381b694",
+  "checks": [
+    {
+      "check": "the reference ends with the digest of the paragraph's bytes",
+      "ok": true
+    },
+    {
+      "check": "the operator is a durable active actor with an enrolled passkey",
+      "ok": true
+    },
+    {
+      "check": "one confirmation shows source, case, note and words together",
+      "ok": true
+    },
+    {
+      "check": "the near copy has a digest and a capture of its own",
+      "ok": true
+    },
+    {
+      "check": "one confirmation shows source, case, note and words together",
+      "ok": true
+    },
+    {
+      "check": "a repeated request returns the receipt that is already there",
+      "ok": true
+    },
+    {
+      "check": "a repeated request returns the receipt that is already there",
+      "ok": true
+    },
+    {
+      "check": "another case or another capture under the same confirmation is refused",
+      "ok": true
+    },
+    {
+      "check": "repeats and refusals changed nothing",
+      "ok": true
+    },
+    {
+      "check": "after the later captures Workbench neither holds nor shows a linked one",
+      "ok": true
+    },
+    {
+      "check": "after the restarts wording 3 opens the first source's own paragraph, byte for byte",
+      "ok": true
+    },
+    {
+      "check": "the live page is a separate control",
+      "ok": true
+    },
+    {
+      "check": "after the restarts wording 3 opens the second source's own paragraph, byte for byte",
+      "ok": true
+    },
+    {
+      "check": "the live page is a separate control",
+      "ok": true
+    },
+    {
+      "check": "the live page shows its present text, and opening it changes no note and no pin",
+      "ok": true
+    },
+    {
+      "check": "after the restarts wording 2 opens the first source's own paragraph, byte for byte",
+      "ok": true
+    },
+    {
+      "check": "the live page is a separate control",
+      "ok": true
+    },
+    {
+      "check": "wording 2 shows only the source it was saved with",
+      "ok": true
+    },
+    {
+      "check": "Workbench's record has the ids, the bytes and no other field",
+      "ok": true
+    },
+    {
+      "check": "without the capture key nothing is read",
+      "ok": true
+    },
+    {
+      "check": "Workbench's record has the ids, the bytes and no other field",
+      "ok": true
+    },
+    {
+      "check": "without the capture key nothing is read",
+      "ok": true
+    },
+    {
+      "check": "after the source is revoked: a reason instead of the paragraph, and still the receipt",
+      "ok": true
+    },
+    {
+      "check": "the note keeps its own words",
+      "ok": true
+    },
+    {
+      "check": "one revision, pin, activity entry and receipt for each save, on the chosen case",
+      "ok": true
+    },
+    {
+      "check": "only notes, activity, confirmations and receipts were added",
+      "ok": true
+    },
+    {
+      "check": "the paragraph is in no Horizon file and in no log of either product",
+      "ok": true
+    },
+    {
+      "check": "the near copy is in no Horizon file and in no log of either product",
+      "ok": true
+    },
+    {
+      "check": "the title is in no Horizon file and in no log of either product",
+      "ok": true
+    },
+    {
+      "check": "the address is in no Horizon file and in no log of either product",
+      "ok": true
+    },
+    {
+      "check": "the capture key is in no Horizon file and in no log of either product",
+      "ok": true
+    },
+    {
+      "check": "the capture key is in no browser request or response",
+      "ok": true
+    },
+    {
+      "check": "nothing was sent to an agent, and no provider credential was present",
+      "ok": true
+    }
+  ],
+  "comparison": {
+    "linked": {
+      "steps": 12,
+      "ms": 3431
+    },
+    "manual": {
+      "steps": 6,
+      "ms": 320,
+      "copied_steps_not_performed": 4
+    },
+    "manual_paragraph_equal": true,
+    "address_in_the_manual_note_shows_the_paragraph": false,
+    "linked_note_opened_the_paragraph": true
+  }
+}
