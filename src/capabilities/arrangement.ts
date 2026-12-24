@@ -95,5 +95,11 @@ export async function placeOnBoard(ports: ArrangementPorts, input: unknown): Pro
     throw error;
   }
   // Read again: a note or the case may have gone while this was saved, and then its words are not in the answer.
-  return readBoard(ports, { case_ref });
+  // A note taken off the case meanwhile leaves only its id behind, as when it is taken off after being placed.
+  try {
+    return await readBoard(ports, { case_ref });
+  } catch (error) {
+    if (error instanceof NoteRefused) throw new NoteRefused(`The move was saved. ${error.message}`);
+    throw error;
+  }
 }

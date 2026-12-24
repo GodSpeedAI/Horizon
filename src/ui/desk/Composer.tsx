@@ -646,7 +646,7 @@ export function Composer({ ui, dispatch, io, request = null }: ComposerProps): R
                   dispatch({ type: "cycle-mode" });
                 } else if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                   event.preventDefault();
-                  void send();
+                  if (!event.repeat) void send(); // a key held down is one answer, not two
                 }
               }}
             />

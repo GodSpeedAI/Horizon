@@ -3,7 +3,8 @@
  * A note with a source: one paragraph kept in Workbench (REQ-SRC-004, REQ-SRC-007). The person sees source and
  * destination together and confirms them; the source of a saved wording is opened again only on request.
  */
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { Unsaved, useUnsaved } from "./unsaved.ts";
 import type { SourcePreview, SourceReceipt } from "../../capabilities/source-notes.ts";
 import type { NoteView } from "../../capabilities/notes.ts";
 import type { SourceContent } from "../../domain/source.ts";
@@ -71,9 +72,9 @@ export function SavedSource({ note, rev, io }: { readonly note: Pick<NoteView, "
 }
 
 /** What was typed in this form and not saved, by note or by case, in this page only. The confirmation is asked again. */
-const unsaved = new Map<string, { readonly note: NoteView | null; readonly reference: string; readonly body: string; readonly caseRef: string }>();
+const unsaved = new Unsaved<{ readonly note: NoteView | null; readonly reference: string; readonly body: string; readonly caseRef: string }>();
 const keyFor = (note: NoteView | null, caseRef: string | undefined): string => (note === null ? `case ${caseRef ?? ""}` : `note ${note.note_id}`);
-export const hasUnsavedSource = (note: NoteView | null, caseRef?: string): boolean => unsaved.has(keyFor(note, caseRef));
+export const hasUnsavedSource = (note: NoteView | null, caseRef?: string): boolean => unsaved.get(keyFor(note, caseRef)) !== undefined;
 
 export function SourceNoteForm({ io, note: current, cases, onDone: done }: { readonly io: SourceIo; readonly note: NoteView | null; readonly cases: readonly { readonly case_ref: string; readonly purpose: string }[]; readonly onDone: (saved: NoteView | null) => void }): ReactNode {
   // The wording the person started from. A newer one arriving meanwhile is refused at the save, never overwritten.
@@ -83,16 +84,7 @@ export function SourceNoteForm({ io, note: current, cases, onDone: done }: { rea
   const [reference, setReference] = useState(kept?.reference ?? "");
   const [body, setBody] = useState(kept?.body ?? note?.body ?? "");
   const [caseRef, setCaseRef] = useState(kept?.caseRef ?? cases[0]?.case_ref ?? "");
-  useEffect(() => {
-    if (reference !== "" || body !== (note?.body ?? "")) unsaved.set(key, { note, reference, body, caseRef });
-  }, [key, note, reference, body, caseRef]);
-  const here = useRef(true);
-  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
-  const onDone = (after: NoteView | null): void => {
-    const now = unsaved.get(key);
-    if (now !== undefined && now.reference === reference && now.body === body) unsaved.delete(key);
-    if (here.current) done(after);
-  };
+  const onDone = useUnsaved(unsaved, key, reference === "" && body === (note?.body ?? "") ? null : { note, reference, body, caseRef }, done);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState<{ readonly draft: SourceDraft; readonly preview: SourcePreview } | null>(null);
