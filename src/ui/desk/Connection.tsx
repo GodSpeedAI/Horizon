@@ -9,9 +9,9 @@ import { SavedSource, type SourceIo } from "./SourceNote.tsx";
 
 export interface ConnectionWish {
   readonly case_ref: string;
-  readonly connection_id?: string;
+  readonly connection_id: string;
   readonly expected_rev: number;
-  readonly label: string;
+  readonly label?: string;
   readonly follow: boolean;
   readonly assessment: Assessment;
   readonly first_note: string;
@@ -55,19 +55,22 @@ function ScopeSelect({ label, passages, sources, value, onChange }: { readonly l
 }
 
 export function ConnectForm({ caseRef, first, second, io, onDone, onCancel }: { readonly caseRef: string; readonly first: BoardItem | undefined; readonly second: BoardItem | undefined; readonly io: BoardIo; readonly onDone: (view: ConnectionView) => void; readonly onCancel: () => void }): ReactNode {
-  // What was on the screen when the two were chosen. That is what is reviewed, also if a note changes meanwhile.
-  const [items] = useState({ first, second });
-  const [scopes, setScopes] = useState<{ readonly first: Scope; readonly second: Scope }>({ first: {}, second: {} });
+  // Asked again after a lost answer, it is the same connection.
+  const [id] = useState(() => `connection:${crypto.randomUUID()}`);
+  /** A part belongs to the wording it was chosen in. */
+  const [parts, setParts] = useState<{ readonly first?: { readonly rev: number; readonly scope: Scope }; readonly second?: { readonly rev: number; readonly scope: Scope } }>({});
   const [label, setLabel] = useState("");
   const [follow, setFollow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  if (!items.first?.available || !items.second?.available) return <p role="alert">One of the items is not available. <button type="button" onClick={onCancel}>Cancel</button></p>;
-  const [one, other] = [items.first, items.second];
+  if (!first?.available || !second?.available) return <p role="alert">One of the items is not available. <button type="button" onClick={onCancel}>Cancel</button></p>;
+  const [one, other] = [first, second];
+  const scopes = { first: parts.first?.rev === one.rev ? parts.first.scope : {}, second: parts.second?.rev === other.rev ? parts.second.scope : {} };
+  const moved = (parts.first !== undefined && parts.first.rev !== one.rev) || (parts.second !== undefined && parts.second.rev !== other.rev);
   const may = canFollow(scopes.first, scopes.second);
   const save = async (): Promise<void> => {
     setBusy(true);
-    const answer = await io.connect({ case_ref: caseRef, expected_rev: 0, label, follow: follow && may, assessment: "none", ...sides({ note_id: one.note_id, rev: one.rev, scope: scopes.first }, { note_id: other.note_id, rev: other.rev, scope: scopes.second }) });
+    const answer = await io.connect({ case_ref: caseRef, connection_id: id, expected_rev: 0, label, follow: follow && may, assessment: "none", ...sides({ note_id: one.note_id, rev: one.rev, scope: scopes.first }, { note_id: other.note_id, rev: other.rev, scope: scopes.second }) });
     setBusy(false);
     if (answer.ok) onDone(answer.connection);
     else setMessage(answer.message);
@@ -78,12 +81,13 @@ export function ConnectForm({ caseRef, first, second, io, onDone, onCancel }: { 
         How they are connected, in a few words
         <input type="text" value={label} maxLength={LABEL_MAX} readOnly={busy} autoFocus dir="auto" onChange={(event) => setLabel(event.target.value)} />
       </label>
-      <ScopeSelect label={`Of “${one.words.split("\n")[0]!.slice(0, 60)}”`} passages={one.passages} sources={one.sources} value={scopes.first} onChange={(scope) => scope && setScopes({ ...scopes, first: scope })} />
-      <ScopeSelect label={`Of “${other.words.split("\n")[0]!.slice(0, 60)}”`} passages={other.passages} sources={other.sources} value={scopes.second} onChange={(scope) => scope && setScopes({ ...scopes, second: scope })} />
+      <ScopeSelect label={`Of “${one.words.split("\n")[0]!.slice(0, 60)}”`} passages={one.passages} sources={one.sources} value={scopes.first} onChange={(scope) => scope && setParts({ ...parts, first: { rev: one.rev, scope } })} />
+      <ScopeSelect label={`Of “${other.words.split("\n")[0]!.slice(0, 60)}”`} passages={other.passages} sources={other.sources} value={scopes.second} onChange={(scope) => scope && setParts({ ...parts, second: { rev: other.rev, scope } })} />
+      {moved ? <p role="alert">A note changed since you chose its part. Look again, and choose the part anew.</p> : null}
       <FollowChoice may={may} value={follow} onChange={setFollow} />
       {message !== null ? <p role="alert">{message}</p> : null}
       <p className="row">
-        <button type="submit" className="primary" disabled={busy || label.trim() === ""}>Save the connection</button>
+        <button type="submit" className="primary" disabled={busy || moved || label.trim() === ""}>Save the connection</button>
         <button type="button" disabled={busy} onClick={onCancel}>Cancel</button>
       </p>
     </form>
@@ -121,7 +125,7 @@ function End({ end, name, compared, source, adopt, part, onPart }: { readonly en
       <p className="muted">Reviewed: wording {end.rev}{end.scope.passage !== undefined ? `, part ${end.scope.passage + 1}` : reference !== undefined ? ", one source" : ", the whole note"}</p>
       {reference !== undefined ? (
         <>
-          {source ? <SavedSource note={end} rev={end.rev} pin={pinOf(reference)} io={source} /> : null}
+          {source ? <SavedSource key={reference} note={end} rev={end.rev} pin={pinOf(reference)} io={source} /> : null}
           <p>{CONDITION_WORDS.observation}</p>
           {others.length > 0 ? (
             <label>
@@ -163,53 +167,49 @@ const nowSide = (end: EndView, part: Scope | null): Side | null => (end.now === 
 const basisSide = (end: EndView): Side => ({ note_id: end.note_id, rev: end.rev, scope: end.scope });
 
 export function ConnectionDetails({ view, io, source, onChange, onOpen }: { readonly view: ConnectionView; readonly io: BoardIo; readonly source: SourceIo | undefined; readonly onChange: (view: ConnectionView | null) => void; readonly onOpen: (noteId: string) => void }): ReactNode {
-  // While something is being decided the view it is decided on stays, whatever the board reads meanwhile.
-  const [held, hold] = useState<ConnectionView | null>(null);
-  const shown = held ?? view;
+  // Always the view as it is: a decision keeps which wordings it was about, never a copy of their words.
+  const about = JSON.stringify([view.rev, ...[view.first, view.second].map((end) => [end.rev, end.scope, end.condition === "not_available", end.now?.rev, end.now?.scope])]);
   const [asked, ask] = useState(false);
   const [label, setLabel] = useState<string | null>(null);
   const [follow, setFollow] = useState<boolean | null>(null);
-  const [assessment, setAssessment] = useState<Assessment | null>(null);
-  const [adopt, setAdopt] = useState<{ readonly first: Scope | null; readonly second: Scope | null } | null>(null);
+  const [decision, decide] = useState<{ readonly about: string; readonly assessment: Assessment | null; readonly adopt: { readonly first: Scope | null; readonly second: Scope | null } | null } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const begin = (): void => hold(shown);
-  const ends = [shown.first, shown.second];
+  const outdated = decision !== null && decision.about !== about;
+  const assessment = outdated ? null : (decision?.assessment ?? null);
+  const adopt = outdated ? null : (decision?.adopt ?? null);
+  const ends = [view.first, view.second];
   const available = ends.every((end) => end.condition !== "not_available");
-  const compared = shown.follow || asked || adopt !== null;
-  const scopes = adopt ?? { first: shown.first.scope, second: shown.second.scope };
+  const compared = view.follow || asked || adopt !== null;
+  const scopes = adopt ?? { first: view.first.scope, second: view.second.scope };
   const may = canFollow(scopes.first ?? {}, scopes.second ?? {});
   const changed = label !== null || follow !== null || assessment !== null || adopt !== null;
-  const newer = held !== null && JSON.stringify(held) !== JSON.stringify(view);
+  /** Another basis is judged anew. */
+  const take = (next: { readonly first: Scope | null; readonly second: Scope | null } | null): void => decide({ about, assessment: null, adopt: next });
   const reset = (): void => {
-    hold(null);
     setLabel(null);
     setFollow(null);
-    setAssessment(null);
-    setAdopt(null);
+    decide(null);
   };
   const save = async (): Promise<void> => {
-    const [first, second] = adopt === null ? [basisSide(shown.first), basisSide(shown.second)] : [nowSide(shown.first, adopt.first), nowSide(shown.second, adopt.second)];
+    const [first, second] = adopt === null ? [basisSide(view.first), basisSide(view.second)] : [nowSide(view.first, adopt.first), nowSide(view.second, adopt.second)];
     if (first === null || second === null) return setMessage("Choose the part to review on each side first.");
     setBusy(true);
     // An assessment is of the wordings it was made for: with another basis it is made again.
-    const answer = await io.connect({ case_ref: shown.case_ref, connection_id: shown.connection_id, expected_rev: shown.rev, label: label ?? shown.label, follow: (follow ?? shown.follow) && may, assessment: assessment ?? (adopt === null ? shown.assessment : "none"), ...sides(first, second) });
+    const answer = await io.connect({ case_ref: view.case_ref, connection_id: view.connection_id, expected_rev: view.rev, ...(label === null ? {} : { label }), follow: (follow ?? view.follow) && may, assessment: assessment ?? (adopt === null ? view.assessment : "none"), ...sides(first, second) });
     setBusy(false);
     if (answer.ok) {
       reset();
       setMessage("Saved.");
       onChange(answer.connection);
     } else {
-      // The words typed stay; the connection is shown as it is now.
-      hold(null);
-      setAdopt(null);
       setMessage(answer.message);
     }
     window.dispatchEvent(new Event(BOARD_CHANGED));
   };
   const remove = async (): Promise<void> => {
     setBusy(true);
-    const answer = await io.disconnect({ case_ref: shown.case_ref, connection_id: shown.connection_id, expected_rev: shown.rev });
+    const answer = await io.disconnect({ case_ref: view.case_ref, connection_id: view.connection_id, expected_rev: view.rev });
     setBusy(false);
     if (answer.ok) onChange(null);
     else setMessage(answer.message);
@@ -217,36 +217,36 @@ export function ConnectionDetails({ view, io, source, onChange, onOpen }: { read
   };
   return (
     <div className="connection" data-selected="connection">
-      <h3 dir="auto">{shown.label}</h3>
-      <End end={shown.first} name="First item" compared={compared} source={source} adopt={adopt !== null} part={scopes.first} onPart={(scope) => setAdopt({ ...scopes, first: scope })} />
-      <End end={shown.second} name="Second item" compared={compared} source={source} adopt={adopt !== null} part={scopes.second} onPart={(scope) => setAdopt({ ...scopes, second: scope })} />
-      <p data-assessment={shown.assessment}>
-        {shown.assessment === "none" ? "Nobody has assessed this connection." : `${ASSESSMENT_WORDS[shown.assessment]}: the judgement of ${shown.reviewed_by}, ${shown.reviewed_at.slice(0, 16).replace("T", " ")} UTC, for wordings ${shown.first.rev} and ${shown.second.rev}.${movedOn(shown) ? " There is a newer wording since." : ""}`}
+      <h3 dir="auto">{view.label}</h3>
+      <End end={view.first} name="First item" compared={compared} source={source} adopt={adopt !== null} part={scopes.first} onPart={(scope) => take({ ...scopes, first: scope })} />
+      <End end={view.second} name="Second item" compared={compared} source={source} adopt={adopt !== null} part={scopes.second} onPart={(scope) => take({ ...scopes, second: scope })} />
+      <p data-assessment={view.assessment}>
+        {view.assessment === "none" ? "Nobody has assessed this connection." : `${ASSESSMENT_WORDS[view.assessment]}: the judgement of ${view.reviewed_by}, ${view.reviewed_at.slice(0, 16).replace("T", " ")} UTC, for wordings ${view.first.rev} and ${view.second.rev}.${movedOn(view) ? " There is a newer wording since." : ""}`}
       </p>
       <p className="muted">Comparing words does not check whether anything is true.</p>
-      {available && !shown.follow && !compared && canFollow(shown.first.scope, shown.second.scope) ? <button type="button" onClick={() => ask(true)}>Compare with the wording now</button> : null}
+      {available && !view.follow && !compared && canFollow(view.first.scope, view.second.scope) ? <button type="button" onClick={() => ask(true)}>Compare with the wording now</button> : null}
       {available ? (
         <form className="connect-form" aria-label="Review this connection" onSubmit={(event) => { event.preventDefault(); if (!busy) void save(); }}>
           <label>
             Label
-            <input type="text" value={label ?? shown.label} maxLength={LABEL_MAX} readOnly={busy} dir="auto" onChange={(event) => { begin(); setLabel(event.target.value); }} />
+            <input type="text" value={label ?? view.label} maxLength={LABEL_MAX} readOnly={busy} dir="auto" onChange={(event) => { setLabel(event.target.value); }} />
           </label>
           <label>
             Your assessment
-            <select value={assessment ?? (adopt === null ? shown.assessment : "none")} onChange={(event) => { begin(); setAssessment(event.target.value as Assessment); }}>
+            <select value={assessment ?? (adopt === null ? view.assessment : "none")} onChange={(event) => { decide({ about, adopt, assessment: event.target.value as Assessment }); }}>
               {ASSESSMENTS.map((one) => <option key={one} value={one}>{ASSESSMENT_WORDS[one]}</option>)}
             </select>
           </label>
-          <FollowChoice may={may} value={follow ?? shown.follow} onChange={(value) => { begin(); setFollow(value); }} />
-          {movedOn(shown) || adopt !== null ? (
+          <FollowChoice may={may} value={follow ?? view.follow} onChange={(value) => setFollow(value)} />
+          {movedOn(view) || adopt !== null ? (
             <label className="row">
-              <input type="checkbox" checked={adopt !== null} onChange={(event) => { begin(); setAdopt(event.target.checked ? { first: shown.first.now!.scope, second: shown.second.now!.scope } : null); }} /> Take the wordings shown as now as the reviewed ones
+              <input type="checkbox" checked={adopt !== null} onChange={(event) => { take(event.target.checked ? { first: view.first.now!.scope, second: view.second.now!.scope } : null); }} /> Take the wordings shown as now as the reviewed ones
             </label>
           ) : null}
-          {newer ? <p role="status">Something changed since you began. You are deciding on what is shown here.</p> : null}
+          {outdated ? <p role="alert">The wordings changed while you were deciding, so that was not kept. Look again, and decide anew.</p> : null}
           <p className="row">
-            <button type="submit" className="primary" disabled={busy || !changed || (label ?? shown.label).trim() === ""}>Save the review</button>
-            {changed ? <button type="button" disabled={busy} onClick={() => { reset(); setMessage(null); }}>Discard</button> : null}
+            <button type="submit" className="primary" disabled={busy || outdated || !changed || (label ?? view.label).trim() === ""}>Save the review</button>
+            {changed || outdated ? <button type="button" disabled={busy} onClick={() => { reset(); setMessage(null); }}>Discard</button> : null}
           </p>
         </form>
       ) : null}

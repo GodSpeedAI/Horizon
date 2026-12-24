@@ -227,7 +227,7 @@ export function CaseBoard({ caseRef, io, details, onDetails, onLeave, connection
       else if (event.key === "Escape") cancel();
       else if (event.key !== "Tab") return;
     } else if (event.key === "Escape" && linking !== null) stopLinking();
-    else if (event.key === "c" && linking === null && item.available) startLinking(item.note_id);
+    else if (event.key === "c" && item.available) startLinking(item.note_id);
     else if (event.key === "m" && linking === null && begin(item, "keys") !== null) say("Moving. Arrow keys choose the place, Enter places it, Escape cancels.");
     else return;
     event.preventDefault();
@@ -235,6 +235,7 @@ export function CaseBoard({ caseRef, io, details, onDetails, onLeave, connection
   };
 
   const startLinking = (id: string): void => {
+    if (linking !== null) return say("Finish or cancel the connection you are making first.");
     link({ first: id, second: null });
     say("Connecting. Choose the second item with a click or Enter. Escape cancels.");
     itemElement(id)?.focus();

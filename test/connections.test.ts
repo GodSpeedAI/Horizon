@@ -6,6 +6,8 @@ import { CONNECTION_COLLECTION, removeConnection, saveConnection } from "../src/
 import { NOTE_COLLECTION, NOTE_PLACEMENT_COLLECTION, NOTE_REVISION_COLLECTION, removeFromCase, saveNote } from "../src/capabilities/notes.ts";
 import { CONDITION_WORDS, matched, type Scope } from "../src/domain/connection.ts";
 
+const ID = "connection:00000000-0000-4000-8000-000000000001";
+const OTHER = ID.replace(/1$/, "2");
 const me = { tenant: "t", operator: "op-1" };
 const CASE = "case:1";
 const said = (before: string, scope: Scope, after: string) => {
@@ -35,7 +37,7 @@ async function world() {
   const note = async (input: Record<string, unknown>, who = me) => saveNote(store, { ...who, input, now: new Date(), timeZone: "UTC" });
   const a = (await note({ body: "Gate open\n\nWater 2.31", case_ref: CASE })).note_id;
   const b = (await note({ body: "Tide table", case_ref: CASE })).note_id;
-  const wish = (over: Record<string, unknown> = {}) => ({ case_ref: CASE, expected_rev: 0, label: "agrees with", follow: false, assessment: "none", first_note: a, first_rev: 1, second_note: b, second_rev: 1, ...over });
+  const wish = (over: Record<string, unknown> = {}) => ({ case_ref: CASE, connection_id: ID, expected_rev: 0, label: "agrees with", follow: false, assessment: "none", first_note: a, first_rev: 1, second_note: b, second_rev: 1, ...over });
   const all = async (...names: string[]) => JSON.stringify(await Promise.all(names.map((name) => store.listRecords(name, {}))));
   const board = async (over: Partial<ArrangementPorts> = {}) => readBoard(ports(over), { case_ref: CASE });
   return { store, cases, ports, note, a, b, wish, all, board };
@@ -54,6 +56,13 @@ test("the basis stays through edits until it is adopted; an assessment is a pers
   expect(judged).toMatchObject({ rev: 2, assessment: "contradicts", reviewed_by: "op-1", reviewed_at: "2026-12-24T10:00:00.000Z", first: { rev: 1 } });
   const adopted = await saveConnection(w.ports(), w.wish({ ...review, expected_rev: 2, first_rev: 2 }));
   expect(adopted).toMatchObject({ rev: 3, first: { rev: 2, reviewed: "Water 2.90", condition: "same_wording" }, assessment: "none" });
+  // Another label is no new judgement.
+  const later = w.ports({ now: () => new Date("2026-12-25T10:00:00Z") });
+  const kept = { ...review, first_rev: 2 };
+  const held = await saveConnection(later, w.wish({ ...kept, expected_rev: 3, assessment: "holds" }));
+  const named = await saveConnection(w.ports(), w.wish({ ...kept, expected_rev: 4, assessment: "holds", label: "was" }));
+  expect([named.label, named.reviewed_at]).toEqual(["was", held.reviewed_at]);
+  expect((await saveConnection(w.ports(), w.wish({ ...kept, expected_rev: 5, assessment: "holds", label: undefined, follow: true }))).label).toBe("was");
   // The record holds no words of a note.
   expect(await w.all(CONNECTION_COLLECTION)).not.toContain("Water");
 });
@@ -64,7 +73,7 @@ test("what is not a connection is refused, and stores nothing", async () => {
   const theirs = (await w.note({ body: "Not mine", case_ref: CASE }, { tenant: "t", operator: "op-2" })).note_id;
   for (const wrong of [
     { second_note: w.a }, { second_note: other }, { second_note: theirs }, { second_note: "note:none" }, { first_rev: 2 }, { first_passage: 2 }, { first_reference: "workbench-capture:x" },
-    { first_passage: 0, first_reference: "workbench-capture:x" }, { label: "  " }, { label: "x".repeat(81) }, { assessment: "verified" }, { case_ref: "case:none" }, { connection_id: "connection:none", expected_rev: 1 },
+    { first_passage: 0, first_reference: "workbench-capture:x" }, { label: "  " }, { label: "x".repeat(81) }, { assessment: "verified" }, { case_ref: "case:none" }, { expected_rev: 1 }, { connection_id: "mine" }, { label: undefined },
   ]) await expect(saveConnection(w.ports(), w.wish(wrong))).rejects.toThrow("Nothing was saved");
   expect(await w.store.listRecords(CONNECTION_COLLECTION, {})).toEqual([]);
 });
@@ -73,7 +82,8 @@ test("one connection for a pair; of two saves over one revision the second is re
   const w = await world();
   const before = await w.all(...NOTES);
   const made = await saveConnection(w.ports(), w.wish());
-  await expect(saveConnection(w.ports(), w.wish({ first_note: w.b, second_note: w.a }))).rejects.toThrow("already connected");
+  expect(await saveConnection(w.ports(), w.wish())).toEqual(made); // asked again after a lost answer
+  await expect(saveConnection(w.ports(), w.wish({ connection_id: OTHER, first_note: w.b, second_note: w.a }))).rejects.toThrow("already connected");
   const change = (label: string) => saveConnection(w.ports(), w.wish({ connection_id: made.connection_id, expected_rev: 1, label }));
   const both = await Promise.allSettled([change("one"), change("two")]);
   expect(both.map((one) => one.status).sort()).toEqual(["fulfilled", "rejected"]);
@@ -88,7 +98,8 @@ test("one connection for a pair; of two saves over one revision the second is re
   await expect(change("three")).rejects.toThrow("changed on another screen");
   expect(await w.all(...NOTES)).toBe(before);
   // Connected again it is another connection, and what was on a screen before does not reach it.
-  const again = await saveConnection(w.ports(), w.wish());
+  await expect(saveConnection(w.ports(), w.wish())).rejects.toThrow("saved and then removed");
+  const again = await saveConnection(w.ports(), w.wish({ connection_id: OTHER }));
   expect(again.connection_id).not.toBe(made.connection_id);
   await expect(removeConnection(w.ports(), { ...which, expected_rev: 2 })).rejects.toThrow("could not be found");
 });

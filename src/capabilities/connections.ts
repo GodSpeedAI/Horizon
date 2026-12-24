@@ -2,7 +2,6 @@
  * Connections between two notes on a case (#82, REQ-DESK-005): one current record for each pair, with the basis a person
  * last reviewed. It holds ids, places and a label, never the words of a note. Removing one marks it, and touches nothing else.
  */
-import { randomUUID } from "node:crypto";
 import type { DurableStore } from "@godspeedai/cognate-events";
 import { z } from "zod";
 import { canFollow, matched, wordsOf, type Assessment, type ConnectionView, type EndView, type Scope } from "../domain/connection.ts";
@@ -15,14 +14,17 @@ export const CONNECTION_CHANGED_WORDS = "This connection was changed on another 
 const NO_CASE_WORDS = "That case could not be found, or you can no longer open it. Nothing was saved.";
 const LABEL_MAX = 80;
 
+const CONNECTION_ID = /^connection:[0-9a-f-]{36}$/;
+
 export const ConnectionSaveInput = z
   .object({
     case_ref: z.string().min(1).max(300),
-    /** The connection to review, or none for a new one. */
-    connection_id: z.string().min(1).max(100).optional(),
+    /** The connection to review, or the id that the screen chose for a new one, so a repeated request makes no second. */
+    connection_id: z.string().regex(CONNECTION_ID),
     /** The revision of the connection the person has in front of them; 0 for a new one. */
     expected_rev: z.number().int().min(0),
-    label: z.string().trim().min(1).max(LABEL_MAX),
+    /** Left out in a review, the label stays as it is. */
+    label: z.string().trim().min(1).max(LABEL_MAX).optional(),
     follow: z.boolean(),
     assessment: z.enum(["none", "holds", "material", "contradicts"]),
     first_note: z.string().min(1).max(100),
@@ -64,6 +66,8 @@ interface Saved {
   readonly reviewed_by: string;
   readonly reviewed_at: string;
   readonly removed: boolean;
+  /** Connections of this pair that were removed. None of them comes back. */
+  readonly earlier: readonly string[];
 }
 type Row = { readonly id: string; readonly version: number; readonly value: Saved };
 type Ports = ArrangementPorts;
@@ -129,25 +133,34 @@ export async function saveConnection(ports: Ports, input: unknown): Promise<Conn
   const id = keyOf(ports, wish.case_ref, wish.first_note, wish.second_note);
   const row = (await ports.store.getRecord(CONNECTION_COLLECTION, id)) as unknown as Row | undefined;
   const current = row !== undefined && !row.value.removed ? row.value : null;
-  if (wish.connection_id === undefined && current !== null) throw new NoteRefused("These two are already connected. Open that connection to change it. Nothing was saved.");
-  if (wish.connection_id !== undefined && (current === null || current.connection_id !== wish.connection_id || current.rev !== wish.expected_rev)) throw new NoteRefused(CONNECTION_CHANGED_WORDS);
-  if (current !== null && current.first.note_id !== wish.first_note) throw new NoteRefused(CONNECTION_CHANGED_WORDS);
+  const basis = JSON.stringify([current?.first, current?.second]);
+  const seen = async (which: Saved): Promise<ConnectionView> => viewOf(ports, which, new Map((await listCase(ports.store, ports.who, wish.case_ref)).map((note) => [note.note_id, note])));
+  const earlier = row === undefined ? [] : row.value.removed ? [...row.value.earlier, row.value.connection_id] : row.value.earlier;
+  if (wish.expected_rev === 0) {
+    if (wish.label === undefined) throw new NoteRefused(`A connection needs two items and a label of up to ${LABEL_MAX} characters. Nothing was saved.`);
+    if (earlier.includes(wish.connection_id)) throw new NoteRefused("This connection was saved and then removed. Nothing was saved. Choose the two items again to connect them anew.");
+    if (current !== null && current.connection_id === wish.connection_id && current.rev === 1 && basis === JSON.stringify(ends) && current.label === wish.label && current.follow === wish.follow && current.assessment === wish.assessment) return seen(current);
+    if (current !== null) throw new NoteRefused("These two are already connected. Open that connection to change it. Nothing was saved.");
+  } else if (current === null || current.connection_id !== wish.connection_id || current.rev !== wish.expected_rev || current.first.note_id !== wish.first_note) throw new NoteRefused(CONNECTION_CHANGED_WORDS);
+  // Another label or following is no new judgement: who judged, and when, stays.
+  const judged = current === null || basis !== JSON.stringify(ends) || current.assessment !== wish.assessment;
   const saved: Saved = {
-    connection_id: current?.connection_id ?? `connection:${randomUUID()}`,
+    connection_id: wish.connection_id,
     ...ports.who,
     case_ref: wish.case_ref,
     rev: (current?.rev ?? 0) + 1,
-    label: wish.label,
+    label: wish.label ?? current!.label,
     follow: wish.follow,
     first: ends[0]!,
     second: ends[1]!,
     assessment: wish.assessment,
-    reviewed_by: ports.who.operator,
-    reviewed_at: ports.now().toISOString(),
+    reviewed_by: judged ? ports.who.operator : current!.reviewed_by,
+    reviewed_at: judged ? ports.now().toISOString() : current!.reviewed_at,
     removed: false,
+    earlier,
   };
   await commit(ports, id, row, saved);
-  return viewOf(ports, saved, new Map((await listCase(ports.store, ports.who, wish.case_ref)).map((note) => [note.note_id, note])));
+  return seen(saved);
 }
 
 export async function removeConnection(ports: Ports, input: unknown): Promise<void> {

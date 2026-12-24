@@ -114,6 +114,11 @@ describe.skipIf(binary === null)("connections", () => {
         // The words are the person's: only they say that two things contradict.
         expect(await details().innerText()).not.toContain("the judgement of");
         await details().getByLabel("Your assessment").selectOption("contradicts");
+        // Another basis is another judgement: the one chosen before does not come along.
+        await press(details().getByLabel(/Take the wordings shown/));
+        expect(await details().getByLabel("Your assessment").inputValue()).toBe("none");
+        await press(details().getByLabel(/Take the wordings shown/));
+        await details().getByLabel("Your assessment").selectOption("contradicts");
         await review();
         await details().getByText(/They contradict each other: the judgement of .+ UTC, for wordings 1 and 1\. There is a newer wording since\./).waitFor();
 
@@ -144,6 +149,7 @@ describe.skipIf(binary === null)("connections", () => {
 
         // Changed on another screen: refused, shown as it is, and the typed label stays.
         await details().getByRole("textbox", { name: "Label" }).fill("my label");
+        await details().getByLabel("Your assessment").selectOption("holds");
         const now = JSON.parse(connections()[0]!.value) as { connection_id: string; first: { note_id: string; rev: number; scope: { passage: number } }; second: { note_id: string; rev: number } };
         const other = await page.evaluate(async (body) => (await fetch("/desk/connection/save", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).status, {
           case_ref: CASE, connection_id: now.connection_id, expected_rev: 3, label: "their label", follow: true, assessment: "none", first_note: now.first.note_id, first_rev: now.first.rev, first_passage: now.first.scope.passage, second_note: now.second.note_id, second_rev: now.second.rev,
@@ -152,6 +158,10 @@ describe.skipIf(binary === null)("connections", () => {
         await press(button("Save the review"));
         await details().getByText("This connection was changed on another screen.").waitFor({ timeout: 10_000 });
         await details().getByRole("heading", { name: "their label" }).waitFor({ timeout: 10_000 });
+        // The judgement was about what stood there before: it is not carried over.
+        await details().getByText("The wordings changed while you were deciding").waitFor({ timeout: 10_000 });
+        expect(await details().getByLabel("Your assessment").inputValue()).toBe("none");
+        expect(await button("Save the review").isDisabled()).toBe(true);
         expect(await details().getByRole("textbox", { name: "Label" }).inputValue()).toBe("my label");
         await press(button("Discard"));
 

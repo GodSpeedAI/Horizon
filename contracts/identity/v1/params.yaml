@@ -893,9 +893,9 @@ schemas:
   params.horizon_connection_save:
     fields:
       - { name: case_ref, type: string }
-      - { name: connection_id, type: string, optional: true }
+      - { name: connection_id, type: string }
       - { name: expected_rev, type: integer }
-      - { name: label, type: string }
+      - { name: label, type: string, optional: true }
       - { name: follow, type: boolean }
       - { name: assessment, type: string }
       - { name: first_note, type: string }
@@ -907,7 +907,9 @@ schemas:
       - { name: second_passage, type: integer, optional: true }
       - { name: second_reference, type: string, optional: true }
     rule: >-
-      Connects two different notes of one case, or reviews that connection when `connection_id` names it.
+      Connects two different notes of one case, or reviews that connection. `connection_id` is chosen by the
+      screen for a new one, so asking again after a lost answer makes no second one and brings none back.
+      `label` is needed for a new one and stays as it is when left out.
       Each side names an exact revision and at most one passage or one source of it. `expected_rev` is the
       connection revision the caller saw, 0 for a new one. `follow` is refused with a source on either side.
       `assessment` is none, holds, material or contradicts, and is the caller's own.

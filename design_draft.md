@@ -867,7 +867,7 @@ The frozen parameter schemas are:
 | `params.horizon_note_save` | `body:string`, `case_ref:string|null?`, `tags:string_array?`, `links:object_array?`, `note_id:string?`, `expected_rev:integer?`, `shared_with_agents:boolean?`, `from_note:string?`, `from_rev:integer?`, `from_reference:string?` |
 | `params.horizon_arrangement_read` | `case_ref:string` |
 | `params.horizon_arrangement_place` | `case_ref:string`, `note_id:string`, `column:integer|null`, `index:integer`, `expected_rev:integer` |
-| `params.horizon_connection_save` | `case_ref:string`, `connection_id:string?`, `expected_rev:integer`, `label:string`, `follow:boolean`, `assessment:string`, `first_note:string`, `first_rev:integer`, `first_passage:integer?`, `first_reference:string?`, `second_note:string`, `second_rev:integer`, `second_passage:integer?`, `second_reference:string?` |
+| `params.horizon_connection_save` | `case_ref:string`, `connection_id:string`, `expected_rev:integer`, `label:string?`, `follow:boolean`, `assessment:string`, `first_note:string`, `first_rev:integer`, `first_passage:integer?`, `first_reference:string?`, `second_note:string`, `second_rev:integer`, `second_passage:integer?`, `second_reference:string?` |
 | `params.horizon_connection_remove` | `case_ref:string`, `connection_id:string`, `expected_rev:integer` |
 | `params.horizon_source_prepare` | `reference:string`, `case_ref:string`, `body:string`, `tags:string_array?`, `shared_with_agents:boolean?`, `note_id:string|null?`, `expected_rev:integer|null?` |
 | `params.horizon_source_save` | `confirmation_id:string`, `draft:object` |
