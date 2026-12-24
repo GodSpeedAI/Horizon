@@ -200,6 +200,7 @@ describe.skipIf(binary === null)("the expanding conversation", () => {
         expect(asked.filter((path) => !path.startsWith("/desk/board/"))).toEqual(["/desk/note"]);
         record(OUT, mode, { rows: 202, posts_when_writing_a_note: asked.filter((path) => !path.startsWith("/desk/board/")) });
       } catch (error) {
+        for (const one of context.pages()) console.log(`the composer showed: ${await one.locator('form[aria-label="Composer"]').innerText({ timeout: 2_000 }).catch(() => "nothing")}`);
         for (const one of context.pages()) await one.screenshot({ path: join(root, "failed.png") }).catch(() => {});
         console.log(`kept: ${root}`);
         throw error;
