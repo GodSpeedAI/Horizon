@@ -61,9 +61,11 @@ export interface InspectorProps {
   readonly dispatch: (action: Action) => void;
   readonly io: NoteIo & Partial<InspectIo>;
   readonly onLink: OpenLink;
+  readonly disclosureAvailable?: boolean;
+  readonly onCheckConnection?: (view: NonNullable<UiState["connection"]>) => void;
 }
 
-export function Inspector({ ui, dispatch, io, onLink }: InspectorProps): ReactNode {
+export function Inspector({ ui, dispatch, io, onLink, disclosureAvailable, onCheckConnection }: InspectorProps): ReactNode {
   const selected = findSelected(ui);
   const data = ui.data as DeskState | null;
   const timeZone = data?.timezone ?? "UTC";
@@ -71,7 +73,7 @@ export function Inspector({ ui, dispatch, io, onLink }: InspectorProps): ReactNo
     <aside className="inspector" aria-label="Inspector" data-inspector>
       <h2>Inspector</h2>
       {ui.connection !== null && io.board ? (
-        <ConnectionDetails key={ui.connection.connection_id} view={ui.connection} io={io.board} source={io.source} onChange={(view) => dispatch({ type: "connection", of: ui.connection!.connection_id, view })} onOpen={(id) => dispatch({ type: "select", id })} steps={data?.decide.cards ?? []} unread={data?.decide.notices ?? []} onPropose={(cardId, on, words) => dispatch({ type: "propose", cardId, on, words })} />
+        <ConnectionDetails key={ui.connection.connection_id} view={ui.connection} io={io.board} source={io.source} onChange={(view) => dispatch({ type: "connection", of: ui.connection!.connection_id, view })} onOpen={(id) => dispatch({ type: "select", id })} steps={data?.decide.cards ?? []} unread={data?.decide.notices ?? []} onPropose={(cardId, on, words) => dispatch({ type: "propose", cardId, on, words })} {...(disclosureAvailable !== undefined ? { disclosureAvailable } : {})} {...(onCheckConnection !== undefined ? { onCheckConnection } : {})} />
       ) : selected === null ? (
         <p className="empty">Nothing is selected. Press J or K to move through the list, then Enter to look at an item here.</p>
       ) : selected.kind === "note" ? (
@@ -247,6 +249,7 @@ const KIND_WORD: Readonly<Record<ConversationRow["kind"], string>> = {
   decision: "A decision",
   panel: "Something an agent put up",
   answer: "Your answer to an agent",
+  disclosure: "A scoped model question",
 };
 
 /** A move in the conversation: what decided, what recorded and what observed it. Anything missing says "Not seen yet", never "no". */

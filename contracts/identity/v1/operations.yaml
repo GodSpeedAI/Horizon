@@ -329,6 +329,18 @@ operations:
       params_schema: params.horizon_source_receipt
       note: >-
         The receipt of the caller's own save while the case and the note are open to the caller. It holds no source text. It writes nothing.
+    - id: horizon.disclosure.read
+      binding: verified
+      routes: ["GET /desk/disclosure/recipients"]
+      params_schema: params.horizon_disclosure_read
+      note: >-
+        Lists currently permitted isolated model recipients from Workbench for explicit preview. Writes nothing and calls no model.
+    - id: horizon.disclosure.preview
+      binding: verified
+      routes: ["POST /desk/disclosure/preview"]
+      params_schema: params.horizon_disclosure_preview
+      note: >-
+        Read-only preview of selected material and named recipient for explicit disclosure (#83). Writes nothing and calls no model.
     - id: horizon.draft.read
       binding: verified
       routes: ["GET /desk/draft"]
@@ -380,6 +392,7 @@ operations:
     - { id: horizon.connection.remove, binding: verified, routes: ["POST /desk/connection/remove"], params_schema: params.horizon_connection_remove }
     - { id: horizon.source.prepare, binding: verified, routes: ["POST /desk/source/prepare"], params_schema: params.horizon_source_prepare }
     - { id: horizon.source.save, binding: verified, routes: ["POST /desk/source/save"], params_schema: params.horizon_source_save }
+    - { id: horizon.disclosure.send, binding: verified, routes: ["POST /desk/disclosure/send"], params_schema: params.horizon_disclosure_send }
     - { id: horizon.note.remove, binding: candidate }
     - id: horizon.notebook.save
       binding: verified
@@ -1439,6 +1452,16 @@ live_enforcement:
       enforced_today: true
       enforced_by: "The paired desk session cookie; the receipt is the caller's own and the destination is checked."
       missing: []
+    - id: horizon.disclosure.read
+      caller_path: human_session
+      enforced_today: true
+      enforced_by: "The paired desk session cookie; queries permitted Workbench recipients using the operator key and writes nothing."
+      missing: []
+    - id: horizon.disclosure.preview
+      caller_path: human_session
+      enforced_today: true
+      enforced_by: "The paired desk session cookie; verifies case and item access, binds scope and recipient digest, and calls no model."
+      missing: []
     - id: horizon.draft.read
       caller_path: human_session
       enforced_today: true
@@ -1524,6 +1547,11 @@ live_enforcement:
       caller_path: human_session
       enforced_today: true
       enforced_by: "The paired desk session cookie and the confirmation the same person made; every bound value, the case and the note are checked again."
+      missing: []
+    - id: horizon.disclosure.send
+      caller_path: human_session
+      enforced_today: true
+      enforced_by: "The paired desk session cookie; revalidates case, item revisions, live permitted recipient, and confirmation digest before one isolated Workbench call, recording only a word-free activity row."
       missing: []
     - id: horizon.draft.save
       caller_path: human_session

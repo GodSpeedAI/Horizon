@@ -16,6 +16,7 @@ import type { SaveLabel } from "./LabelControl.tsx";
 import type { InspectIo } from "./Answers.tsx";
 import type { RecordPin } from "./model.ts";
 import { Composer, type ComposerRequest, type HandoffIo } from "./Composer.tsx";
+import type { DisclosureIo, DisclosureRequest } from "./Disclosure.tsx";
 import { ConversationView, requestFor, type ConversationIo } from "./Conversation.tsx";
 import type { PanelsIo } from "./Panels.tsx";
 import { Inspector } from "./Inspector.tsx";
@@ -56,6 +57,8 @@ export interface DeskIo extends NoteIo, InspectIo {
   readonly conversation: ConversationIo;
   /** Starts the steps of a case that were added and are waiting. */
   readonly startCase: (caseId: string, previewed: readonly string[]) => Promise<{ readonly ok: boolean; readonly message: string }>;
+  /** Scoped model questions & connection checks with explicit disclosure (#83). */
+  readonly disclosure?: DisclosureIo;
 }
 
 export interface DeskProps {
@@ -144,6 +147,38 @@ export function Desk(props: DeskProps): ReactNode {
   // One composer, one record: the conversation asks the composer for a preview through this request, never through a copy of its state.
   const [request, setRequest] = useState<ComposerRequest | null>(null);
   const ask = (words: string, draftId?: string): void => setRequest((r) => ({ n: (r?.n ?? 0) + 1, words, ...(draftId === undefined ? {} : { draftId }) }));
+  const [disclosureReq, setDisclosureReq] = useState<DisclosureRequest | null>(null);
+  const [disclosureAvailable, setDisclosureAvailable] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    if (!io.disclosure) {
+      setDisclosureAvailable(false);
+      return;
+    }
+    void io.disclosure
+      .recipients()
+      .then((res) => {
+        if (alive) setDisclosureAvailable(res.available && res.recipients.length > 0);
+      })
+      .catch(() => {
+        if (alive) setDisclosureAvailable(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [io.disclosure, data?.status.parts]);
+  const checkConnection = (conn: NonNullable<UiState["connection"]>): void => {
+    setDisclosureReq({
+      id: `${conn.connection_id}:${conn.rev}:${Date.now()}`,
+      mode: "check_connection",
+      case_ref: conn.case_ref,
+      question: `Check connection “${conn.label}” between these two items: note any agreement, tension, or open question.`,
+      connection_id: conn.connection_id,
+      expected_rev: conn.rev,
+      first_now: conn.first.now?.rev ?? conn.first.rev,
+      second_now: conn.second.now?.rev ?? conn.second.rev,
+    });
+  };
   const onLink: OpenLink = (kind: LinkKind, ref: string) => {
     if (kind === "day") dispatch({ type: "day", day: ref === data?.today ? null : ref });
     else dispatch({ type: "select", id: kind === "case" || kind === "note" ? ref : `${kind}:${ref}` });
@@ -199,14 +234,14 @@ export function Desk(props: DeskProps): ReactNode {
             proposals={(data.panels?.open??[]).flatMap(panel=>panel.blocks.flatMap(block=>block.kind==="text"?[{source:panel.id+"/"+block.id,text:block.text}]:[]))}
             sources={[...(data.panels?.open??[]).map(panel=>({id:"panel:"+panel.id,label:panel.title,view:<PanelCard panel={panel} io={io.panels} presenting={data.status.presenting}/>})),...data.notes.map(n=>({id:n.note_id,label:n.body.slice(0,48),view:<button onClick={()=>onLink("note",n.note_id)}>{n.body}</button>}))]}/> : ui.board !== null && io.board ? <CaseBoard key={`${ui.board} ${data?.status.presenting === true}`} caseRef={ui.board} io={io.board} details={ui.selection} connection={ui.connection} onConnection={(view) => dispatch({ type: "connection", view })} onDetails={(id) => dispatch({ type: "select", id })} onLeave={() => { keepPlace(null); dispatch({ type: "board", case_ref: null }); }} /> : view[workView(ui) as Exclude<ViewId, "conversation">]}
           <Elastic open={ui.view === "conversation"} back={ui.focus === "kept"} onClose={() => dispatch({ type: "close-conversation" })} conversation={<ConversationView ui={ui} dispatch={dispatch} panels={io.panels} conversation={io.conversation} onConfirm={(row) => ask(requestFor(row).words, requestFor(row).draftId)} onPreviewWords={(words) => ask(words)} />}>
-            <Composer ui={ui} dispatch={dispatch} io={io} request={request} />
+            <Composer ui={ui} dispatch={dispatch} io={io} request={request} disclosureRequest={disclosureReq} disclosureAvailable={disclosureAvailable} onClearDisclosureRequest={() => setDisclosureReq(null)} />
           </Elastic>
         </main>
         <section id="secondary" tabIndex={-1} aria-label="Secondary workspace" onKeyDown={(event)=>{if(event.key==="Escape" && ui.board!==null && ui.editing===null && ui.layers.length===0){event.stopPropagation();backToBoard()}}} hidden={!visible} className={expanded?"desk-pane source-max":"desk-pane"}>
           {!expanded && <ResizeHandle edge="left" label="Resize inspector" controls="secondary" min={290} max={typeof window==="undefined"?840:Math.max(290,window.innerWidth-620)} value={width} defaultValue={392} onChange={resize}/>}
           <PaneHeader tabs={tabs} tab={selected} selectTab={selectTab} expanded={expanded} onExpand={()=>expand(!expanded)} closeInspector={closePane}/>
           <div id="inspector-panel" role="tabpanel" aria-labelledby={"inspector-tab-"+selected}>
-            <div hidden={selected!=="Inspector"}><Inspector ui={ui} dispatch={dispatch} io={io} onLink={onLink}/></div>
+            <div hidden={selected!=="Inspector"}><Inspector ui={ui} dispatch={dispatch} io={io} onLink={onLink} disclosureAvailable={disclosureAvailable} onCheckConnection={checkConnection}/></div>
             {!presenting && (
               <div hidden={selected!=="Files"} className="desk-files">
                 <DeskFiles

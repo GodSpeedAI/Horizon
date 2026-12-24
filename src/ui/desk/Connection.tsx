@@ -167,7 +167,7 @@ function End({ end, name, compared, source, adopt, part, onPart }: { readonly en
 const nowSide = (end: EndView, part: Scope | null): Side | null => (end.now === null || part === null ? null : { note_id: end.note_id, rev: end.now.rev, scope: part });
 const basisSide = (end: EndView): Side => ({ note_id: end.note_id, rev: end.rev, scope: end.scope });
 
-export function ConnectionDetails({ view, io, source, onChange, onOpen, steps, unread, onPropose }: { readonly view: ConnectionView; readonly io: BoardIo; readonly source: SourceIo | undefined; readonly onChange: (view: ConnectionView | null) => void; readonly onOpen: (noteId: string) => void; readonly steps: readonly DecisionCardData[]; /** What could not be read about waiting steps. */ readonly unread: readonly string[]; readonly onPropose: (cardId: string, on: Because, words: string) => void }): ReactNode {
+export function ConnectionDetails({ view, io, source, onChange, onOpen, steps, unread, onPropose, disclosureAvailable, onCheckConnection }: { readonly view: ConnectionView; readonly io: BoardIo; readonly source: SourceIo | undefined; readonly onChange: (view: ConnectionView | null) => void; readonly onOpen: (noteId: string) => void; readonly steps: readonly DecisionCardData[]; /** What could not be read about waiting steps. */ readonly unread: readonly string[]; readonly onPropose: (cardId: string, on: Because, words: string) => void; readonly disclosureAvailable?: boolean; readonly onCheckConnection?: (view: ConnectionView) => void }): ReactNode {
   const on = becauseOf(view);
   const mine = steps.filter((card) => card.kind === "human_step" && card.id.startsWith(`human:${view.case_ref.replace(/^case:/, "")}:`));
   // Always the view as it is: a decision keeps which wordings it was about, never a copy of their words.
@@ -264,7 +264,18 @@ export function ConnectionDetails({ view, io, source, onChange, onOpen, steps, u
           </>
         )}
       </section>
-      <p className="muted" data-ask-unavailable>Asking a model about this connection is not available: nothing yet keeps these words out of the history of the conversation they would be sent in.</p>
+      {disclosureAvailable && onCheckConnection && available ? (
+        <section aria-label="Check with a model" data-ask-connection>
+          <p className="row">
+            <button type="button" disabled={busy || changed || outdated} onClick={() => onCheckConnection(view)}>
+              Check connection with a model
+            </button>
+          </p>
+          <p className="muted">Shows exact scope and named recipient before sending. Answer stays on screen only and never edits this connection.</p>
+        </section>
+      ) : (
+        <p className="muted" data-ask-unavailable>Asking a model about this connection is not available: nothing yet keeps these words out of the history of the conversation they would be sent in.</p>
+      )}
       {message !== null ? <p role="status">{message}</p> : null}
       <p className="row">
         {ends.map((end) => (end.condition === "not_available" ? null : <button key={end.note_id} type="button" onClick={() => onOpen(end.note_id)}>Open “{end.title.slice(0, 40)}”</button>))}

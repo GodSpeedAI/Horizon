@@ -9,7 +9,7 @@ export const WORDS_MAX = 600;
 export const AGENT_NAME_MAX = 60;
 
 export type RowSource = "you" | "agent" | "page-agent";
-export type RowKind = "note" | "handoff" | "handoff-proposal" | "find" | "decision" | "panel" | "answer";
+export type RowKind = "note" | "handoff" | "handoff-proposal" | "find" | "decision" | "panel" | "answer" | "disclosure";
 /** `claimed`: the agent says it happened and Horizon has not seen it. */
 export type RowStatus = "done" | "waiting" | "refused" | "unseen" | "claimed" | "partial";
 
@@ -43,6 +43,10 @@ export interface RowRefs {
   readonly run_id?: string;
   /** The trace-id part (32 hex) of the W3C `traceparent` this hand-off crossed with (SEA-Forge#142 R2/R7). */
   readonly trace_id?: string;
+  /** Connection id for a scoped disclosure check (#83). */
+  readonly connection_id?: string;
+  /** Disclosure request id for a word-free activity row (#83). */
+  readonly request_id?: string;
 }
 
 export interface ConversationRow {

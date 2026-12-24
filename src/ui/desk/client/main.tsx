@@ -579,6 +579,25 @@ function App() {
       },
     },
     board: BOARD_IO,
+    disclosure: {
+      recipients: async () => {
+        try {
+          const response = await fetch("/desk/disclosure/recipients");
+          if (!response.ok) return { available: false, reason: "Horizon refused the recipient check.", recipients: [] };
+          return (await response.json()) as { available: boolean; reason?: string; recipients: never[] };
+        } catch {
+          return { available: false, reason: "Horizon did not answer.", recipients: [] };
+        }
+      },
+      preview: (input) => deskCall("disclosure/preview", input),
+      send: async (input) => {
+        const answer = await deskCall<{ result: never }>("disclosure/send", input);
+        if (answer.ok) {
+          void loadRows();
+        }
+        return answer;
+      },
+    },
     source: {
       presenting: ui.data?.status.presenting === true,
       prepare: (draft) => deskCall("source/prepare", draft),
