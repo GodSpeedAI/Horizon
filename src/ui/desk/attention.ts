@@ -328,7 +328,7 @@ export function deskReducer(ui: UiState, action: Action): UiState {
     case "jump-to-new":
       return { ...ui, feed: FEED_START };
     case "find":
-      return { ...ui, composing: false, view: "explore", cursor: 0, feed: FEED_START, find: { q: action.q, day: action.day ?? null, tag: action.tag ?? null, ...(action.record === true ? { record: true as const } : {}) } };
+      return { ...ui, composing: false, board: null, view: "explore", cursor: 0, feed: FEED_START, find: { q: action.q, day: action.day ?? null, tag: action.tag ?? null, ...(action.record === true ? { record: true as const } : {}) } };
     case "rows":
       return { ...ui, rows: action.rows };
     case "results":

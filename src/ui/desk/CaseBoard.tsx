@@ -58,16 +58,19 @@ export function CaseBoard({ caseRef, io, details, onDetails, onLeave }: { readon
   const focusAfter = useRef<string | null>(null);
   const dragging = useRef<{ readonly id: string; readonly x: number; readonly y: number; readonly pointer: number; moved: boolean } | null>(null);
   // What later events need to see as it is now.
-  const live = useRef({ board, move, details, onDetails, busy: false, asked: 0, open: true, restored: false });
+  const live = useRef({ board, move, details, onDetails, busy: false, asked: 0, reading: 0, open: true, restored: false });
   live.current.board = board;
   live.current.move = move;
   live.current.details = details;
   live.current.onDetails = onDetails;
 
   const load = useCallback(async (): Promise<void> => {
-    if (live.current.busy) return;
+    // One reading at a time: a slow answer is waited for, not replaced by the next question. Only a move makes it out of date.
+    if (live.current.busy || (live.current.reading !== 0 && live.current.reading === live.current.asked)) return;
     const asked = ++live.current.asked;
+    live.current.reading = asked;
     const answer = await io.read(caseRef);
+    if (live.current.reading === asked) live.current.reading = 0;
     // Late: another question was asked since, or the person has left this case.
     if (!live.current.open || asked !== live.current.asked) return;
     if (!answer.ok && answer.refused !== true) {
@@ -151,13 +154,15 @@ export function CaseBoard({ caseRef, io, details, onDetails, onLeave }: { readon
     if (!live.current.open) return;
     if (!answer.ok) {
       say(answer.message);
-      focusAfter.current = note_id;
+      if (live.current.move === null) focusAfter.current = note_id;
       await load();
       return;
     }
-    focusAfter.current = note_id;
-    if (to !== null) choose(note_id);
-    say(to === null ? "Taken off the board. The note itself is unchanged." : `Placed in column ${to.column + 1}, position ${to.index + 1}.`);
+    // Another note may be on its way by now: this answer takes neither its focus nor its words.
+    const free = live.current.move === null;
+    if (free) focusAfter.current = note_id;
+    if (free && to !== null) choose(note_id);
+    if (free) say(to === null ? "Taken off the board. The note itself is unchanged." : `Placed in column ${to.column + 1}, position ${to.index + 1}.`);
     setBoard(answer.board);
   };
 
@@ -183,6 +188,19 @@ export function CaseBoard({ caseRef, io, details, onDetails, onLeave }: { readon
     setMove(started);
     return started;
   };
+
+  // Escape ends a drag wherever the focus is.
+  useEffect(() => {
+    if (move?.by !== "pointer") return;
+    const stop = (event: globalThis.KeyboardEvent): void => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      cancel();
+    };
+    window.addEventListener("keydown", stop, true);
+    return () => window.removeEventListener("keydown", stop, true);
+  }, [move?.by]);
 
   const onKey = (event: KeyboardEvent<HTMLElement>, item: BoardItem): void => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -248,7 +266,7 @@ export function CaseBoard({ caseRef, io, details, onDetails, onLeave }: { readon
       </section>
     );
   }
-  if (board === null) return <section className="board" aria-label="Case"><p role="status">Opening the case…</p></section>;
+  if (board === null) return <section className="board" aria-label="Case"><p role="status">{message === "" ? "Opening the case…" : "Horizon does not answer. This case opens as soon as it does."}</p></section>;
 
   const card = (item: BoardItem): ReactNode => (
     <article className="board-card" data-moving={move?.note_id === item.note_id ? "yes" : undefined} data-selected={selected === item.note_id ? "yes" : undefined}

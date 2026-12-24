@@ -273,6 +273,26 @@ export interface ComposerProps {
   readonly request?: ComposerRequest | null;
 }
 
+/** The case the words in the box were begun for. It is kept beside the draft, so both come back together after a reload. */
+type Begun = { readonly case_ref: string | null; readonly purpose: string };
+const BEGUN_KEY = "horizon.draft-case";
+function readBegun(): Begun | null {
+  try {
+    const kept = JSON.parse(window.localStorage.getItem(BEGUN_KEY) ?? "null") as Partial<Begun> | null;
+    return kept !== null && typeof kept.purpose === "string" && (kept.case_ref === null || typeof kept.case_ref === "string") ? { case_ref: kept.case_ref ?? null, purpose: kept.purpose } : null;
+  } catch {
+    return null;
+  }
+}
+function keepBegun(begun: Begun | null): void {
+  try {
+    if (begun === null) window.localStorage.removeItem(BEGUN_KEY);
+    else window.localStorage.setItem(BEGUN_KEY, JSON.stringify(begun));
+  } catch {
+    // Blocked storage keeps no draft either.
+  }
+}
+
 export function Composer({ ui, dispatch, io, request = null }: ComposerProps): ReactNode {
   const { mode, text, selStart } = ui.composer;
   const data = ui.data;
@@ -409,16 +429,19 @@ export function Composer({ ui, dispatch, io, request = null }: ComposerProps): R
   };
 
   // The case these words were begun for. Another one now is said once before anything is saved there.
-  const begunFor = useRef<{ readonly case_ref: string | null; readonly purpose: string } | null>(null);
+  const begunFor = useRef(readBegun());
   useEffect(() => {
+    const before = begunFor.current;
     if (text.trim() === "") begunFor.current = null;
     else if (begunFor.current === null && data !== null) begunFor.current = { case_ref: noteCase?.case_ref ?? null, purpose: noteCase?.purpose ?? "no case" };
+    if (begunFor.current !== before) keepBegun(begunFor.current);
   });
   const saveWords = async (words: string): Promise<void> => {
     const now = { case_ref: noteCase?.case_ref ?? null, purpose: noteCase?.purpose ?? "no case" };
     if (begunFor.current !== null && begunFor.current.case_ref !== now.case_ref) {
       notify(`You began this for ${begunFor.current.purpose}. Not saved yet: press Enter again to save it for ${now.purpose}.`);
       begunFor.current = now;
+      keepBegun(now);
       return;
     }
     setBusy(true);

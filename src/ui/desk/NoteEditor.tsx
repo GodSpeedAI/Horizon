@@ -89,9 +89,9 @@ export function NoteEditor({ note, io, timeZone, onDone: done }: { readonly note
   const [busy, setBusy] = useState(false);
   const [shared, setShared] = useState(kept?.shared ?? note.shared_with_agents === true);
   const [asOpened] = useState(kept?.asOpened ?? JSON.stringify([body, tags, shared]));
-  const onDone = useUnsaved(unsaved, note.note_id, JSON.stringify([body, tags, shared]) === asOpened ? null : { rev: openedRev, body, tags, shared, asOpened }, done);
   // A note that was saved but not recorded in the conversation stays open until its warning has been seen.
   const [saved, setSaved] = useState<{ readonly note: NoteView; readonly warning: string } | null>(null);
+  const onDone = useUnsaved(unsaved, note.note_id, saved !== null || JSON.stringify([body, tags, shared]) === asOpened ? null : { rev: openedRev, body, tags, shared, asOpened }, done);
   const save = async (): Promise<void> => {
     setBusy(true);
     const result = await io.saveNote({ note_id: note.note_id, expected_rev: openedRev, body, tags: tags.split(/[,\s]+/).filter(Boolean), shared_with_agents: shared });

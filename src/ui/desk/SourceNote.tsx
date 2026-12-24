@@ -18,7 +18,8 @@ export interface SourceDraft {
   readonly note_id: string | null;
   readonly expected_rev: number | null;
 }
-type Refused = { readonly ok: false; readonly message: string };
+/** `refused` is the server's own no. Without it nobody knows whether the request arrived. */
+type Refused = { readonly ok: false; readonly refused?: boolean; readonly message: string };
 export interface SourceIo {
   /** While presenting, no source is on the screen, also not one opened before. */
   readonly presenting: boolean;
@@ -71,8 +72,10 @@ export function SavedSource({ note, rev, io }: { readonly note: Pick<NoteView, "
   );
 }
 
-/** What was typed in this form and not saved, by note or by case, in this page only. The confirmation is asked again. */
-const unsaved = new Unsaved<{ readonly note: NoteView | null; readonly reference: string; readonly body: string; readonly caseRef: string }>();
+/** What was typed in this form and not saved, by note or by case, in this page only. The confirmation is asked again, except
+ * where a save was sent and its answer never came: that same request is kept, so it cannot become a second note. */
+type Confirming = { readonly draft: SourceDraft; readonly preview: SourcePreview };
+const unsaved = new Unsaved<{ readonly note: NoteView | null; readonly reference: string; readonly body: string; readonly caseRef: string; readonly sent: Confirming | null }>();
 const keyFor = (note: NoteView | null, caseRef: string | undefined): string => (note === null ? `case ${caseRef ?? ""}` : `note ${note.note_id}`);
 export const hasUnsavedSource = (note: NoteView | null, caseRef?: string): boolean => unsaved.get(keyFor(note, caseRef)) !== undefined;
 
@@ -84,10 +87,11 @@ export function SourceNoteForm({ io, note: current, cases, onDone: done }: { rea
   const [reference, setReference] = useState(kept?.reference ?? "");
   const [body, setBody] = useState(kept?.body ?? note?.body ?? "");
   const [caseRef, setCaseRef] = useState(kept?.caseRef ?? cases[0]?.case_ref ?? "");
-  const onDone = useUnsaved(unsaved, key, reference === "" && body === (note?.body ?? "") ? null : { note, reference, body, caseRef }, done);
+  const [sent, setSent] = useState<Confirming | null>(kept?.sent ?? null);
+  const [confirming, setConfirming] = useState<Confirming | null>(sent);
+  const onDone = useUnsaved(unsaved, key, sent === null && reference === "" && body === (note?.body ?? "") && caseRef === (cases[0]?.case_ref ?? "") ? null : { note, reference, body, caseRef, sent }, done);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [confirming, setConfirming] = useState<{ readonly draft: SourceDraft; readonly preview: SourcePreview } | null>(null);
 
   const look = async (): Promise<void> => {
     const draft: SourceDraft = { reference, case_ref: caseRef, body, tags: note?.tags ?? [], shared_with_agents: note?.shared_with_agents === true, note_id: note?.note_id ?? null, expected_rev: note?.rev ?? null };
@@ -103,10 +107,13 @@ export function SourceNoteForm({ io, note: current, cases, onDone: done }: { rea
     if (confirming === null) return;
     setBusy(true);
     setMessage(null);
+    setSent(confirming);
     const answer = await io.save(confirming.preview.confirmation_id, confirming.draft);
     setBusy(false);
-    if (answer.ok) onDone(answer.note);
-    else setMessage(answer.message);
+    if (answer.ok) return onDone(answer.note);
+    // Refused is an answer: nothing was saved, so a new request is safe.
+    if (answer.refused === true) setSent(null);
+    setMessage(answer.message);
   };
 
   if (confirming !== null) {

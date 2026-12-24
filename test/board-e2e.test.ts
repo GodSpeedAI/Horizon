@@ -246,6 +246,10 @@ describe.skipIf(binary === null)("a case arrangement in the browser", () => {
         await Bun.sleep(600);
         expect(await second.locator('.board[aria-label="Case Other errand"]').count()).toBe(1);
         expect(await second.locator("[data-board-item]").count()).toBe(0);
+        // A reload brings back the words and the case they were begun for.
+        await second.reload();
+        await second.locator('.board[aria-label="Case Other errand"]').waitFor({ timeout: 10_000 });
+        expect(await line.inputValue()).toBe("Begun at the harbour");
         await line.press("Enter");
         await second.getByText("You began this for Harbour watch").first().waitFor();
         expect(rowsOf(root, "horizon-note%")).not.toContain("Begun at the harbour");

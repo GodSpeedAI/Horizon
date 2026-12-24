@@ -135,7 +135,7 @@ function focusTarget(focus: string): HTMLElement | null {
   if (focus === "composer") return document.getElementById("composer-input");
   // A case board has its own items instead of a list. There is always somewhere to go, so no box holds the keyboard.
   if (focus === "list") return document.querySelector<HTMLElement>('[data-focus="list"]') ?? document.querySelector<HTMLElement>('.board [aria-pressed="true"]') ?? document.getElementById("view-heading");
-  if (focus === "heading") return document.querySelector<HTMLElement>(".view h1");
+  if (focus === "heading") return document.querySelector<HTMLElement>(".view h1") ?? document.getElementById("view-heading");
   if (focus === "decision") return document.querySelector<HTMLElement>("#decision-preview [data-autofocus]") ?? document.getElementById("decision-preview");
   if (focus.startsWith("layer:")) return document.querySelector<HTMLElement>(`#layer-${focus.slice(6)} [data-autofocus], #layer-${focus.slice(6)} button`);
   return null;
@@ -346,7 +346,7 @@ function App() {
       if (target?.closest(".cw")) return;
       const current = latest.current;
       // These walk the list of a view. On a case the board has its own keys.
-      if (current.board !== null && ["j", "k", "Enter"].includes(event.key)) return;
+      if (current.board !== null && !event.ctrlKey && !event.metaKey && !event.altKey && ["j", "k", "Enter"].includes(event.key)) return;
       const action = resolveKey(
         { key: event.key, ctrlKey: event.ctrlKey, metaKey: event.metaKey, altKey: event.altKey, shiftKey: event.shiftKey, targetTag: target?.tagName.toLowerCase() ?? "", editable: target?.isContentEditable === true },
         { decisionCard: current.view === "decide" && (current.data?.decide.cards.some((c) => c.held === null) ?? false) },
