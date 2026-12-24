@@ -195,7 +195,7 @@ describe("#225 decode matrix: versioned reader and explicit unavailable (AC2, AC
   });
 
   test("a horizon panel payload dispatches to the existing legacy parser, labelled legacy", () => {
-    const world = { worldRef: "world:horizon@sha256:0a10c20d22ee11a184165005a553390e7a45ce0b858773e2220e442eb0cf9d2b", cognateWorldRef: "world:horizon@sha256:aa459cf9c096b8102824d5d0a0d7a3b29bbf3f2537013800c88d7e7690300a9b", projection: { objects: [], relations: [] }, objectCount: 0, relationCount: 0, unmapped: [] } as unknown as LoadedWorld;
+    const world = { worldRef: "world:horizon@sha256:01dc0671783ecf468491edd21167f72190187cdc2ac55ff68c1fb3587ce0b9cb", cognateWorldRef: "world:horizon@sha256:aa459cf9c096b8102824d5d0a0d7a3b29bbf3f2537013800c88d7e7690300a9b", projection: { objects: [], relations: [] }, objectCount: 0, relationCount: 0, unmapped: [] } as unknown as LoadedWorld;
     const doc = composeSurface(buildStructuralFrame({ frameId: "frame-225", observerRef: "os:operator:1000", world, checkpointRef: "cognate:42" }));
     const decoded = decodeSurfacePayload(doc);
     expect(decoded.kind).toBe("legacy-horizon");
@@ -365,7 +365,7 @@ describe("#225 inspector rendering (AC1, AC3, AC4, AC5)", () => {
   });
 
   test("a legacy horizon panel renders read-only through the existing parser, labelled legacy", () => {
-    const world = { worldRef: "world:horizon@sha256:0a10c20d22ee11a184165005a553390e7a45ce0b858773e2220e442eb0cf9d2b", cognateWorldRef: "world:horizon@sha256:aa459cf9c096b8102824d5d0a0d7a3b29bbf3f2537013800c88d7e7690300a9b", projection: { objects: [], relations: [] }, objectCount: 0, relationCount: 0, unmapped: [] } as unknown as LoadedWorld;
+    const world = { worldRef: "world:horizon@sha256:01dc0671783ecf468491edd21167f72190187cdc2ac55ff68c1fb3587ce0b9cb", cognateWorldRef: "world:horizon@sha256:aa459cf9c096b8102824d5d0a0d7a3b29bbf3f2537013800c88d7e7690300a9b", projection: { objects: [], relations: [] }, objectCount: 0, relationCount: 0, unmapped: [] } as unknown as LoadedWorld;
     const payload = composeSurface(buildStructuralFrame({ frameId: "frame-225", observerRef: "os:operator:1000", world, checkpointRef: "cognate:42" }));
     const entry: DeskSettlement = { state: "historic", payload };
     const html = drawInspector(deskState({ cases: [keeperCase([entry])] }), "case:case-1");

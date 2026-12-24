@@ -11,8 +11,8 @@ describe("check-world-ref", () => {
     const r = Bun.spawnSync(["bun", "run", SCRIPT, ROOT], { stdout: "pipe", stderr: "pipe", cwd: ROOT });
     expect(r.exitCode).toBe(0);
     const out = r.stdout.toString();
-    expect(out).toContain("world:horizon@sha256:0a10c20d22ee11a184165005a553390e7a45ce0b858773e2220e442eb0cf9d2b");
-    expect(out).toContain("world:horizon@sha256:a4b936deacc8ae90f2566317620a20ec9a4551831ef7e486c103b246cb6e1cbc");
+    expect(out).toContain("world:horizon@sha256:01dc0671783ecf468491edd21167f72190187cdc2ac55ff68c1fb3587ce0b9cb");
+    expect(out).toContain("world:horizon@sha256:fb613d97f9fbca0884183d04d1ecc46f0df10c46d27b38a8061b62b98058faf2");
     expect(out).toContain("@godspeedai/domainforge@0.23.0");
   });
   test("a foreign root is refused instead of borrowing this checkout's adapter", () => {

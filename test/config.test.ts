@@ -36,7 +36,7 @@ function fixture(overrides: Record<string, unknown> = {}): Record<string, unknow
     port: 4319,
     world_alias: "horizon",
     world_ref:
-      "world:horizon@sha256:0a10c20d22ee11a184165005a553390e7a45ce0b858773e2220e442eb0cf9d2b",
+      "world:horizon@sha256:01dc0671783ecf468491edd21167f72190187cdc2ac55ff68c1fb3587ce0b9cb",
     runtime_store: ".cognate/app.sqlite",
     research_command: ["uv", "run", "--project", "research", "python", "-m", "horizon_research.contract"],
     identity: { source: "os_session", operator_prefix: "os:", agent_prefix: "agent:" },

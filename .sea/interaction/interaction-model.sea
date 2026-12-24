@@ -12,6 +12,7 @@ import * as research from "./research-artifacts.sea"
 import { ProductIntegrationContract, IntegrationDisposition, ProductTargetLevel } from "./product-integration-contract.sea"
 import { StrategistProduct, StrategyEntity, PlanEntity } from "./products/strategist.sea"
 import { ResearchSubsystemProduct } from "./products/godspeed-research.sea"
+import { CaptureReference, SourceSaveConfirmation, PinnedSource, SourceSaveReceipt } from "./source-backed-work.sea"
 
 // ---------------------------------------------------------------------------
 // Closed sets (canonical, from the frozen spec)
@@ -839,6 +840,78 @@ instance inv_separate_developmental_interpretation of "InteractionInvariant" {
     invariant_id: "INV-11",
     statement: "Developmental interpretation is evaluated separately from operational settlement.",
     requirement_ref: "REQ-DEV-003",
+    evidence_class: "declared",
+    status: "active"
+}
+
+instance inv_capture_observed_by_server of "InteractionInvariant" {
+    invariant_id: "INV-13",
+    statement: "A capture used outside Workbench is the whole text of one paragraph element, 1 to 200 Unicode code points, that the operator selected and the Workbench server observed itself, bound to its owner, tenant, browser session, navigation, element and time. A selection is fresh until the page navigates or the paragraph changes, and for at most 5 minutes. A client never supplies or replaces it.",
+    requirement_ref: "REQ-SRC-001",
+    evidence_class: "declared",
+    status: "active"
+}
+
+instance inv_capture_kept_by_workbench of "InteractionInvariant" {
+    invariant_id: "INV-14",
+    statement: "Workbench keeps the capture as its own durable record with the ids of its run, browser session and capture and a digest of the exact bytes; an exact read comes from that record, never from a list of recent captures.",
+    requirement_ref: "REQ-SRC-002",
+    evidence_class: "declared",
+    status: "active"
+}
+
+instance inv_capture_credential_is_narrow of "InteractionInvariant" {
+    invariant_id: "INV-15",
+    statement: "The credential for reading a capture is revocable, belongs to one operator, tenant and paired connection, lives at most 90 days and is renewed explicitly. It opens one exact capture per request, only where owner and tenant of the capture equal its own, and every other Workbench operation refuses it.",
+    requirement_ref: "REQ-SRC-003",
+    evidence_class: "declared",
+    status: "active"
+}
+
+instance inv_source_save_is_confirmed of "InteractionInvariant" {
+    invariant_id: "INV-16",
+    statement: "A source-backed save follows an explicit confirmation of source and destination together. Operator, tenant and access to case and note are checked again at the save, and a change of any bound value voids the confirmation.",
+    requirement_ref: "REQ-SRC-004",
+    evidence_class: "declared",
+    status: "active"
+}
+
+instance inv_source_save_is_one_commit of "InteractionInvariant" {
+    invariant_id: "INV-17",
+    statement: "The note revision, its pin, placements, tags, success entry and receipt are committed together or not at all. An identical repeat returns the same receipt without a second effect; a stale revision, or the same request identity with other content, is refused.",
+    requirement_ref: "REQ-SRC-005",
+    evidence_class: "declared",
+    status: "active"
+}
+
+instance inv_receipt_holds_no_source of "InteractionInvariant" {
+    invariant_id: "INV-18",
+    statement: "A receipt holds identities, revision and outcome only. Only the operator who made the request may read it, in the same tenant and while that operator may access the destination. Every disclosure of a source is authorized at that moment.",
+    requirement_ref: "REQ-SRC-006",
+    evidence_class: "declared",
+    status: "active"
+}
+
+instance inv_pin_is_never_retargeted of "InteractionInvariant" {
+    invariant_id: "INV-19",
+    statement: "The source of a saved revision is the capture it was saved with, or is said to be unavailable. The current page never replaces it, and a writer that does not carry the pin never removes it.",
+    requirement_ref: "REQ-SRC-007",
+    evidence_class: "declared",
+    status: "active"
+}
+
+instance inv_history_survives_feature_off of "InteractionInvariant" {
+    invariant_id: "INV-20",
+    statement: "With the feature off new source-backed saves are refused, while receipts, for those authorized to read them, and revisions with their pins stay readable.",
+    requirement_ref: "REQ-SRC-008",
+    evidence_class: "declared",
+    status: "active"
+}
+
+instance inv_capture_is_untrusted_reference of "InteractionInvariant" {
+    invariant_id: "INV-21",
+    statement: "A capture is an untrusted reference: it grants no authority, is no verified finding and settles no intent, and no positive settlement rests on it before the evidence owner has verified its retention. Capturing, saving and reopening call no model.",
+    requirement_ref: "REQ-SRC-009",
     evidence_class: "declared",
     status: "active"
 }

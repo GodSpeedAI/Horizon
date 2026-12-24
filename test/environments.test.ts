@@ -117,7 +117,7 @@ device_name = "Sam's Phone"
 
 describe("environments.toml fail-closed security boundary", () => {
   const FORBIDDEN_POLICY_FIELDS = [
-    ["world_ref", "world:horizon@sha256:0a10c20d22ee11a184165005a553390e7a45ce0b858773e2220e442eb0cf9d2b"],
+    ["world_ref", "world:horizon@sha256:01dc0671783ecf468491edd21167f72190187cdc2ac55ff68c1fb3587ce0b9cb"],
     ["world_alias", "horizon"],
     ["operations", []],
     ["settlement", { launcher: ["bwrap"], close_grace_s: 30 }],
@@ -198,7 +198,7 @@ active = "remote-box"
 [environments.remote-box]
 kind = "remote"
 endpoint = "https://box.tailnet.ts.net"
-world_ref = "world:horizon@sha256:0a10c20d22ee11a184165005a553390e7a45ce0b858773e2220e442eb0cf9d2b"
+world_ref = "world:horizon@sha256:01dc0671783ecf468491edd21167f72190187cdc2ac55ff68c1fb3587ce0b9cb"
 `,
       "utf8",
     );

@@ -1,0 +1,7 @@
+$ domainforge --version
+domainforge 0.23.0
+$ domainforge validate .sea/interaction/interaction-model.sea --application --format human
+Validation succeeded: 0 violations total
+Application contract valid: 4 operation(s), 8 record(s), 23 enum(s), 33 entities
+$ python3 scripts/world-ref.py .sea/interaction/interaction-model.sea
+world:horizon@sha256:01dc0671783ecf468491edd21167f72190187cdc2ac55ff68c1fb3587ce0b9cb

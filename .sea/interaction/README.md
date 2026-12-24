@@ -11,6 +11,7 @@ Derived in T01 (topology P1) from the frozen spec
 | ---- | --------- | ---- |
 | `interaction-model.sea` | `horizon.interaction` | Canonical IDM: core entities, journeys, gates, invariants, operations, unknowns. Entry file. |
 | `research-artifacts.sea` | `horizon.research.artifacts` | J06 research artifacts and the `run_preregistered_experiment` operation. |
+| `source-backed-work.sea` | `horizon.source` | A Workbench capture used in a Desk note: reference, confirmation, pin, receipt (REQ-SRC). |
 | `product-integration-contract.sea` | `horizon.contracts` | Product join vocabulary (disposition, target level). |
 | `products/godspeed-research.sea` | `horizon.products.godspeed_research` | First-wave research-subsystem join contract. |
 | `products/strategist.sea` | `horizon.products.strategist` | First-wave Strategist join contract. |

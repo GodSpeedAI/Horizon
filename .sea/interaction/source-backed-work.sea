@@ -1,0 +1,74 @@
+@namespace "horizon.source"
+@version "1.0.0"
+@owner "GodSpeed AI"
+@profile "default"
+
+// A passage observed in Workbench and used in a Desk note (REQ-SRC-001..009).
+// Workbench owns the capture: its text, address and title stay there and are
+// read again, with authorization, each time they are shown. Horizon owns the
+// note revision, the pin and the receipt. None of these grants authority or
+// counts as a verified finding; SEA-Forge, Gauntlet and RealityTrace keep
+// their decisions.
+
+// Why a source can or cannot be shown now. It never changes the pin.
+enum SourceReadState {
+    available = "available",
+    expired = "expired",
+    revoked = "revoked",
+    not_permitted = "not_permitted",
+    unreachable = "unreachable",
+    missing = "missing",
+    digest_mismatch = "digest_mismatch",
+}
+
+enum SourceSaveOutcome {
+    saved = "saved",
+    refused = "refused",
+}
+
+// Reference to one capture that Workbench keeps. Identities and digest only.
+export entity "CaptureReference" {
+    key capture_ref: string (min_length 1)
+    recording_run_ref: string
+    browser_session_ref: string
+    content_digest: string
+    owner_ref: string
+    tenant_ref: string
+    observed_at: timestamp
+}
+
+// What the operator confirmed. A change of any bound value voids it.
+export entity "SourceSaveConfirmation" {
+    key request_ref: string (min_length 1)
+    operator_ref: string
+    tenant_ref: string
+    case_ref: string
+    note_ref: string
+    creates_note: bool
+    expected_revision: string optional
+    capture_ref: ref<CaptureReference>
+    content_digest: string
+    confirmed_at: timestamp
+}
+
+// The source one saved revision was written with. Later revisions and later
+// states of the page never retarget it.
+export entity "PinnedSource" {
+    key pin_ref: string (min_length 1)
+    note_ref: string
+    note_revision: string
+    capture_ref: ref<CaptureReference>
+    content_digest: string
+}
+
+// Outcome of one request. No source text, address or title.
+export entity "SourceSaveReceipt" {
+    key request_ref: string (min_length 1)
+    operator_ref: string
+    tenant_ref: string
+    case_ref: string
+    note_ref: string
+    note_revision: string optional
+    outcome: SourceSaveOutcome
+    recorded_at: timestamp
+}

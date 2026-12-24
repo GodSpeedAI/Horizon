@@ -16,7 +16,7 @@ import {
   type PaymentView,
 } from "../../src/domain/navigation.ts";
 
-export const WORLD = "world:horizon@sha256:0a10c20d22ee11a184165005a553390e7a45ce0b858773e2220e442eb0cf9d2b";
+export const WORLD = "world:horizon@sha256:01dc0671783ecf468491edd21167f72190187cdc2ac55ff68c1fb3587ce0b9cb";
 export const CHECKPOINT = "cognate:projection@1";
 export const OBSERVER = "os:operator:1000";
 export const TENANT = "tenant:godspeed";
