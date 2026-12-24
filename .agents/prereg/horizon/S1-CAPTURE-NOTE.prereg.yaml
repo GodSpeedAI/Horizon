@@ -4,9 +4,9 @@ preregistration:
   title: "Save and reopen a Workbench capture from a Desk note"
   recorded_at: "2026-12-23"
   recorded_before_artifacts: true
-  revision: 2
+  revision: 3
   revised_at: "2026-12-24"
-  status: "revision 2. Trial runs were made while the command was written; none of them counts. A run counts when both checkouts are clean and at the commits its own evidence names."
+  status: "revision 3. Trial runs were made while the command was written; none of them counts. A run counts when both checkouts are clean and at the commits its own evidence names."
 
   claim: >-
     One operator can keep one paragraph from a page in Workbench, save it into one note on an existing Desk case through the
@@ -62,7 +62,7 @@ preregistration:
     - "In all four runs one confirmation showed source and destination together before the save, and the stored save names exactly what was confirmed."
     - "Opening the live page is a control of its own; using it changes no pin and no note."
     - "Read from both stores after the restarts: for each successful save one new revision, one pin, one activity entry and one receipt, on the chosen case. A create run has one such save, an edit run two."
-    - "At least 20 later captures were made and the capture is shown to be gone from the recent list before it is reopened."
+    - "At least 20 later captures were made and it is shown that Workbench neither holds nor shows the linked capture before it is reopened. (Revision 3: Workbench keeps no list of captures, it holds the newest one. Written before any run that counts.)"
     - "The reopened record equals the owner's original record in ids and bytes. The run computes the digest again from those bytes; it does not compare two reported digests."
     - "In the edit runs, after the restarts, each of the two linked revisions opens its own capture, by id and by bytes."
     - "The two create runs store the same shape as each other, and so do the two edit runs."

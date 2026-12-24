@@ -549,6 +549,7 @@ function App() {
       },
     },
     source: {
+      presenting: ui.data?.status.presenting === true,
       prepare: (draft) => sourceCall("prepare", draft),
       save: async (confirmation_id, draft) => {
         const answer = await sourceCall<{ receipt: SourceReceipt; note: NoteView }>("save", { confirmation_id, draft });

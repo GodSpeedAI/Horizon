@@ -4,7 +4,8 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createMemoryStore } from "@godspeedai/cognate-store-memory";
-import { captureKeyPath, noteDeskOwner, ownsCaptureKey, readCapture as read } from "../src/adapters/capture.ts";
+import { captureKeyPath, keepsToItself, noteDeskOwner, ownsCaptureKey, readCapture as read } from "../src/adapters/capture.ts";
+import { whileShown } from "../src/capabilities/source-notes.ts";
 import { contentDigest, type PinnedSource } from "../src/domain/source.ts";
 
 const root = mkdtempSync(join(tmpdir(), "desk-source-"));
@@ -79,4 +80,16 @@ test("the first start that records the owner trusts no older key when the store 
     expect(await ownsCaptureKey(fresh, me, written)).toBe(trusted);
     expect(await ownsCaptureKey(fresh, me, 3_000)).toBe(true);
   }
+});
+
+test("the key goes out only encrypted, or without leaving this computer", () => {
+  for (const url of ["http://127.0.0.1:3290", "http://localhost:3290", "http://[::1]:3290", "https://workbench.example"]) expect(keepsToItself(new URL(url))).toBe(true);
+  for (const url of ["http://192.168.1.4:3290", "http://workbench.example", "http://127.0.0.1.example", "http://localhost.example"]) expect(keepsToItself(new URL(url))).toBe(false);
+});
+
+test("a source asked for before presenting began is not given after it", async () => {
+  let presenting = false;
+  const mayShow = async (): Promise<void> => { if (presenting) throw new Error("presenting"); };
+  expect(await whileShown(mayShow, async () => "words")).toBe("words");
+  await expect(whileShown(mayShow, async () => { presenting = true; return "words"; })).rejects.toThrow("presenting");
 });

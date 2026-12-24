@@ -112,7 +112,7 @@ import { listLabels, putLabel, type RunLabel } from "./capabilities/labels.ts";
 import { CASE_COLLECTION, presentingOn, setPresenting, UI_STATE_COLLECTION } from "./capabilities/workspace-records.ts";
 import { noteDeskOwner, ownsCaptureKey, readCapture } from "./adapters/capture.ts";
 import { SOURCE_WORDS, type ReadSource } from "./domain/source.ts";
-import { commitSourceSave, openSource, prepareSourceSave, readReceipt, type SourcePorts } from "./capabilities/source-notes.ts";
+import { commitSourceSave, openSource, whileShown, prepareSourceSave, readReceipt, type SourcePorts } from "./capabilities/source-notes.ts";
 import { NoteRefused, getNote, listCase, listDay, listDays, listTags, noteHistory, saveNote, search as searchNotes, type Who } from "./capabilities/notes.ts";
 import { assign as assignToAgent, assignmentApprovalOf, assignmentId, closeWorkshop, retryStep, type AssignRequest, delegateWorkshopAccess, delegatedHandoffConfigured, deriveCaseHandoff, forwardedTraceparent, handOffDelegatedStep, keyState, workshopAccess, workshopKeyToken, type Access } from "./adapters/workshop.ts";
 import { refused as attemptRefused, requestIdFor } from "./adapters/request-id.ts";
@@ -4840,7 +4840,7 @@ export async function createApplication(
             return discarded.ok ? presentedJson({ ok: true, row: discarded.row }, { "cache-control": "no-store" }) : Response.json({ ok: false, message: discarded.message }, { status: discarded.status, headers: { "cache-control": "no-store" } });
           }
           if (url.pathname === "/desk/note" && request.method === "POST") return deskSaveNote(request);
-          if (url.pathname === "/desk/source/prepare" && request.method === "POST") return deskSource(request, async (body) => (await sourceMayShow(), { preview: await prepareSourceSave(sourcePorts(), body) }));
+          if (url.pathname === "/desk/source/prepare" && request.method === "POST") return deskSource(request, async (body) => ({ preview: await whileShown(sourceMayShow, () => prepareSourceSave(sourcePorts(), body)) }));
           if (url.pathname === "/desk/source/save" && request.method === "POST") {
             return deskSource(request, async (body) => {
               const { receipt, note } = await commitSourceSave(sourcePorts(), body);
@@ -4849,8 +4849,7 @@ export async function createApplication(
           }
           if (url.pathname === "/desk/source/open" && request.method === "POST") {
             return deskSource(request, async (body) => {
-              await sourceMayShow();
-              const read = await openSource(sourcePorts(), body);
+              const read = await whileShown(sourceMayShow, () => openSource(sourcePorts(), body));
               return read.ok ? { source: read.source } : { ok: false, message: SOURCE_WORDS[read.reason] };
             });
           }

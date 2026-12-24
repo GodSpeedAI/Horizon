@@ -58,10 +58,14 @@ export async function ownsCaptureKey(store: DurableStore, who: Who, writtenAt: n
   return owner !== undefined && same(who, owner) && writtenAt >= Number(owner.since);
 }
 
+/** The key and the words go out only encrypted, or without leaving this computer. */
+export const keepsToItself = (url: URL): boolean => url.protocol === "https:" || url.hostname === "localhost" || url.hostname === "[::1]" || /^127(\.\d{1,3}){3}$/.test(url.hostname);
+
 export async function readCapture(config: WorkshopConfig | undefined, pin: PinnedSource, mayUse: (writtenAt: number) => Promise<boolean>, timeoutMs = 5_000): Promise<SourceRead> {
   const key = config === undefined ? null : readKey(captureKeyPath(config));
   if (config === undefined || key === null) return { ok: false, reason: "not_connected" };
   if (!(await mayUse(key.writtenAt))) return { ok: false, reason: "not_connected" };
+  if (!keepsToItself(new URL(config.url))) return { ok: false, reason: "not_connected" };
   let response: Response;
   let body: unknown;
   try {

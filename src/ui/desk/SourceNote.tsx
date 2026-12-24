@@ -3,7 +3,7 @@
  * A note with a source: one paragraph kept in Workbench (REQ-SRC-004, REQ-SRC-007). The person sees source and
  * destination together and confirms them; the source of a saved wording is opened again only on request.
  */
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { SourcePreview, SourceReceipt } from "../../capabilities/source-notes.ts";
 import type { NoteView } from "../../capabilities/notes.ts";
 import type { SourceContent } from "../../domain/source.ts";
@@ -19,6 +19,8 @@ export interface SourceDraft {
 }
 type Refused = { readonly ok: false; readonly message: string };
 export interface SourceIo {
+  /** While presenting, no source is on the screen, also not one opened before. */
+  readonly presenting: boolean;
   readonly prepare: (draft: SourceDraft) => Promise<{ readonly ok: true; readonly preview: SourcePreview } | Refused>;
   readonly save: (requestId: string, draft: SourceDraft) => Promise<{ readonly ok: true; readonly receipt: SourceReceipt; readonly note: NoteView } | Refused>;
   readonly open: (noteId: string, rev: number) => Promise<{ readonly ok: true; readonly source: SourceContent } | Refused>;
@@ -43,17 +45,23 @@ function SourceWords({ source }: { readonly source: SourceContent }): ReactNode 
   );
 }
 
+const WHILE_PRESENTING = "You are presenting, so sources are not shown.";
+
 /** The source of one saved wording. Nothing is asked of Workbench until the person opens it. */
 export function SavedSource({ note, rev, io }: { readonly note: Pick<NoteView, "note_id">; readonly rev: number; readonly io: SourceIo }): ReactNode {
   const [shown, setShown] = useState<{ readonly source: SourceContent } | { readonly message: string } | "asking" | null>(null);
+  const presenting = useRef(io.presenting);
+  presenting.current = io.presenting;
+  useEffect(() => { if (io.presenting) setShown(null); }, [io.presenting]);
   const open = async (): Promise<void> => {
     setShown("asking");
     const answer = await io.open(note.note_id, rev);
+    if (presenting.current) return setShown({ message: WHILE_PRESENTING });
     setShown(answer.ok ? { source: answer.source } : { message: answer.message });
   };
   return (
     <section className="saved-source" aria-label="Source of this wording" data-source-rev={rev}>
-      {shown !== null && shown !== "asking" && "source" in shown ? <SourceWords source={shown.source} /> : <p>Saved with a source from Workbench.</p>}
+      {!io.presenting && shown !== null && shown !== "asking" && "source" in shown ? <SourceWords source={shown.source} /> : <p>Saved with a source from Workbench.</p>}
       {shown !== null && shown !== "asking" && "message" in shown ? <p role="status">Source not available. {shown.message}</p> : null}
       <button type="button" disabled={shown === "asking"} onClick={() => void open()}>
         {shown === null || shown === "asking" ? "Open the source" : "Open the source again"}
@@ -97,7 +105,7 @@ export function SourceNoteForm({ io, note: current, cases, onDone }: { readonly 
     return (
       <form className="note-editor" aria-label="Confirm the source and the note" data-source-confirm onSubmit={(event) => { event.preventDefault(); void save(); }}>
         <h4>Source</h4>
-        <SourceWords source={preview.source} />
+        {io.presenting ? <p role="status">{WHILE_PRESENTING} Go back, or stop presenting to see what you confirm.</p> : <SourceWords source={preview.source} />}
         <h4>Goes to</h4>
         <p>
           Case: <strong dir="auto">{preview.destination.case_title}</strong>
@@ -109,7 +117,7 @@ export function SourceNoteForm({ io, note: current, cases, onDone }: { readonly 
         <h4>Your words</h4>
         <p className="source-note-words" dir="auto">{draft.body}</p>
         <p className="row">
-          <button type="submit" className="primary" disabled={busy} autoFocus>Save with this source</button>
+          <button type="submit" className="primary" disabled={busy || io.presenting} autoFocus>Save with this source</button>
           <button type="button" disabled={busy} onClick={() => { setConfirming(null); setMessage(null); }}>Back</button>
         </p>
         {message ? <p role="alert">{message}</p> : null}

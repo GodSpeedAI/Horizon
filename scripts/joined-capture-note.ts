@@ -316,6 +316,9 @@ async function run(browser: Browser, dirs: { workbench: string; horizon: string;
     const later = new Hand(wbPage, "keyboard");
     let at = mode === "pointer" ? (kind === "edit" ? 1 : 0) : kind === "edit" ? 1 : 0;
     for (let i = 0; i < LATER; i += 1) { await capture(2 + i, at, `number ${i + 1}.`, later); at = 2 + i; }
+    // Workbench lists no captures: it holds the newest one. What was linked is neither held nor shown any more.
+    const shownNow = `${await reference.inputValue()}\n${await wbPage.content()}`;
+    check("after the later captures Workbench neither holds nor shows a linked one", LATER >= 20 && [first, second].every((one) => one === "" || !shownNow.includes(one)));
     drifted = true;
     await wbPage.close();
     await desk.page.close();
@@ -472,9 +475,10 @@ try {
     const bad = result.checks.filter((one) => !one.ok).length;
     failed += bad;
     const shape = JSON.stringify(result.shape);
-    if ((shapes[kind] ??= shape) !== shape) { failed += 1; console.log(`  ${kind}: the pointer run and the keyboard run stored different shapes`); }
+    const sameShape = (shapes[kind] ??= shape) === shape;
+    if (!sameShape) { failed += 1; console.log(`  ${kind}: the pointer run and the keyboard run stored different shapes`); }
     // Names and outcomes only: what a failed check saw stays in the run's own folder.
-    writeFileSync(join(out, `${name}.json`), `${JSON.stringify({ run: name, ran_at: new Date().toISOString(), builds: manifest, paragraph_sha256: sha(PARAGRAPH), checks: result.checks.map(({ name: what, ok }) => ({ check: what, ok })), comparison: result.comparison }, null, 2)}\n`);
+    writeFileSync(join(out, `${name}.json`), `${JSON.stringify({ run: name, ran_at: new Date().toISOString(), passed: bad === 0 && sameShape, clean: [manifest.workbench, manifest.horizon, manifest.baseline_horizon].every((one) => one.clean), same_shape: sameShape, builds: manifest, paragraph_sha256: sha(PARAGRAPH), checks: result.checks.map(({ name: what, ok }) => ({ check: what, ok })), comparison: result.comparison }, null, 2)}\n`);
     console.log(`${name}: ${result.checks.length - bad} of ${result.checks.length} checks hold; linked ${JSON.stringify(result.comparison.linked)}, by hand ${JSON.stringify(result.comparison.manual)}`);
   }
 } finally {

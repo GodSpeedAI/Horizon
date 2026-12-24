@@ -208,3 +208,11 @@ export async function openSource(ports: SourcePorts, input: unknown): Promise<So
   if (open.every((found) => found === null)) throw new NoteRefused("This note is not on a case you can open, so its source is not shown.");
   return ports.read(note.source);
 }
+
+/** Gives an answer that holds a source only when it may be shown before and after the asking: presenting may begin in between. */
+export async function whileShown<T>(mayShow: () => Promise<void>, ask: () => Promise<T>): Promise<T> {
+  await mayShow();
+  const answer = await ask();
+  await mayShow();
+  return answer;
+}
