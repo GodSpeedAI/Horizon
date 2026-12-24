@@ -69,6 +69,8 @@ export async function press(page: Page, mode: "pointer" | "keyboard", target: Lo
     if (await page.evaluate(() => document.activeElement?.closest('form[aria-label="Composer"]') !== null && document.activeElement?.tagName === "TEXTAREA")) {
       // F6 goes on to Details, for what lies there.
       await page.keyboard.press((await target.evaluate((el) => el.closest("#secondary") !== null)) ? "F6" : "Escape");
+      // While the box still has the focus, Tab would change its mode instead.
+      await page.waitForFunction(() => document.activeElement?.tagName !== "TEXTAREA", undefined, { timeout: 5_000 });
     }
     // Towards the control: it lies before or after the focus.
     const back = await target.evaluate((el) => document.activeElement !== document.body && (el.compareDocumentPosition(document.activeElement!) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);

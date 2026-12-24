@@ -183,7 +183,8 @@ describe.skipIf(binary === null)("the expanding conversation", () => {
           expect(await box.inputValue()).toBe("A draft for later");
           return modeNow();
         };
-        const write = await modeNow();
+        const write = "Write";
+        expect(await modeNow()).toBe(write);
         const seen = [await nextMode()];
         while (seen.at(-1) !== write && seen.length < 9) seen.push(await nextMode());
         expect(seen.at(-1)).toBe(write);
