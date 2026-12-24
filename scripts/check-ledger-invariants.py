@@ -29,6 +29,7 @@ SEA_FILES = (
     ".sea/interaction/interaction-model.sea",
     ".sea/interaction/research-artifacts.sea",
     ".sea/interaction/product-integration-contract.sea",
+    ".sea/interaction/source-backed-work.sea",
 )
 DEFAULT_LEDGER = "requirements/ledger.yaml"
 INSTANCE = re.compile(r'instance\s+\w+\s+of\s+"InteractionInvariant"\s*\{')

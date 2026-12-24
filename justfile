@@ -1,7 +1,7 @@
 set shell := ["bash", "-uc"]
 
 domainforge_bin := env_var_or_default("DOMAINFORGE_BIN", "../domainforge/target/release/domainforge")
-world_ref := "world:horizon@sha256:0a10c20d22ee11a184165005a553390e7a45ce0b858773e2220e442eb0cf9d2b"
+world_ref := "world:horizon@sha256:75d49987f09a462b79d40c320e1b949e6a2b2e30fde74c8fb6325c5efa898110"
 
 default:
     @just --list

@@ -33,7 +33,7 @@ if (rootRealpath === undefined || rootRealpath !== realpathSync(checkoutRoot)) {
 }
 
 const EXPECTED_COGNATE_WORLD_REF =
-  "world:horizon@sha256:a4b936deacc8ae90f2566317620a20ec9a4551831ef7e486c103b246cb6e1cbc";
+  "world:horizon@sha256:f83564dbce332177c4dccf2da4d3bd9b0b8ed6c517313abb93f04b66cfa325c4";
 const EXPECTED_DOMAINFORGE_VERSION = "0.23.0";
 const REMEDIATION = "bump the Cognate pin / DomainForge binding in lockstep (DF 0.23.0, SEA-Forge 0.7.0)";
 

@@ -1,7 +1,7 @@
 # Horizon requirement ledger (generated) — see scripts/gen-requirement-ledger.py
 ledger_version: 1
 project: Horizon
-freeze_hash: sha256:06ec5946c816d9677671573a538a64e9ed777500c207bd399dc5ca4481d19c19
+freeze_hash: sha256:c43a904c8cdb27a96a25e4920f8ad8def9cdabc53c3645e0bff1353c42729f17
 generated_from:
   spec: .agents/specs/horizon.agent.spec.yaml
   spec_sha256: f854e2c73e4f3e11e2525fb7fd805008f35e3c05aa0cef81c96df55226386c10
@@ -11,6 +11,7 @@ generated_from:
   - .sea/interaction/interaction-model.sea
   - .sea/interaction/research-artifacts.sea
   - .sea/interaction/product-integration-contract.sea
+  - .sea/interaction/source-backed-work.sea
   policy: scripts/ledger-policy.yaml
   policy_sha256: d6bbef5e78c6c856878ee9b2143d3f08eb892877c8947616868acf05f033e0d5
   generator: scripts/gen-requirement-ledger.py
@@ -3093,10 +3094,10 @@ requirements:
     section: $.core_behavior_requirements.source_backed_work[0]
     digest: sha256:f854e2c73e4f3e11e2525fb7fd805008f35e3c05aa0cef81c96df55226386c10
   semantic_binding:
-    entity: OperationRecord
-    entity_source: .sea/interaction/interaction-model.sea
-    invariant: a source is pinned by the recorded save and authorized on every read; it carries no authority
-    invariant_source: family
+    entity: PinnedSource
+    entity_source: .sea/interaction/source-backed-work.sea
+    invariant: A capture used outside Workbench is one complete paragraph the Workbench server observed itself, bound to its owner, tenant and place of observation; a client never supplies or replaces it.
+    invariant_source: sea:INV-13
     additional_invariants: []
   acceptance:
   - AC-SRC-001-01
@@ -3125,10 +3126,10 @@ requirements:
     section: $.core_behavior_requirements.source_backed_work[1]
     digest: sha256:f854e2c73e4f3e11e2525fb7fd805008f35e3c05aa0cef81c96df55226386c10
   semantic_binding:
-    entity: OperationRecord
-    entity_source: .sea/interaction/interaction-model.sea
-    invariant: a source is pinned by the recorded save and authorized on every read; it carries no authority
-    invariant_source: family
+    entity: PinnedSource
+    entity_source: .sea/interaction/source-backed-work.sea
+    invariant: Workbench keeps the capture as its own durable record; an exact read comes from that record by its ids and digest.
+    invariant_source: sea:INV-14
     additional_invariants: []
   acceptance:
   - AC-SRC-002-01
@@ -3157,10 +3158,10 @@ requirements:
     section: $.core_behavior_requirements.source_backed_work[2]
     digest: sha256:f854e2c73e4f3e11e2525fb7fd805008f35e3c05aa0cef81c96df55226386c10
   semantic_binding:
-    entity: OperationRecord
-    entity_source: .sea/interaction/interaction-model.sea
-    invariant: a source is pinned by the recorded save and authorized on every read; it carries no authority
-    invariant_source: family
+    entity: PinnedSource
+    entity_source: .sea/interaction/source-backed-work.sea
+    invariant: The credential for reading a capture opens one exact capture per request for its own operator, tenant and connection, and nothing else in Workbench.
+    invariant_source: sea:INV-15
     additional_invariants: []
   acceptance:
   - AC-SRC-003-01
@@ -3189,10 +3190,10 @@ requirements:
     section: $.core_behavior_requirements.source_backed_work[3]
     digest: sha256:f854e2c73e4f3e11e2525fb7fd805008f35e3c05aa0cef81c96df55226386c10
   semantic_binding:
-    entity: OperationRecord
-    entity_source: .sea/interaction/interaction-model.sea
-    invariant: a source is pinned by the recorded save and authorized on every read; it carries no authority
-    invariant_source: family
+    entity: PinnedSource
+    entity_source: .sea/interaction/source-backed-work.sea
+    invariant: A source-backed save follows an explicit confirmation of source and destination; a change of any bound value voids the confirmation.
+    invariant_source: sea:INV-16
     additional_invariants: []
   acceptance:
   - AC-SRC-004-01
@@ -3221,10 +3222,10 @@ requirements:
     section: $.core_behavior_requirements.source_backed_work[4]
     digest: sha256:f854e2c73e4f3e11e2525fb7fd805008f35e3c05aa0cef81c96df55226386c10
   semantic_binding:
-    entity: OperationRecord
-    entity_source: .sea/interaction/interaction-model.sea
-    invariant: a source is pinned by the recorded save and authorized on every read; it carries no authority
-    invariant_source: family
+    entity: PinnedSource
+    entity_source: .sea/interaction/source-backed-work.sea
+    invariant: The note revision, its pin, placements, tags, success entry and receipt are committed together or not at all, and an identical repeat has no second effect.
+    invariant_source: sea:INV-17
     additional_invariants: []
   acceptance:
   - AC-SRC-005-01
@@ -3253,10 +3254,10 @@ requirements:
     section: $.core_behavior_requirements.source_backed_work[5]
     digest: sha256:f854e2c73e4f3e11e2525fb7fd805008f35e3c05aa0cef81c96df55226386c10
   semantic_binding:
-    entity: OperationRecord
-    entity_source: .sea/interaction/interaction-model.sea
-    invariant: a source is pinned by the recorded save and authorized on every read; it carries no authority
-    invariant_source: family
+    entity: PinnedSource
+    entity_source: .sea/interaction/source-backed-work.sea
+    invariant: A receipt holds identities, revision and outcome only, and every disclosure of a source is authorized at that moment.
+    invariant_source: sea:INV-18
     additional_invariants: []
   acceptance:
   - AC-SRC-006-01
@@ -3285,10 +3286,10 @@ requirements:
     section: $.core_behavior_requirements.source_backed_work[6]
     digest: sha256:f854e2c73e4f3e11e2525fb7fd805008f35e3c05aa0cef81c96df55226386c10
   semantic_binding:
-    entity: OperationRecord
-    entity_source: .sea/interaction/interaction-model.sea
-    invariant: a source is pinned by the recorded save and authorized on every read; it carries no authority
-    invariant_source: family
+    entity: PinnedSource
+    entity_source: .sea/interaction/source-backed-work.sea
+    invariant: The source of a saved revision is the capture it was saved with, or is said to be unavailable; the current page never replaces it.
+    invariant_source: sea:INV-19
     additional_invariants: []
   acceptance:
   - AC-SRC-007-01
@@ -3317,10 +3318,10 @@ requirements:
     section: $.core_behavior_requirements.source_backed_work[7]
     digest: sha256:f854e2c73e4f3e11e2525fb7fd805008f35e3c05aa0cef81c96df55226386c10
   semantic_binding:
-    entity: OperationRecord
-    entity_source: .sea/interaction/interaction-model.sea
-    invariant: a source is pinned by the recorded save and authorized on every read; it carries no authority
-    invariant_source: family
+    entity: PinnedSource
+    entity_source: .sea/interaction/source-backed-work.sea
+    invariant: With the feature off new source-backed saves are refused while receipts, revisions and pins stay readable.
+    invariant_source: sea:INV-20
     additional_invariants: []
   acceptance:
   - AC-SRC-008-01
@@ -3349,10 +3350,10 @@ requirements:
     section: $.core_behavior_requirements.source_backed_work[8]
     digest: sha256:f854e2c73e4f3e11e2525fb7fd805008f35e3c05aa0cef81c96df55226386c10
   semantic_binding:
-    entity: OperationRecord
-    entity_source: .sea/interaction/interaction-model.sea
-    invariant: a source is pinned by the recorded save and authorized on every read; it carries no authority
-    invariant_source: family
+    entity: PinnedSource
+    entity_source: .sea/interaction/source-backed-work.sea
+    invariant: 'A capture is an untrusted reference: it grants no authority, is no verified finding and settles no intent.'
+    invariant_source: sea:INV-21
     additional_invariants: []
   acceptance:
   - AC-SRC-009-01

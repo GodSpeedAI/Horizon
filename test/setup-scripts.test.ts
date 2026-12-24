@@ -86,6 +86,17 @@ describe("setup-init", () => {
     expect(JSON.parse(readFileSync(m.marker, "utf8")).createdAt).toBe(marker.createdAt);
   });
 
+  test("setup-init again moves an older model pin to this version's and keeps the operator's own changes", async () => {
+    await capture(runInit, ["--setup", "testing"]);
+    const m = testing();
+    const shipped = readFileSync(m.config, "utf8");
+    const older = shipped.replace(/^world_ref = .*$/m, `world_ref = "world:horizon@sha256:${"1".repeat(64)}"`).replace("port = 4339", "port = 4999");
+    expect(older).not.toBe(shipped);
+    writeFileSync(m.config, older);
+    expect((await capture(runInit, ["--setup", "testing"])).code).toBe(0);
+    expect(readFileSync(m.config, "utf8")).toBe(shipped.replace("port = 4339", "port = 4999"));
+  });
+
   test("setup-env prints shell-quoted KEY=VALUE lines", async () => {
     const result = await capture(runEnv, ["testing", "--service", "workbench"]);
     expect(result.code).toBe(0);

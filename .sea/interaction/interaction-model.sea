@@ -12,6 +12,7 @@ import * as research from "./research-artifacts.sea"
 import { ProductIntegrationContract, IntegrationDisposition, ProductTargetLevel } from "./product-integration-contract.sea"
 import { StrategistProduct, StrategyEntity, PlanEntity } from "./products/strategist.sea"
 import { ResearchSubsystemProduct } from "./products/godspeed-research.sea"
+import { CaptureReference, SourceSaveConfirmation, PinnedSource, SourceSaveReceipt } from "./source-backed-work.sea"
 
 // ---------------------------------------------------------------------------
 // Closed sets (canonical, from the frozen spec)
@@ -839,6 +840,78 @@ instance inv_separate_developmental_interpretation of "InteractionInvariant" {
     invariant_id: "INV-11",
     statement: "Developmental interpretation is evaluated separately from operational settlement.",
     requirement_ref: "REQ-DEV-003",
+    evidence_class: "declared",
+    status: "active"
+}
+
+instance inv_capture_observed_by_server of "InteractionInvariant" {
+    invariant_id: "INV-13",
+    statement: "A capture used outside Workbench is one complete paragraph the Workbench server observed itself, bound to its owner, tenant and place of observation; a client never supplies or replaces it.",
+    requirement_ref: "REQ-SRC-001",
+    evidence_class: "declared",
+    status: "active"
+}
+
+instance inv_capture_kept_by_workbench of "InteractionInvariant" {
+    invariant_id: "INV-14",
+    statement: "Workbench keeps the capture as its own durable record; an exact read comes from that record by its ids and digest.",
+    requirement_ref: "REQ-SRC-002",
+    evidence_class: "declared",
+    status: "active"
+}
+
+instance inv_capture_credential_is_narrow of "InteractionInvariant" {
+    invariant_id: "INV-15",
+    statement: "The credential for reading a capture opens one exact capture per request for its own operator, tenant and connection, and nothing else in Workbench.",
+    requirement_ref: "REQ-SRC-003",
+    evidence_class: "declared",
+    status: "active"
+}
+
+instance inv_source_save_is_confirmed of "InteractionInvariant" {
+    invariant_id: "INV-16",
+    statement: "A source-backed save follows an explicit confirmation of source and destination; a change of any bound value voids the confirmation.",
+    requirement_ref: "REQ-SRC-004",
+    evidence_class: "declared",
+    status: "active"
+}
+
+instance inv_source_save_is_one_commit of "InteractionInvariant" {
+    invariant_id: "INV-17",
+    statement: "The note revision, its pin, placements, tags, success entry and receipt are committed together or not at all, and an identical repeat has no second effect.",
+    requirement_ref: "REQ-SRC-005",
+    evidence_class: "declared",
+    status: "active"
+}
+
+instance inv_receipt_holds_no_source of "InteractionInvariant" {
+    invariant_id: "INV-18",
+    statement: "A receipt holds identities, revision and outcome only, and every disclosure of a source is authorized at that moment.",
+    requirement_ref: "REQ-SRC-006",
+    evidence_class: "declared",
+    status: "active"
+}
+
+instance inv_pin_is_never_retargeted of "InteractionInvariant" {
+    invariant_id: "INV-19",
+    statement: "The source of a saved revision is the capture it was saved with, or is said to be unavailable; the current page never replaces it.",
+    requirement_ref: "REQ-SRC-007",
+    evidence_class: "declared",
+    status: "active"
+}
+
+instance inv_history_survives_feature_off of "InteractionInvariant" {
+    invariant_id: "INV-20",
+    statement: "With the feature off new source-backed saves are refused while receipts, revisions and pins stay readable.",
+    requirement_ref: "REQ-SRC-008",
+    evidence_class: "declared",
+    status: "active"
+}
+
+instance inv_capture_is_untrusted_reference of "InteractionInvariant" {
+    invariant_id: "INV-21",
+    statement: "A capture is an untrusted reference: it grants no authority, is no verified finding and settles no intent.",
+    requirement_ref: "REQ-SRC-009",
     evidence_class: "declared",
     status: "active"
 }

@@ -51,8 +51,7 @@ ENTITY_BY_PREFIX = {
     "DEV": "ExperimentRun",
     "RES": "ExperimentRun",
     "CMP": "CandidateRevision",
-    # Until T24 models the capture reference and the pinned source, the recorded save stands for them.
-    "SRC": "OperationRecord",
+    "SRC": "PinnedSource",
     "DESK": "NavigationFrame",
 }
 
@@ -304,6 +303,7 @@ SEA_FILES = (
     ".sea/interaction/interaction-model.sea",
     ".sea/interaction/research-artifacts.sea",
     ".sea/interaction/product-integration-contract.sea",
+    ".sea/interaction/source-backed-work.sea",
 )
 
 ENTITY_RE = re.compile(r'^(?:export )?entity\s+"([^"]+)"')
