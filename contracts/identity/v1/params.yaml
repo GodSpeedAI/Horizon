@@ -84,6 +84,8 @@ operation_specific:
   horizon.arrangement.read: params.horizon_arrangement_read
   horizon.source.open: params.horizon_source_open
   horizon.source.receipt: params.horizon_source_receipt
+  horizon.disclosure.read: params.horizon_disclosure_read
+  horizon.disclosure.preview: params.horizon_disclosure_preview
   horizon.lesson.read: params.horizon_lesson_read
   session.read: params.session_read
   horizon.surface.read: params.horizon_surface_read
@@ -96,6 +98,7 @@ operation_specific:
   horizon.connection.remove: params.horizon_connection_remove
   horizon.source.prepare: params.horizon_source_prepare
   horizon.source.save: params.horizon_source_save
+  horizon.disclosure.send: params.horizon_disclosure_send
   horizon.draft.save: params.horizon_draft_save
   horizon.conversation.discard: params.horizon_conversation_discard
   horizon.case.open: params.horizon_case_open
@@ -1010,6 +1013,43 @@ schemas:
       - { name: confirmation_id, type: string }
     rule: >-
       Names one confirmed save of the caller's own.
+  params.horizon_disclosure_read:
+    rule: >-
+      Takes no parameter. Reports whether Workbench exposes permitted isolated disclosure recipients.
+  params.horizon_disclosure_preview:
+    fields:
+      - { name: mode, type: string, enum: ["ask", "check_connection"] }
+      - { name: case_ref, type: string }
+      - { name: question, type: string }
+      - { name: connection_id, type: string, optional: true }
+      - { name: expected_rev, type: integer, optional: true }
+      - { name: first_now, type: integer, optional: true }
+      - { name: second_now, type: integer, optional: true }
+      - { name: note_ids, type: string_array, optional: true }
+      - { name: provider_id, type: string, optional: true }
+      - { name: model, type: string, optional: true }
+    rule: >-
+      Resolves the explicitly selected notes or connection and names the permitted Workbench recipient,
+      returning a confirmation digest bound to both without calling any model.
+  params.horizon_disclosure_send:
+    fields:
+      - { name: disclosure_id, type: string }
+      - { name: mode, type: string, enum: ["ask", "check_connection"] }
+      - { name: case_ref, type: string }
+      - { name: question, type: string }
+      - { name: connection_id, type: string, optional: true }
+      - { name: expected_rev, type: integer, optional: true }
+      - { name: first_now, type: integer, optional: true }
+      - { name: second_now, type: integer, optional: true }
+      - { name: note_ids, type: string_array, optional: true }
+      - { name: provider_id, type: string }
+      - { name: model, type: string }
+      - { name: base_url_origin, type: string }
+      - { name: confirmation_digest, type: string }
+      - { name: confirmed_at, type: string }
+    rule: >-
+      Revalidates the exact selection, live permitted recipient, and confirmation digest before calling
+      Workbench's isolated single-call disclosure endpoint and recording a word-free activity row.
   params.horizon_notebook_save:
     fields:
       - { name: name, type: string }

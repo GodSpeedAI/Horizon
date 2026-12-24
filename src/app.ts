@@ -112,6 +112,8 @@ import { listLabels, putLabel, type RunLabel } from "./capabilities/labels.ts";
 import { CASE_COLLECTION, presentingOn, setPresenting, UI_STATE_COLLECTION } from "./capabilities/workspace-records.ts";
 import { conditionHolds, removeConnection, saveConnection } from "./capabilities/connections.ts";
 import { placeOnBoard, readBoard, type ArrangementPorts } from "./capabilities/arrangement.ts";
+import { callWorkbenchDisclosure, listWorkbenchRecipients } from "./adapters/disclosure.ts";
+import { checkDisclosureAvailability, previewDisclosure, sendDisclosure, type DisclosurePorts } from "./capabilities/disclosure.ts";
 import { noteDeskOwner, ownsCaptureKey, readCapture } from "./adapters/capture.ts";
 import { SOURCE_WORDS, type ReadSource } from "./domain/source.ts";
 import { commitSourceSave, openSource, whileShown, prepareSourceSave, readReceipt, type SourcePorts } from "./capabilities/source-notes.ts";
@@ -587,6 +589,8 @@ export async function createApplication(
     readonly workshop?: () => Access;
     /** Tests answer for Workbench here. Absent: `POST /capture/read` with the capture key. */
     readonly readSource?: ReadSource;
+    /** Tests answer for Workbench isolated disclosure here (#83). Absent: Workbench `/disclosure/*` with the operator key. */
+    readonly disclosure?: Pick<DisclosurePorts, "listRecipients" | "dispatch">;
     /** Test seam: a promise the desk's record migration waits for before it runs, so a test can hold a migration pending. */
     readonly migrationHold?: Promise<unknown>;
     /** Test seam: called each time a desk read asks for the repository names to hide, before the cache and the one refresh are consulted. */
@@ -4542,6 +4546,14 @@ export async function createApplication(
 
   // ---- The arrangement of a case's notes (#79). ----
   const boardPorts = (): ArrangementPorts => ({ store: runtime.runtime.store, who: deskWho, now: clock, caseOf: sourcePorts().caseOf });
+  const disclosurePorts = (): DisclosurePorts => ({
+    store: runtime.runtime.store,
+    who: deskWho,
+    now: clock,
+    caseOf: sourcePorts().caseOf,
+    listRecipients: () => (options.disclosure ? options.disclosure.listRecipients() : listWorkbenchRecipients(loaded.config.workshop)),
+    dispatch: (req) => (options.disclosure ? options.disclosure.dispatch(req) : callWorkbenchDisclosure(loaded.config.workshop, req)),
+  });
 
   /** One JSON question from the desk, its answer or the reason there is none. */
   async function deskJson(request: Request, act: (body: unknown) => Promise<Record<string, unknown>>): Promise<Response> {
@@ -4884,6 +4896,23 @@ export async function createApplication(
             });
           }
           if (url.pathname === "/desk/source/receipt" && request.method === "POST") return deskJson(request, async (body) => ({ receipt: await readReceipt(sourcePorts(), body) }));
+          if (url.pathname === "/desk/disclosure/recipients" && request.method === "GET") return Response.json(await checkDisclosureAvailability(disclosurePorts()), { headers: { "cache-control": "no-store" } });
+          if (url.pathname === "/desk/disclosure/preview" && request.method === "POST") {
+            return deskJson(request, async (body) => {
+              if (await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) {
+                throw new NoteRefused("You are presenting, so model disclosure is paused. Stop presenting, then try again.");
+              }
+              return { preview: await previewDisclosure(disclosurePorts(), body) };
+            });
+          }
+          if (url.pathname === "/desk/disclosure/send" && request.method === "POST") {
+            return deskJson(request, async (body) => {
+              if (await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) {
+                throw new NoteRefused("You are presenting, so model disclosure is paused. Stop presenting, then try again.");
+              }
+              return { result: await sendDisclosure(disclosurePorts(), body) };
+            });
+          }
           if (url.pathname === "/desk/draft" && request.method === "GET") {
             return Response.json({ ...(await currentDraft(runtime.runtime.store, caller.tenant, caller.actor.id)), agent: deskAgent() }, { headers: { "cache-control": "no-store" } });
           }

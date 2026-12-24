@@ -9,7 +9,7 @@ export const WORDS_MAX = 600;
 export const AGENT_NAME_MAX = 60;
 
 export type RowSource = "you" | "agent" | "page-agent";
-export type RowKind = "note" | "handoff" | "handoff-proposal" | "find" | "decision" | "panel" | "answer";
+export type RowKind = "note" | "handoff" | "handoff-proposal" | "find" | "decision" | "panel" | "answer" | "disclosure";
 /** `claimed`: the agent says it happened and Horizon has not seen it. */
 export type RowStatus = "done" | "waiting" | "refused" | "unseen" | "claimed" | "partial";
 
@@ -43,6 +43,10 @@ export interface RowRefs {
   readonly run_id?: string;
   /** The trace-id part (32 hex) of the W3C `traceparent` this hand-off crossed with (SEA-Forge#142 R2/R7). */
   readonly trace_id?: string;
+  /** Connection id for a scoped disclosure check (#83). */
+  readonly connection_id?: string;
+  /** Disclosure request id for a word-free activity row (#83). */
+  readonly request_id?: string;
 }
 
 export interface ConversationRow {
@@ -65,7 +69,7 @@ export type ConversationAction =
   | { readonly type: "append"; readonly row: ConversationRow }
   | { readonly type: "update"; readonly row_id: string; readonly status?: RowStatus; readonly outcome?: string; readonly stages?: readonly RowStage[]; readonly refs?: RowRefs };
 
-const REF_KEYS = ["case_id", "step_id", "intent_id", "panel_id", "ask_id", "draft_id", "executor_key", "sea_assignment_id", "episode_ref", "link_id", "run_id", "trace_id"] as const;
+const REF_KEYS = ["case_id", "step_id", "intent_id", "panel_id", "ask_id", "draft_id", "executor_key", "sea_assignment_id", "episode_ref", "link_id", "run_id", "trace_id", "connection_id", "request_id"] as const;
 const clean = (text: string, max: number): string => text.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 
 /** A name an agent gives itself: plain text, no markup or control characters, at most 60 characters. */

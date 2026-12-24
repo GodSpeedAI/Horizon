@@ -13,6 +13,8 @@ import { Words } from "./Words.tsx";
 import { CommitSummary, type CommitFacts } from "./Commitment.tsx";
 import { COMMAND_HINTS, hintsFor, parseLine, unknownCommandWords, type CommandName } from "./commands.ts";
 import type { ConversationRow, RowStatus } from "./conversation-model.ts";
+import type { DisclosureAnswerView, DisclosurePreview } from "../../capabilities/disclosure.ts";
+import { DisclosurePreviewCard, DisclosureResultCard, type DisclosureIo, type DisclosureRequest } from "./Disclosure.tsx";
 
 const MODE_LABEL: Readonly<Record<Mode, string>> = { write: "Write", find: "Find", ask: "Ask", handoff: "Hand off" };
 const PLACEHOLDER: Readonly<Record<Mode, string>> = {
@@ -268,9 +270,13 @@ const STATUS_TONE: Readonly<Record<RowStatus, "ok" | "bad" | "wait" | "quiet">> 
 export interface ComposerProps {
   readonly ui: UiState;
   readonly dispatch: (action: Action) => void;
-  readonly io: NoteIo & { readonly handoff: HandoffIo };
+  readonly io: NoteIo & { readonly handoff: HandoffIo; readonly disclosure?: DisclosureIo };
   /** Set by the conversation when you press Confirm on a waiting move. */
   readonly request?: ComposerRequest | null;
+  /** Set when checking a connection with a model from Details (#83). */
+  readonly disclosureRequest?: DisclosureRequest | null;
+  readonly disclosureAvailable?: boolean;
+  readonly onClearDisclosureRequest?: () => void;
 }
 
 /** The case the words in the box were begun for. It is kept beside the draft, so both come back together after a reload. */
@@ -293,7 +299,15 @@ function keepBegun(begun: Begun | null): void {
   }
 }
 
-export function Composer({ ui, dispatch, io, request = null }: ComposerProps): ReactNode {
+export function Composer({
+  ui,
+  dispatch,
+  io,
+  request = null,
+  disclosureRequest = null,
+  disclosureAvailable = false,
+  onClearDisclosureRequest,
+}: ComposerProps): ReactNode {
   const { mode, text, selStart } = ui.composer;
   const data = ui.data;
   // A note goes to the case being worked on; without one, to the case that is open.
@@ -321,6 +335,100 @@ export function Composer({ ui, dispatch, io, request = null }: ComposerProps): R
   const [draft, setDraft] = useState<DraftInfo | null>(null);
   const [pv, setPv] = useState<HandoffPreview | null>(null);
   const [pvText, setPvText] = useState("");
+  // Active-interaction-only disclosure state (#83): never persisted to localStorage or history.
+  const presenting = data?.status.presenting === true;
+  const presentingRef = useRef(presenting);
+  presentingRef.current = presenting;
+  const [discPreview, setDiscPreview] = useState<DisclosurePreview | null>(null);
+  const [discResult, setDiscResult] = useState<DisclosureAnswerView | null>(null);
+  const [discBusy, setDiscBusy] = useState(false);
+  const discSeqRef = useRef(0);
+  const lastDiscReqId = useRef<string | null>(null);
+  // Clear all protected disclosure state and invalidate in-flight completions whenever Presenting starts.
+  useEffect(() => {
+    if (!presenting) return;
+    discSeqRef.current += 1;
+    setDiscPreview(null);
+    setDiscResult(null);
+    setDiscBusy(false);
+    if (mode === "ask") dispatch({ type: "typing", text: "", selStart: 0, selEnd: 0 });
+    onClearDisclosureRequest?.();
+  }, [presenting]);
+  const loadDisclosurePreview = async (
+    params: Parameters<DisclosureIo["preview"]>[0],
+  ): Promise<void> => {
+    if (presentingRef.current) {
+      notify("You are presenting, so model disclosure is paused.");
+      return;
+    }
+    if (!io.disclosure) {
+      notify("Asking a model is not available: no isolated disclosure path is connected.");
+      return;
+    }
+    const seq = ++discSeqRef.current;
+    setDiscBusy(true);
+    const answer = await io.disclosure.preview(params);
+    if (discSeqRef.current !== seq || presentingRef.current) return;
+    setDiscBusy(false);
+    if (answer.ok) {
+      setDiscPreview(answer.preview);
+      notify("");
+    } else {
+      setDiscPreview(null);
+      notify(answer.message);
+    }
+  };
+  useEffect(() => {
+    if (!disclosureRequest || disclosureRequest.id === lastDiscReqId.current) return;
+    lastDiscReqId.current = disclosureRequest.id;
+    if (presentingRef.current) {
+      notify("You are presenting, so model disclosure is paused.");
+      onClearDisclosureRequest?.();
+      return;
+    }
+    void loadDisclosurePreview({
+      mode: disclosureRequest.mode,
+      case_ref: disclosureRequest.case_ref,
+      question: disclosureRequest.question,
+      ...(disclosureRequest.connection_id !== undefined ? { connection_id: disclosureRequest.connection_id } : {}),
+      ...(disclosureRequest.expected_rev !== undefined ? { expected_rev: disclosureRequest.expected_rev } : {}),
+      ...(disclosureRequest.first_now !== undefined ? { first_now: disclosureRequest.first_now } : {}),
+      ...(disclosureRequest.second_now !== undefined ? { second_now: disclosureRequest.second_now } : {}),
+      ...(disclosureRequest.note_ids !== undefined ? { note_ids: disclosureRequest.note_ids } : {}),
+    });
+  }, [disclosureRequest]);
+  const confirmDisclosure = async (): Promise<void> => {
+    if (!io.disclosure || !discPreview || discBusy || presentingRef.current) return;
+    const seq = ++discSeqRef.current;
+    setDiscBusy(true);
+    const answer = await io.disclosure.send({
+      disclosure_id: discPreview.request_id,
+      mode: discPreview.mode,
+      case_ref: discPreview.case_ref,
+      question: discPreview.question,
+      ...(discPreview.connection_id !== undefined ? { connection_id: discPreview.connection_id } : {}),
+      ...(discPreview.expected_rev !== undefined ? { expected_rev: discPreview.expected_rev } : {}),
+      ...(discPreview.first_now !== undefined ? { first_now: discPreview.first_now } : {}),
+      ...(discPreview.second_now !== undefined ? { second_now: discPreview.second_now } : {}),
+      ...(discPreview.note_ids !== undefined ? { note_ids: discPreview.note_ids } : {}),
+      provider_id: discPreview.recipient.provider_id,
+      model: discPreview.recipient.model,
+      base_url_origin: discPreview.recipient.base_url_origin,
+      confirmation_digest: discPreview.confirmation_digest,
+      confirmed_at: new Date().toISOString(),
+    });
+    if (discSeqRef.current !== seq || presentingRef.current) return;
+    setDiscBusy(false);
+    if (answer.ok) {
+      setDiscPreview(null);
+      setDiscResult(answer.result);
+      if (mode === "ask") dispatch({ type: "typing", text: "", selStart: 0, selEnd: 0 });
+      onClearDisclosureRequest?.();
+      notify("Answered in this view only.", true);
+    } else {
+      notify(answer.message);
+    }
+  };
   const [assign, setAssign] = useState(false);
   const [outOfDate, setOutOfDate] = useState(false);
   const [caseId, setCaseId] = useState("");
@@ -354,19 +462,28 @@ export function Composer({ ui, dispatch, io, request = null }: ComposerProps): R
   const suggestions = at && mode === "write" ? suggestionsFor(ui, at.query) : [];
   const hints = hintsFor(text);
   const typed = parseLine(text);
-  const askBlocked = mode === "ask" && typed.kind === "plain";
+  const selectedNoteId = ui.selection?.startsWith("note:") ? ui.selection : undefined;
+  const askCaseRef = ui.connection?.case_ref ?? ui.board ?? noteCase?.case_ref ?? undefined;
+  const canAskScoped = Boolean(!presenting && io.disclosure && disclosureAvailable && askCaseRef && (ui.connection !== null || selectedNoteId !== undefined));
+  const askBlocked = mode === "ask" && typed.kind === "plain" && !canAskScoped;
   const empty = text.trim() === "";
   useEffect(() => {
     if (!empty) setTriedEmpty(false);
   }, [empty]);
   const reasonOff = askBlocked
-    ? "Ask is not connected: no reference library is set up."
+    ? presenting
+      ? "Ask is paused while Presenting is on."
+      : io.disclosure && disclosureAvailable
+        ? "Select a note or connection on a case first."
+        : "Ask is not connected: no reference library is set up."
     : empty
       ? mode === "write"
         ? "Type a note first."
         : handoff
           ? "Type what you want done first."
-          : "Type what to look for first."
+          : mode === "ask"
+            ? "Type your question first."
+            : "Type what to look for first."
       : handoff && keeperCases.length === 0 && typed.kind === "plain"
         ? "Cases are not connected or none is running, so there is no case to add a step to."
         : null;
@@ -522,6 +639,27 @@ export function Composer({ ui, dispatch, io, request = null }: ComposerProps): R
       await showPreview();
       return;
     }
+    if (mode === "ask" && canAskScoped && askCaseRef) {
+      await loadDisclosurePreview(
+        ui.connection !== null
+          ? {
+              mode: "check_connection",
+              case_ref: ui.connection.case_ref,
+              question: text.trim(),
+              connection_id: ui.connection.connection_id,
+              expected_rev: ui.connection.rev,
+              first_now: ui.connection.first.now?.rev ?? ui.connection.first.rev,
+              second_now: ui.connection.second.now?.rev ?? ui.connection.second.rev,
+            }
+          : {
+              mode: "ask",
+              case_ref: askCaseRef,
+              question: text.trim(),
+              note_ids: selectedNoteId ? [selectedNoteId] : [],
+            },
+      );
+      return;
+    }
     if (mode === "find") {
       findWords(text);
       return;
@@ -535,7 +673,7 @@ export function Composer({ ui, dispatch, io, request = null }: ComposerProps): R
   const shownNotice = ui.notice !== null && ui.notice !== "" ? ui.notice : null;
   // The notice carries successes too (Saved, Handed off); only a problem is shown as an alert.
   const noticeIsGood = shownNotice !== null && (ui.noticeGood ?? noticeTone === "ok");
-  const statusText = busy ? "Sending…" : askBlocked ? "Ask is not connected: no reference library is set up." : hint ?? (latest !== undefined ? latest.outcome : "Ready");
+  const statusText = busy ? "Sending…" : askBlocked ? (reasonOff ?? "Ask is unavailable.") : hint ?? (latest !== undefined ? latest.outcome : "Ready");
   const stateWord = MODE_LABEL[mode];
   const tone = busy ? "wait" : (shownNotice !== null && !noticeIsGood) || (hint !== null && !askBlocked) || askBlocked ? "bad" : hint === null && latest !== undefined ? STATUS_TONE[latest.status] : "ok";
   const tries = TRY[mode];
@@ -546,6 +684,41 @@ export function Composer({ ui, dispatch, io, request = null }: ComposerProps): R
   const viewLabel = VIEWS.find((v) => v.id === ui.view)?.label ?? "";
   return (
     <div className="convo">
+      {!presenting && discResult !== null ? (
+        <div className="cv-pending">
+          <DisclosureResultCard result={discResult} onClose={() => setDiscResult(null)} />
+        </div>
+      ) : null}
+      {!presenting && discPreview !== null ? (
+        <div className="cv-pending">
+          <DisclosurePreviewCard
+            preview={discPreview}
+            busy={discBusy}
+            onRecipientChange={(provider_id, model) => {
+              void loadDisclosurePreview({
+                mode: discPreview.mode,
+                case_ref: discPreview.case_ref,
+                question: discPreview.question,
+                ...(discPreview.connection_id !== undefined ? { connection_id: discPreview.connection_id } : {}),
+                ...(discPreview.expected_rev !== undefined ? { expected_rev: discPreview.expected_rev } : {}),
+                ...(discPreview.first_now !== undefined ? { first_now: discPreview.first_now } : {}),
+                ...(discPreview.second_now !== undefined ? { second_now: discPreview.second_now } : {}),
+                ...(discPreview.note_ids !== undefined ? { note_ids: discPreview.note_ids } : {}),
+                provider_id,
+                model,
+              });
+            }}
+            onConfirm={() => void confirmDisclosure()}
+            onCancel={() => {
+              discSeqRef.current += 1;
+              setDiscBusy(false);
+              setDiscPreview(null);
+              onClearDisclosureRequest?.();
+              notify("");
+            }}
+          />
+        </div>
+      ) : null}
       {pv !== null ? (
         <div className="cv-pending">
           <HandoffPreviewCard
@@ -729,7 +902,11 @@ export function Composer({ ui, dispatch, io, request = null }: ComposerProps): R
               ? "Searches notes, days, tags and cases. Enter shows the results in Explore."
               : handoff
                 ? `Turns your words into one step in a case. Enter shows a preview; nothing is sent until you confirm. ${agentConnected ? "An agent can take the step." : "Agent work: Not connected, so the step stays with you."}`
-                : `Ask: ${NOT_CONNECTED}. No reference library is set up, so questions cannot be answered. Use Find to search your own notes.`}{" "}
+                : askBlocked
+                  ? !presenting && !(io.disclosure && disclosureAvailable)
+                    ? `Ask: ${NOT_CONNECTED}. No reference library is set up, so questions cannot be answered. Use Find to search your own notes.`
+                    : (reasonOff ?? `Ask: ${NOT_CONNECTED}.`)
+                  : "Enter previews the exact selected material and model recipient before anything is sent."}{" "}
           Start a line with / to run a command: {COMMAND_HINTS.map((h) => h.usage).join(", ")}. Tab changes the mode. Esc leaves the box.
           {hint !== null && !askBlocked ? ` (${hint})` : ""}
         </p>

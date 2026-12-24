@@ -65,6 +65,7 @@ const PANELS = "src/ui/desk/panels-model.ts";
 const NOTE = "src/domain/note.ts";
 const ARRANGEMENT = "src/capabilities/arrangement.ts";
 const CONNECTIONS = "src/capabilities/connections.ts";
+const DISCLOSURE = "src/capabilities/disclosure.ts";
 const SOURCE_NOTES = "src/capabilities/source-notes.ts";
 const REMOTE = "src/remote/server.ts";
 
@@ -181,6 +182,8 @@ const BINDINGS: readonly Binding[] = [
   { operation: "horizon.source.save", reads: [{ file: SOURCE_NOTES, kind: "zod_fields", marker: "export const SourceSaveInput = z" }] },
   { operation: "horizon.source.open", reads: [{ file: SOURCE_NOTES, kind: "zod_fields", marker: "export const SourceOpenInput = z" }] },
   { operation: "horizon.source.receipt", reads: [{ file: SOURCE_NOTES, kind: "zod_fields", marker: "export const SourceReceiptInput = z" }] },
+  { operation: "horizon.disclosure.preview", reads: [{ file: DISCLOSURE, kind: "zod_fields", marker: "export const DisclosurePreviewInput = z" }] },
+  { operation: "horizon.disclosure.send", reads: [{ file: DISCLOSURE, kind: "zod_fields", marker: "export const DisclosureSendInput = z" }] },
   { operation: "horizon.note.save", reads: [{ file: NOTE, kind: "zod_fields", marker: "export const NoteInput = z" }] },
   { operation: "horizon.notebook.read", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/notebooks" && request.method === "GET"' }] },
   {
@@ -280,6 +283,7 @@ const BINDINGS: readonly Binding[] = [
   { operation: "horizon.decide.read", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/decide.json"' }] },
   { operation: "horizon.conversation.read", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/conversation"' }] },
   { operation: "horizon.draft.read", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/draft"' }] },
+  { operation: "horizon.disclosure.read", reads: [{ file: APP, kind: "statement", marker: 'url.pathname === "/desk/disclosure/recipients"' }] },
   { operation: "horizon.lesson.read", reads: [{ file: APP, kind: "statement", marker: 'url.pathname === "/desk/lessons.json"' }] },
   { operation: "session.read", reads: [{ file: APP, kind: "statement", marker: 'url.pathname === "/desk/session"' }] },
   { operation: "horizon.surface.read", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/surface"', values: ["url.searchParams"] }] },
