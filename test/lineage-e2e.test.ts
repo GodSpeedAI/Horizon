@@ -39,7 +39,7 @@ describe.skipIf(binary === null)("sources in place and lineage", () => {
       writeFileSync(captureKeyPath(workshop), "wbc1.capture\n", { mode: 0o600 });
       const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
       try {
-        for (const one of CASES) await desk.store.commit({ appends: [], records: [{ collection: "horizon-cases", id: one.case_ref, expectedVersion: 0, value: { ...one, opened_at: new Date().toISOString(), ...desk.who } }] });
+        for (const one of CASES) await desk.store.commit({ appends: [], records: [{ collection: "horizon-cases", id: one.case_ref, expectedVersion: 0, value: { ...one, opened_at: new Date(Date.now() - 60_000 + 1_000 * CASES.indexOf(one)).toISOString(), ...desk.who } }] });
         const plain = await saveNote(desk.store, { ...desk.who, input: { body: "A plain older note" }, now: new Date(), timeZone: "UTC" });
         const plainRows = (): string => JSON.stringify((JSON.parse(rowsOf(root, "horizon-note%")) as { id: string }[]).filter((row) => JSON.stringify(row).includes(plain.note_id)));
         const before = plainRows();
