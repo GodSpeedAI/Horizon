@@ -4,9 +4,16 @@ preregistration:
   title: "Save and reopen a Workbench capture from a Desk note"
   recorded_at: "2026-12-23"
   recorded_before_artifacts: true
-  revision: 3
+  revision: 4
   revised_at: "2026-12-24"
-  status: "revision 3. Trial runs were made while the command was written; none of them counts. A run counts when both checkouts are clean and at the commits its own evidence names."
+  status: "revision 4. Trial runs were made while the command was written; none of them counts. A run counts when both checkouts are clean and at the commits its own evidence names."
+
+  revision_4: >-
+    Written after the counted runs of revision 3 (builder and confirmation at d42df5d, all passed) and after two edit runs at
+    8011dc1 failed. Since #81 a wording shows every source it holds, in the order they were added. The command opened the first
+    one it found and compared it with the words of the last one. It now names the source it opens: wording 3 opens both, each
+    byte for byte, and wording 2 shows only the source it was saved with. No oracle is dropped; the last two are new. The failed
+    runs stay in the evidence.
 
   claim: >-
     One operator can keep one paragraph from a page in Workbench, save it into one note on an existing Desk case through the

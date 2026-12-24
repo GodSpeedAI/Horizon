@@ -1,0 +1,122 @@
+[
+  {
+    "run": "create-pointer",
+    "horizon": {
+      "store_folder": "s1-create-pointer-yMRHLw",
+      "notes": 3,
+      "note_revisions": 3,
+      "save_receipts": 1,
+      "placements": 6,
+      "conversation_rows": 2,
+      "pinned_revisions": 1,
+      "pinned_capture_ids": ["66facbc1-5e9c-48d2-ac45-8b7b3de91dec"],
+      "pinned_content_digests": ["sha256:7642098d6808aaba61d35e88d699946e875f0e07bdcec0a4ee562daee381b694"],
+      "pin_fields": ["browser_session_ref", "capture_ref", "content_digest", "run_ref"],
+      "pin_has_page_address": false,
+      "phrase_locations": ["horizon-note-revisions: manual baseline note rev 1 (baseline manual note by timing and content; typing not verifiable from the store; 142 code points incl. address)", "horizon-conversation: manual baseline row"],
+      "linked_save_revision_contains_text": false
+    },
+    "workbench": {
+      "store_folder": "s1-create-pointer-yMRHLw",
+      "store_present": true,
+      "kept_capture_present": true,
+      "kept_capture_id": "66facbc1-5e9c-48d2-ac45-8b7b3de91dec",
+      "kept_capture_text_sha256": "sha256:7642098d6808aaba61d35e88d699946e875f0e07bdcec0a4ee562daee381b694",
+      "kept_capture_codepoints": 118,
+      "browser_captured_events": 21
+    },
+    "digest_equal": true,
+    "text_absent_in_horizon": false,
+    "contradictions": ["pinned revision has no page address (check 2a asks for it); success oracles as written do not name an address"]
+  },
+  {
+    "run": "create-keyboard",
+    "horizon": {
+      "store_folder": "s1-create-keyboard-75pejM",
+      "notes": 3,
+      "note_revisions": 3,
+      "save_receipts": 1,
+      "placements": 6,
+      "conversation_rows": 2,
+      "pinned_revisions": 1,
+      "pinned_capture_ids": ["f1192d3d-ea25-4ab0-9d8f-1728f2ebe19a"],
+      "pinned_content_digests": ["sha256:7642098d6808aaba61d35e88d699946e875f0e07bdcec0a4ee562daee381b694"],
+      "pin_fields": ["browser_session_ref", "capture_ref", "content_digest", "run_ref"],
+      "pin_has_page_address": false,
+      "phrase_locations": ["horizon-note-revisions: manual baseline note rev 1 (baseline manual note by timing and content; typing not verifiable from the store; 142 code points incl. address)", "horizon-conversation: manual baseline row"],
+      "linked_save_revision_contains_text": false
+    },
+    "workbench": {
+      "store_folder": "s1-create-keyboard-75pejM",
+      "store_present": true,
+      "kept_capture_present": true,
+      "kept_capture_id": "f1192d3d-ea25-4ab0-9d8f-1728f2ebe19a",
+      "kept_capture_text_sha256": "sha256:7642098d6808aaba61d35e88d699946e875f0e07bdcec0a4ee562daee381b694",
+      "kept_capture_codepoints": 118,
+      "browser_captured_events": 21
+    },
+    "digest_equal": true,
+    "text_absent_in_horizon": false,
+    "contradictions": ["pinned revision has no page address (check 2a asks for it); success oracles as written do not name an address"]
+  },
+  {
+    "run": "edit-pointer",
+    "horizon": {
+      "store_folder": "s1-edit-pointer-SPTHhw",
+      "notes": 2,
+      "note_revisions": 4,
+      "save_receipts": 2,
+      "placements": 4,
+      "conversation_rows": 3,
+      "pinned_revisions": 2,
+      "pinned_capture_ids": ["34eeadc7-b573-40c0-852b-f3d9fdf41870", "ea2ab771-fcb7-4e94-88e9-c0cd462e188f"],
+      "pinned_content_digests": ["sha256:7642098d6808aaba61d35e88d699946e875f0e07bdcec0a4ee562daee381b694", "sha256:69167116f3ba2e11c7ecb6eafdf4401465e835f5089980105c6c43db64eb8ee8"],
+      "pin_fields": ["browser_session_ref", "capture_ref", "content_digest", "run_ref"],
+      "pin_has_page_address": false,
+      "phrase_locations": ["horizon-note-revisions: manual baseline note rev 1 (baseline manual note by timing and content; typing not verifiable from the store; 142 code points incl. address)", "horizon-conversation: manual baseline row"],
+      "linked_save_revision_contains_text": false
+    },
+    "workbench": {
+      "store_folder": "s1-edit-pointer-SPTHhw",
+      "store_present": true,
+      "kept_capture_present": true,
+      "kept_capture_id": ["34eeadc7-b573-40c0-852b-f3d9fdf41870", "ea2ab771-fcb7-4e94-88e9-c0cd462e188f"],
+      "kept_capture_text_sha256": ["sha256:7642098d6808aaba61d35e88d699946e875f0e07bdcec0a4ee562daee381b694", "sha256:69167116f3ba2e11c7ecb6eafdf4401465e835f5089980105c6c43db64eb8ee8"],
+      "kept_capture_codepoints": [118, 118],
+      "browser_captured_events": 22
+    },
+    "digest_equal": true,
+    "text_absent_in_horizon": false,
+    "contradictions": ["pinned revisions have no page address (check 2a asks for it); success oracles as written do not name an address"]
+  },
+  {
+    "run": "edit-keyboard",
+    "horizon": {
+      "store_folder": "s1-edit-keyboard-26YMKl",
+      "notes": 2,
+      "note_revisions": 4,
+      "save_receipts": 2,
+      "placements": 4,
+      "conversation_rows": 3,
+      "pinned_revisions": 2,
+      "pinned_capture_ids": ["f668abd8-6394-46db-bb00-e80d30b9cd37", "4f46218a-3bf1-4528-a6c8-71e1985f5163"],
+      "pinned_content_digests": ["sha256:7642098d6808aaba61d35e88d699946e875f0e07bdcec0a4ee562daee381b694", "sha256:69167116f3ba2e11c7ecb6eafdf4401465e835f5089980105c6c43db64eb8ee8"],
+      "pin_fields": ["browser_session_ref", "capture_ref", "content_digest", "run_ref"],
+      "pin_has_page_address": false,
+      "phrase_locations": ["horizon-note-revisions: manual baseline note rev 1 (baseline manual note by timing and content; typing not verifiable from the store; 142 code points incl. address)", "horizon-conversation: manual baseline row"],
+      "linked_save_revision_contains_text": false
+    },
+    "workbench": {
+      "store_folder": "s1-edit-keyboard-26YMKl",
+      "store_present": true,
+      "kept_capture_present": true,
+      "kept_capture_id": ["f668abd8-6394-46db-bb00-e80d30b9cd37", "4f46218a-3bf1-4528-a6c8-71e1985f5163"],
+      "kept_capture_text_sha256": ["sha256:7642098d6808aaba61d35e88d699946e875f0e07bdcec0a4ee562daee381b694", "sha256:69167116f3ba2e11c7ecb6eafdf4401465e835f5089980105c6c43db64eb8ee8"],
+      "kept_capture_codepoints": [118, 118],
+      "browser_captured_events": 22
+    },
+    "digest_equal": true,
+    "text_absent_in_horizon": false,
+    "contradictions": ["pinned revisions have no page address (check 2a asks for it); success oracles as written do not name an address"]
+  }
+]

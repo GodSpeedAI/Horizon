@@ -85,10 +85,14 @@ describe("workbench proxy prefix and target rules (unit)", () => {
     const keyPath = join(dir, "workbench.key");
     writeFileSync(keyPath, "file-token\n", { mode: 0o600 });
     const seen: string[] = [];
+    const strays: string[] = [];
     const upstream = Bun.serve({
       port: 0,
       fetch: (request) => {
-        seen.push(request.headers.get("authorization") ?? "");
+        const { pathname } = new URL(request.url);
+        // A late request of another test can reach a port that was used before. Whatever the proxy sends for this one is counted.
+        if (pathname === "/hello") seen.push(request.headers.get("authorization") ?? "");
+        else strays.push(pathname);
         return new Response("upstream");
       },
     });
@@ -112,6 +116,7 @@ describe("workbench proxy prefix and target rules (unit)", () => {
       expect(((await remote.json()) as { code: string }).code).toBe("workbench_not_loopback");
       expect(seen).toHaveLength(1);
     } finally {
+      if (strays.length > 0) console.warn(`requests of others on this port: ${strays.join(", ")}`);
       upstream.stop(true);
     }
   });

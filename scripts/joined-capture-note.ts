@@ -330,15 +330,18 @@ async function run(browser: Browser, dirs: { workbench: string; horizon: string;
     const again = await inDesk();
     const lastWords = kind === "create" ? WORDS : SECOND_WORDS;
     await openNote(again.hand, lastWords);
-    const openSourceOf = async (rev: number, text: string): Promise<void> => {
-      const place = again.page.locator(`[data-source-rev="${rev}"]`).first();
+    // `ref` is the whole reference: a wording may show several sources, each with its own words.
+    const openSourceOf = async (rev: number, ref: string, text: string): Promise<void> => {
+      const place = again.page.locator(`[data-source-rev="${rev}"][data-source="${ref.split("/")[2]}"]`).first();
       await again.hand.press(place.getByRole("button", { name: "Open the source" }));
       await place.locator("blockquote").waitFor({ timeout: 15_000 });
-      check(`after the restarts wording ${rev} opens its own paragraph, byte for byte`, sha((await place.locator("blockquote").textContent())!) === sha(text));
+      check(`after the restarts wording ${rev} opens the ${ref === first ? "first" : "second"} source's own paragraph, byte for byte`, sha((await place.locator("blockquote").textContent())!) === sha(text));
       const live = place.getByRole("link", { name: "Open the page as it is now" });
       check("the live page is a separate control", (await live.getAttribute("href")) === address);
     };
-    await openSourceOf(kind === "create" ? 1 : 3, kind === "create" ? PARAGRAPH : NEAR_COPY);
+    await openSourceOf(kind === "create" ? 1 : 3, first, PARAGRAPH);
+    // The wording saved last keeps the source it had before and names the new one beside it.
+    if (kind === "edit") await openSourceOf(3, second, NEAR_COPY);
     const pinsBefore = readStore(storePath);
     const [livePage] = await Promise.all([context.waitForEvent("page"), again.hand.press(again.page.getByRole("link", { name: "Open the page as it is now" }).first())]);
     await livePage.waitForLoadState();
@@ -346,7 +349,8 @@ async function run(browser: Browser, dirs: { workbench: string; horizon: string;
     await livePage.close();
     if (kind === "edit") {
       await again.hand.press(button(again.page, /^Earlier wording/));
-      await openSourceOf(2, PARAGRAPH);
+      await openSourceOf(2, first, PARAGRAPH);
+      check("wording 2 shows only the source it was saved with", (await again.page.locator(`[data-source-rev="2"][data-source="${second.split("/")[2]}"]`).count()) === 0);
     }
 
     // Read again from Workbench's own exact read, and checked from the bytes.
