@@ -322,7 +322,7 @@ export function CaseBoard({ caseRef, io, details, onDetails, onLeave, connection
         {linked(item.note_id) > 0 ? <span className="muted"> · {linked(item.note_id)} connected</span> : null}
         {linking?.first === item.note_id ? <span className="muted"> · first item</span> : null}
       </button>
-      {item.available ? <button type="button" data-board-off className="board-off" aria-label={`Connect: ${firstLine(item)}`} title="Connect to another item" onClick={() => startLinking(item.note_id)}>⇄</button> : null}
+      {item.available ? <button type="button" data-board-connect className="board-off" aria-label={`Connect: ${firstLine(item)}`} title="Connect to another item" onClick={() => startLinking(item.note_id)}>⇄</button> : null}
       {spotOf(board.columns, item.note_id) !== null ? (
         <button type="button" data-board-off className="board-off" aria-label={`Take off the board: ${firstLine(item)}`} onClick={() => void commit(item.note_id, null, board.rev)}>×</button>
       ) : (
