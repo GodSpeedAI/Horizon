@@ -372,6 +372,7 @@ gate-t30:
     @echo "gate-t30: ok — proposal, recheck, confirmation and recovery oracles hold"
 
 joined-capture-note workbench baseline out:
+    bun run build:desk
     bun run scripts/joined-capture-note.ts --workbench {{quote(workbench)}} --baseline-horizon {{quote(baseline)}} --out {{quote(out)}}
 
 # SEA-Forge gateway and Horizon runtime, two service accounts (Linux/WSL). Nothing here runs privileged
