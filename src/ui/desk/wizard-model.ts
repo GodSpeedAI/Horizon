@@ -20,6 +20,11 @@ export interface WizardStepView {
   readonly detail: string;
 }
 
+export interface WizardWorkbenchProvider {
+  readonly label: string;
+  readonly count: number;
+}
+
 export interface WizardView {
   readonly visible: boolean;
   readonly complete: boolean;
@@ -33,7 +38,9 @@ export interface WizardView {
   /** True when the host was started with a public address, so the Tailscale choice has taken effect. */
   readonly tailscaleLive: boolean;
   readonly providerChoice: WizardProviderChoice | null;
-  readonly project: { readonly name: string; readonly path: string } | null;
+  /** Live permitted provider summary from paired Workbench, or null when disconnected / unconfigured. */
+  readonly workbenchProvider: WizardWorkbenchProvider | null;
+  readonly project: { readonly name: string; readonly path: string; readonly world_path?: string } | null;
   /** The folder offered as the default, so attaching it is one decision. */
   readonly suggestedPath: string;
   readonly worldRef: string;
@@ -50,11 +57,13 @@ export function wizardOf(input: {
   readonly operatorPasskey: boolean;
   readonly skipped: boolean;
   readonly publicUrl: string | null;
+  readonly workbenchProvider?: WizardWorkbenchProvider | null;
   readonly error?: string | null;
   readonly suggestedPath: string;
   readonly worldRef: string;
 }): WizardView {
   const { state } = input;
+  const workbenchProvider = input.workbenchProvider ?? null;
   const complete = state.completed_at !== null;
   const identityDone = state.identity !== null && input.operatorPasskey;
   const providerDone = state.provider !== null;
@@ -67,26 +76,38 @@ export function wizardOf(input: {
         : state.identity.method === "loopback_passkey"
           ? "Enrol a passkey in this browser. It is not enrolled yet."
           : "Run the bootstrap command on the host and open its link. No passkey is enrolled yet.";
+  const providerDetail = providerDone
+    ? state.provider!.choice === "workbench"
+      ? `Connected via Workbench${workbenchProvider ? ` (${workbenchProvider.label})` : ""}.`
+      : "Skipped: Horizon will inspect without a model provider."
+    : workbenchProvider !== null
+      ? `Workbench is paired (${workbenchProvider.label}). Use it or skip to inspect.`
+      : "Horizon has no model provider setup of its own. Skip to inspect.";
+  const projectDetail = projectDone
+    ? state.project!.world_path
+      ? `Attached ${state.project!.name} (baseline world: ${state.project!.world_path}).`
+      : `Attached ${state.project!.name}.`
+    : "Attach the folder this desk works on (a baseline .sea/world.sea is created if none exists).";
   const steps: WizardStepView[] = [
     { id: "identity", label: "Identity and access", done: identityDone, detail: identityDetail },
     {
       id: "provider",
       label: "Model provider",
       done: providerDone,
-      detail: providerDone ? "Skipped: Horizon will inspect without a model provider." : "Horizon has no model provider setup of its own. Skip to inspect.",
+      detail: providerDetail,
     },
     {
       id: "project",
       label: "Project and baseline world",
       done: projectDone,
-      detail: projectDone ? `Attached ${state.project!.name}.` : "Attach the folder this desk works on.",
+      detail: projectDetail,
     },
   ];
   const first = steps.find((step) => !step.done) ?? null;
-  const gaps: WizardGap[] = [
-    { step: "provider", words: "Horizon has no model provider or harness setup of its own; only skip to inspect is available. Provider setup lives in Workbench." },
-    { step: "project", words: "A per-project baseline .sea world cannot be created from here yet; the desk runs on the one world named below." },
-  ];
+  const gaps: WizardGap[] = [];
+  if (workbenchProvider === null) {
+    gaps.push({ step: "provider", words: "Horizon has no model provider or harness setup of its own; only skip to inspect is available. Provider setup lives in Workbench." });
+  }
   if (state.identity?.tailscale === true && input.publicUrl === null) {
     gaps.push({ step: "identity", words: "Tailscale was requested, but this host has no public address set (HORIZON_REMOTE_PUBLIC_URL), so nothing is exposed." });
   }
@@ -101,6 +122,7 @@ export function wizardOf(input: {
     tailscale: state.identity === null ? null : state.identity.tailscale,
     tailscaleLive: input.publicUrl !== null,
     providerChoice: state.provider?.choice ?? null,
+    workbenchProvider,
     project: state.project,
     suggestedPath: input.suggestedPath,
     worldRef: input.worldRef,

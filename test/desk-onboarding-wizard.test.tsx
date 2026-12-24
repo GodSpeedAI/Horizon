@@ -6,7 +6,7 @@
  * never shown again once complete, and honest about the steps that have no backend.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createElement } from "react";
@@ -81,26 +81,31 @@ describe("#148 unified first-run wizard", () => {
     const started = performance.now();
     let decisions = 0;
 
-    // Step 1: identity (method + Tailscale off), then the real passkey ceremony.
+    // Step 1: identity (method + Tailscale off), then inline passkey button appears and the real passkey ceremony completes it.
     expect((await post("/desk/wizard/identity", { method: "loopback_passkey" })).headers.get("location")).toBe("/desk");
     decisions += 2;
     expect((await homeOf()).wizard?.current).toBe("identity"); // a choice alone is not an enrolled passkey
+    expect(await markup()).toContain("data-wizard-enrol-passkey");
     await enrolPasskey();
     expect((await homeOf()).wizard?.current).toBe("provider");
 
-    // Step 2: model provider -- only skip-to-inspect exists, and the gap is stated.
+    // Step 2: model provider -- without Workbench, only skip-to-inspect exists (workbench choice is refused) and the gap is stated.
+    expect((await post("/desk/wizard/provider", { choice: "workbench" })).headers.get("location")).toContain("wizard_error=choice");
     expect((await post("/desk/wizard/provider", { choice: "skip_to_inspect" })).status).toBe(303);
     decisions += 1;
     const afterProvider = await homeOf();
     expect(afterProvider.wizard?.current).toBe("project");
     expect(afterProvider.wizard?.gaps.some((g) => g.step === "provider")).toBe(true);
 
-    // Step 3: attach the project; the wizard completes and the registry holds it.
+    // Step 3: attach the project; a baseline .sea/world.sea is scaffolded and the wizard completes.
     expect((await post("/desk/wizard/project", { path: folder, name: "default" })).headers.get("location")).toBe("/desk");
     decisions += 1;
     const done = await homeOf();
     expect(done.wizard?.complete).toBe(true);
     expect(done.wizard?.visible).toBe(false);
+    expect(done.wizard?.project?.world_path).toBe(".sea/world.sea");
+    expect(existsSync(join(folder, ".sea", "world.sea"))).toBe(true);
+    expect(readFileSync(join(folder, ".sea", "world.sea"), "utf8")).toContain('world "default"');
     expect(loadProjects(projectsPath).projects.map((p) => p.path)).toContain(folder);
     expect(await markup()).not.toContain('id="setup-wizard"');
 
@@ -136,5 +141,41 @@ describe("#148 unified first-run wizard", () => {
     expect(project.headers.get("location")).toContain("wizard_error=provider_first");
     const home = await homeOf();
     expect(home.wizard?.steps.every((s) => !s.done)).toBe(true);
+  });
+
+  test("Step 2 offers and accepts connected Workbench provider when available", async () => {
+    const root = mkdtempSync(join(tmpdir(), "wizard-wb-"));
+    const projectsPath = join(root, "projects.toml");
+    const folder = mkdtempSync(join(root, "proj-"));
+    app = await startDeskApp({
+      projectsPath,
+      disclosure: {
+        listRecipients: async () => ({
+          available: true,
+          recipients: [
+            {
+              providerId: "local-ollama",
+              displayName: "Local Ollama",
+              model: "qwen3:8b",
+              protocol: "openai-compatible",
+              baseURLOrigin: "http://127.0.0.1:11434",
+              isCurrent: true,
+            },
+          ],
+        }),
+        dispatch: async () => ({ ok: false, status: 500, error: "unused", message: "unused" }),
+      },
+    });
+    await post("/desk/wizard/identity", { method: "loopback_passkey" });
+    await enrolPasskey();
+    const step2 = await homeOf();
+    expect(step2.wizard?.current).toBe("provider");
+    expect(step2.wizard?.workbenchProvider?.label).toContain("Local Ollama");
+    expect(step2.wizard?.gaps.some((g) => g.step === "provider")).toBe(false);
+    expect(await markup()).toContain("data-wizard-use-workbench");
+    expect((await post("/desk/wizard/provider", { choice: "workbench" })).headers.get("location")).toBe("/desk");
+    expect((await homeOf()).wizard?.providerChoice).toBe("workbench");
+    expect((await post("/desk/wizard/project", { path: folder, name: "alpha" })).headers.get("location")).toBe("/desk");
+    expect((await homeOf()).wizard?.complete).toBe(true);
   });
 });

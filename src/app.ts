@@ -2315,6 +2315,34 @@ export async function createApplication(
   }
 
   /** One wizard step's form post: records the decision, then goes back to the desk. A refused step says why in the address. */
+  async function workbenchProviderSummary(): Promise<{ readonly label: string; readonly count: number } | null> {
+    if (options.disclosure === undefined && !loaded.config.workshop?.url) return null;
+    const avail = await checkDisclosureAvailability(disclosurePorts());
+    if (!avail.available || avail.recipients.length === 0) return null;
+    const first = avail.recipients[0]!;
+    return { label: `${first.display_name} · ${first.model}`, count: avail.recipients.length };
+  }
+
+  function ensureBaselineSeaWorld(projectPath: string, projectName: string): string | undefined {
+    const resolvedProject = resolve(projectPath);
+    const horizonRoot = resolve(import.meta.dir, "..");
+    if (resolvedProject === horizonRoot || resolvedProject.startsWith(`${horizonRoot}/`)) return undefined;
+    const seaDir = join(resolvedProject, ".sea");
+    const interactionModel = join(seaDir, "interaction", "interaction-model.sea");
+    if (fileExists(interactionModel)) return ".sea/interaction/interaction-model.sea";
+    const worldFile = join(seaDir, "world.sea");
+    if (fileExists(worldFile)) return ".sea/world.sea";
+    if (fileExists(seaDir)) return ".sea";
+    const safeName = projectName.replace(/[^A-Za-z0-9._-]/g, "-") || "default";
+    makeDir(seaDir, { recursive: true, mode: 0o755 });
+    writeFileText(
+      worldFile,
+      `// Baseline SEA world scaffolded by Horizon onboarding wizard (#148)\nworld "${safeName}"\n`,
+      { encoding: "utf8", mode: 0o644, flag: "wx" },
+    );
+    return ".sea/world.sea";
+  }
+
   async function deskWizard(step: string, request: Request): Promise<Response> {
     const form = await request.formData().catch(() => null);
     const back = (error: string | null): Response => Response.redirect(error === null ? "/desk" : `/desk?wizard_error=${error}`, 303);
@@ -2332,22 +2360,30 @@ export async function createApplication(
       next = { ...state, identity: { method: method as WizardIdentityMethod, tailscale }, decisions: state.identity === null ? decisions : state.decisions };
     } else if (step === "provider") {
       if (state.identity === null || !(await operatorPasskeyLive())) return back("identity_first");
-      if (form.get("choice") !== "skip_to_inspect") return back("choice");
-      if (state.provider === null) decisions.push("provider:skip_to_inspect");
-      next = { ...state, provider: { choice: "skip_to_inspect" }, decisions: state.provider === null ? decisions : state.decisions };
+      const choice = form.get("choice");
+      if (choice !== "skip_to_inspect" && choice !== "workbench") return back("choice");
+      if (choice === "workbench" && (await workbenchProviderSummary()) === null) return back("choice");
+      if (state.provider === null) decisions.push(`provider:${choice}`);
+      next = { ...state, provider: { choice }, decisions: state.provider === null ? decisions : state.decisions };
     } else if (step === "project") {
       if (state.provider === null) return back("provider_first");
       const rawPath = form.get("path");
       const rawName = form.get("name");
       const path = typeof rawPath === "string" ? rawPath.trim() : "";
       const name = typeof rawName === "string" && rawName.trim() !== "" ? rawName.trim() : "default";
+      let worldPath: string | undefined;
       try {
         attachProject(projectsPath, name, path);
+        worldPath = ensureBaselineSeaWorld(path, name);
       } catch {
         return back("project");
       }
       if (state.project === null) decisions.push(`project:${name}`);
-      next = { ...state, project: { name, path }, decisions: state.project === null ? decisions : state.decisions };
+      next = {
+        ...state,
+        project: { name, path, ...(worldPath !== undefined ? { world_path: worldPath } : {}) },
+        decisions: state.project === null ? decisions : state.decisions,
+      };
     } else {
       return new Response("Not found", { status: 404 });
     }
@@ -2373,6 +2409,7 @@ export async function createApplication(
       operatorPasskey: await operatorPasskeyLive(),
       skipped,
       publicUrl: (await remote.status()).public_url,
+      workbenchProvider: await workbenchProviderSummary(),
       error: ["invalid", "method", "identity_first", "choice", "provider_first", "project", "too_many"].includes(params.get("wizard_error") ?? "") ? params.get("wizard_error") : null,
       suggestedPath: activeProjectRoot(),
       worldRef: world.worldRef,
