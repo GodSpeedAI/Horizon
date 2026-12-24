@@ -15,10 +15,10 @@ source:
     intended_repository_path: ".agents/specs/horizon.agent.spec.yaml"
     artifact_name: "horizon.agent.spec.yaml"
     spec_id: "HORIZON-001"
-    spec_version: "1.2.0"
-    sha256: "7b06f6b813462e08432b6e020e9266bdec625b2fee7140d4f2f52a774f9fa435"
+    spec_version: "1.3.0"
+    sha256: "f854e2c73e4f3e11e2525fb7fd805008f35e3c05aa0cef81c96df55226386c10"
     authority: "normative"
-    current_status: "approved and frozen by the owner on 2026-10-19; amended to 1.0.1 (adds REQ-CMP-001, mapped to T16) and re-frozen on 2026-10-20; amended to 1.1.0 by SPEC-CR-002 (REQ-NAV-008..013, mapped to T07, T11, T13) and re-frozen on 2026-10-23"
+    current_status: "approved and frozen by the owner on 2026-10-19; amended to 1.0.1 (adds REQ-CMP-001, mapped to T16) and re-frozen on 2026-10-20; amended to 1.1.0 by SPEC-CR-002 (REQ-NAV-008..013, mapped to T07, T11, T13) and re-frozen on 2026-10-23; amended to 1.2.0 on 2026-11-02; amended to 1.3.0 by SPEC-CR-004 (REQ-SRC-001..009 and REQ-DESK-001..007, mapped to T24..T30) on 2026-12-24"
   implementation_brief:
     intended_repository_path: ".agents/reports/implementation-context.md"
     authority: "non_normative_execution_context"
@@ -240,6 +240,20 @@ dependency_graph:
       - "T22"
     - - "T13"
       - "T22"
+    - - "T04"
+      - "T24"
+    - - "T24"
+      - "T25"
+    - - "T25"
+      - "T26"
+    - - "T26"
+      - "T27"
+    - - "T27"
+      - "T28"
+    - - "T28"
+      - "T29"
+    - - "T29"
+      - "T30"
   critical_path:
     - "T00"
     - "T01"
@@ -291,6 +305,16 @@ dependency_graph:
       after: "T04"
       tasks:
         - "T23"
+    - name: "Source-backed work in Desk (SPEC-CR-004)"
+      after: "T04"
+      tasks:
+        - "T24"
+        - "T25"
+        - "T26"
+        - "T27"
+        - "T28"
+        - "T29"
+        - "T30"
   settlement_sequence:
     - "P0 topology skill inventory and source/spec freeze gate"
     - "P1 semantic IDM; P1B Behavioral IR/Clack proof; P1C Atomic UI IR"
@@ -389,6 +413,20 @@ initial_state:
       - "T13"
     T23:
       - "T04"
+    T24:
+      - "T04"
+    T25:
+      - "T24"
+    T26:
+      - "T25"
+    T27:
+      - "T26"
+    T28:
+      - "T27"
+    T29:
+      - "T28"
+    T30:
+      - "T29"
 tasks:
   T00:
     title: "Start with Project Topology Architect: inspect, bind ruler, freeze formation constraints"
@@ -1759,6 +1797,313 @@ tasks:
         - "The reconciled catalog is a binding of the routes and code operations read in this repository; a route registered through a table or another server file would need its own inventory."
         - "Pinned external API and skill versions may differ from prose documentation."
       confirmation_condition: "Builder demonstrates preregistered positive and negative checks with stable evidence, and an independent reviewer re-derives the same catalog census, the same violation sets and the same refusals without seeing the builder's reasoning."
+  T24:
+    title: "Save and reopen a Workbench capture from a Desk note"
+    initial_status: "blocked"
+    depends_on:
+      - "T04"
+    proof_level: "P3"
+    confirmation: "fresh_independent_adversarial"
+    settles:
+      - "REQ-SRC-001"
+      - "REQ-SRC-002"
+      - "REQ-SRC-003"
+      - "REQ-SRC-004"
+      - "REQ-SRC-005"
+      - "REQ-SRC-006"
+      - "REQ-SRC-007"
+      - "REQ-SRC-008"
+      - "REQ-SRC-009"
+    changes: "Workbench gains a server-observed capture with owner, ids and digest and an exact read behind a capture-only credential; the Horizon note save gains a confirmation, an expected revision, a request identity and a pinned source."
+    proves: "One operator keeps one paragraph, saves it into a note on an existing case through the normal screens, and reopens the exact capture after drift, eviction and a restart of both products."
+    does_not_prove: "Does not cover: Other platforms than linux-x64, more than one operator, other material than a paragraph, and any later step."
+    hot_context:
+      - "GodSpeedAI/Horizon#78"
+      - "GodSpeedAI/Horizon#76"
+      - ".agents/candidates/horizon/SPEC-CR-004/DELTA.md"
+      - ".agents/prereg/horizon/S1-CAPTURE-NOTE.prereg.yaml"
+    steps:
+      - "Model the capture reference and the pinned source in DomainForge, validate, and record the new world_ref."
+      - "Workbench: server-observed capture with owner, ids and digest; then the exact read and its credential."
+      - "Horizon: confirmation, expected revision and request identity on the note save; then the pinned source and its receipt."
+      - "Preregistration revision 2: exact joined command and build manifest, independently reviewed."
+      - "The four joined runs, their evidence, and a fresh independent confirmation."
+    gate:
+      - "just gate-t24"
+      - "just verify"
+    teeth:
+      - attack: "Substitute another valid capture, or change the request identity, after the confirmation"
+        expected: "The save is refused and no note, pin, placement, tag, success entry or receipt changes"
+      - attack: "Use the capture credential at any other Workbench operation"
+        expected: "Refused"
+    redesign_trigger: "The step needs a second owner for a capture, a note, an authority decision or evidence."
+    evidence: ".agents/evidence/horizon/T24/"
+    done_when:
+      - "Every declared narrow gate ran and passed with retained exact output."
+      - "Every deliberate negative/teeth case behaved as claimed."
+      - "The task evidence includes touched refs, commands, results, and remaining unknowns."
+      - "The preregistered independent confirmation is recorded."
+    preregistration:
+      required: true
+      artifact: ".agents/prereg/horizon/S1-CAPTURE-NOTE.prereg.yaml"
+      claim: "One operator keeps one paragraph, saves it into a note on an existing case through the normal screens, and reopens the exact capture after drift, eviction and a restart of both products."
+      falsifier: "Any preregistered success oracle is not observed, or any refusal does not hold."
+      known_confounds:
+        - "The builder's own run does not count as the confirmation."
+      confirmation_condition: "Someone who wrote none of the change repeats the preregistered runs from the recorded builds and reads the stores directly."
+  T25:
+    title: "Resume a case arrangement while inspecting Details"
+    initial_status: "blocked"
+    depends_on:
+      - "T24"
+    proof_level: "P3"
+    confirmation: "fresh_independent_adversarial"
+    settles:
+      - "REQ-DESK-001"
+      - "REQ-DESK-002"
+    changes: "The working area becomes the case, with a saved arrangement and Details beside it."
+    proves: "An operator resumes a saved arrangement and inspects an item without losing it, by pointer and by keyboard."
+    does_not_prove: "Does not cover: The composer, note structure and connections."
+    hot_context:
+      - "GodSpeedAI/Horizon#79"
+      - "GodSpeedAI/Horizon#76"
+      - ".agents/candidates/horizon/SPEC-CR-004/DELTA.md"
+      - ".agents/prereg/horizon/S2a.prereg.yaml"
+    steps:
+      - "Write and review the preregistration of S2a against the frozen requirements."
+      - "Bind the model it needs, then build it through the existing Desk entry points."
+      - "Run the preregistered proof and a fresh independent confirmation."
+    gate:
+      - "just gate-t25"
+      - "just verify"
+    teeth:
+      - attack: "Run the step's preregistered refusals"
+        expected: "Each is refused with its reason and without an effect"
+    redesign_trigger: "The step needs a second owner for a capture, a note, an authority decision or evidence."
+    evidence: ".agents/evidence/horizon/T25/"
+    done_when:
+      - "Every declared narrow gate ran and passed with retained exact output."
+      - "Every deliberate negative/teeth case behaved as claimed."
+      - "The task evidence includes touched refs, commands, results, and remaining unknowns."
+      - "The preregistered independent confirmation is recorded."
+    preregistration:
+      required: true
+      artifact: ".agents/prereg/horizon/S2a.prereg.yaml"
+      claim: "An operator resumes a saved arrangement and inspects an item without losing it, by pointer and by keyboard."
+      falsifier: "Any preregistered success oracle is not observed, or any refusal does not hold."
+      known_confounds:
+        - "The builder's own run does not count as the confirmation."
+      confirmation_condition: "Someone who wrote none of the change repeats the preregistered runs from the recorded builds and reads the stores directly."
+  T26:
+    title: "Expand the Desk composer without losing context"
+    initial_status: "blocked"
+    depends_on:
+      - "T25"
+    proof_level: "P3"
+    confirmation: "fresh_independent_adversarial"
+    settles:
+      - "REQ-DESK-003"
+    changes: "The conversation moves into a composer that expands from the bottom."
+    proves: "Every part of the conversation is reachable and recoverable there, with draft, selection and reading position kept."
+    does_not_prove: "Does not cover: New conversation features."
+    hot_context:
+      - "GodSpeedAI/Horizon#80"
+      - "GodSpeedAI/Horizon#76"
+      - ".agents/candidates/horizon/SPEC-CR-004/DELTA.md"
+      - ".agents/prereg/horizon/S2b.prereg.yaml"
+    steps:
+      - "Write and review the preregistration of S2b against the frozen requirements."
+      - "Bind the model it needs, then build it through the existing Desk entry points."
+      - "Run the preregistered proof and a fresh independent confirmation."
+    gate:
+      - "just gate-t26"
+      - "just verify"
+    teeth:
+      - attack: "Run the step's preregistered refusals"
+        expected: "Each is refused with its reason and without an effect"
+    redesign_trigger: "The step needs a second owner for a capture, a note, an authority decision or evidence."
+    evidence: ".agents/evidence/horizon/T26/"
+    done_when:
+      - "Every declared narrow gate ran and passed with retained exact output."
+      - "Every deliberate negative/teeth case behaved as claimed."
+      - "The task evidence includes touched refs, commands, results, and remaining unknowns."
+      - "The preregistered independent confirmation is recorded."
+    preregistration:
+      required: true
+      artifact: ".agents/prereg/horizon/S2b.prereg.yaml"
+      claim: "Every part of the conversation is reachable and recoverable there, with draft, selection and reading position kept."
+      falsifier: "Any preregistered success oracle is not observed, or any refusal does not hold."
+      known_confounds:
+        - "The builder's own run does not count as the confirmation."
+      confirmation_condition: "Someone who wrote none of the change repeats the preregistered runs from the recorded builds and reads the stores directly."
+  T27:
+    title: "Compose and revise a note with inspectable lineage"
+    initial_status: "blocked"
+    depends_on:
+      - "T26"
+    proof_level: "P3"
+    confirmation: "fresh_independent_adversarial"
+    settles:
+      - "REQ-DESK-004"
+    changes: "Notes gain ordered blocks, derivations with lineage and exact earlier revisions."
+    proves: "Earlier revisions reopen with their own sources after later edits."
+    does_not_prove: "Does not cover: Arbitrary embeds or media."
+    hot_context:
+      - "GodSpeedAI/Horizon#81"
+      - "GodSpeedAI/Horizon#76"
+      - ".agents/candidates/horizon/SPEC-CR-004/DELTA.md"
+      - ".agents/prereg/horizon/S3a.prereg.yaml"
+    steps:
+      - "Write and review the preregistration of S3a against the frozen requirements."
+      - "Bind the model it needs, then build it through the existing Desk entry points."
+      - "Run the preregistered proof and a fresh independent confirmation."
+    gate:
+      - "just gate-t27"
+      - "just verify"
+    teeth:
+      - attack: "Run the step's preregistered refusals"
+        expected: "Each is refused with its reason and without an effect"
+    redesign_trigger: "The step needs a second owner for a capture, a note, an authority decision or evidence."
+    evidence: ".agents/evidence/horizon/T27/"
+    done_when:
+      - "Every declared narrow gate ran and passed with retained exact output."
+      - "Every deliberate negative/teeth case behaved as claimed."
+      - "The task evidence includes touched refs, commands, results, and remaining unknowns."
+      - "The preregistered independent confirmation is recorded."
+    preregistration:
+      required: true
+      artifact: ".agents/prereg/horizon/S3a.prereg.yaml"
+      claim: "Earlier revisions reopen with their own sources after later edits."
+      falsifier: "Any preregistered success oracle is not observed, or any refusal does not hold."
+      known_confounds:
+        - "The builder's own run does not count as the confirmation."
+      confirmation_condition: "Someone who wrote none of the change repeats the preregistered runs from the recorded builds and reads the stores directly."
+  T28:
+    title: "Save and review a connection between two work items"
+    initial_status: "blocked"
+    depends_on:
+      - "T27"
+    proof_level: "P3"
+    confirmation: "fresh_independent_adversarial"
+    settles:
+      - "REQ-DESK-005"
+    changes: "Two chosen items can be connected with a label and a reviewed basis."
+    proves: "A change of a connected item is shown within what its owner can compare, and never as a verdict."
+    does_not_prove: "Does not cover: A score of validity or a graph of everything."
+    hot_context:
+      - "GodSpeedAI/Horizon#82"
+      - "GodSpeedAI/Horizon#76"
+      - ".agents/candidates/horizon/SPEC-CR-004/DELTA.md"
+      - ".agents/prereg/horizon/S3b.prereg.yaml"
+    steps:
+      - "Write and review the preregistration of S3b against the frozen requirements."
+      - "Bind the model it needs, then build it through the existing Desk entry points."
+      - "Run the preregistered proof and a fresh independent confirmation."
+    gate:
+      - "just gate-t28"
+      - "just verify"
+    teeth:
+      - attack: "Run the step's preregistered refusals"
+        expected: "Each is refused with its reason and without an effect"
+    redesign_trigger: "The step needs a second owner for a capture, a note, an authority decision or evidence."
+    evidence: ".agents/evidence/horizon/T28/"
+    done_when:
+      - "Every declared narrow gate ran and passed with retained exact output."
+      - "Every deliberate negative/teeth case behaved as claimed."
+      - "The task evidence includes touched refs, commands, results, and remaining unknowns."
+      - "The preregistered independent confirmation is recorded."
+    preregistration:
+      required: true
+      artifact: ".agents/prereg/horizon/S3b.prereg.yaml"
+      claim: "A change of a connected item is shown within what its owner can compare, and never as a verdict."
+      falsifier: "Any preregistered success oracle is not observed, or any refusal does not hold."
+      known_confounds:
+        - "The builder's own run does not count as the confirmation."
+      confirmation_condition: "Someone who wrote none of the change repeats the preregistered runs from the recorded builds and reads the stores directly."
+  T29:
+    title: "Ask about selected material with explicit disclosure"
+    initial_status: "blocked"
+    depends_on:
+      - "T28"
+    proof_level: "P3"
+    confirmation: "fresh_independent_adversarial"
+    settles:
+      - "REQ-DESK-006"
+    changes: "Ask and Check connection send a shown scope to a named, allowed recipient."
+    proves: "Nothing outside the shown scope is sent, and protected text stays out of history and later prompts."
+    does_not_prove: "Does not cover: Automatic sends or standing consent."
+    hot_context:
+      - "GodSpeedAI/Horizon#83"
+      - "GodSpeedAI/Horizon#76"
+      - ".agents/candidates/horizon/SPEC-CR-004/DELTA.md"
+      - ".agents/prereg/horizon/S4a.prereg.yaml"
+    steps:
+      - "Write and review the preregistration of S4a against the frozen requirements."
+      - "Bind the model it needs, then build it through the existing Desk entry points."
+      - "Run the preregistered proof and a fresh independent confirmation."
+    gate:
+      - "just gate-t29"
+      - "just verify"
+    teeth:
+      - attack: "Run the step's preregistered refusals"
+        expected: "Each is refused with its reason and without an effect"
+    redesign_trigger: "The step needs a second owner for a capture, a note, an authority decision or evidence."
+    evidence: ".agents/evidence/horizon/T29/"
+    done_when:
+      - "Every declared narrow gate ran and passed with retained exact output."
+      - "Every deliberate negative/teeth case behaved as claimed."
+      - "The task evidence includes touched refs, commands, results, and remaining unknowns."
+      - "The preregistered independent confirmation is recorded."
+    preregistration:
+      required: true
+      artifact: ".agents/prereg/horizon/S4a.prereg.yaml"
+      claim: "Nothing outside the shown scope is sent, and protected text stays out of history and later prompts."
+      falsifier: "Any preregistered success oracle is not observed, or any refusal does not hold."
+      known_confounds:
+        - "The builder's own run does not count as the confirmation."
+      confirmation_condition: "Someone who wrote none of the change repeats the preregistered runs from the recorded builds and reads the stores directly."
+  T30:
+    title: "Confirm and recover a consequential case action"
+    initial_status: "blocked"
+    depends_on:
+      - "T29"
+    proof_level: "P3"
+    confirmation: "fresh_independent_adversarial"
+    settles:
+      - "REQ-DESK-007"
+    changes: "A suggested case action goes through the existing human confirmation."
+    proves: "The owner of the effect decides whether it happened, and an uncertain outcome is reconciled before a retry."
+    does_not_prove: "Does not cover: New authority or a new approval path."
+    hot_context:
+      - "GodSpeedAI/Horizon#84"
+      - "GodSpeedAI/Horizon#76"
+      - ".agents/candidates/horizon/SPEC-CR-004/DELTA.md"
+      - ".agents/prereg/horizon/S4b.prereg.yaml"
+    steps:
+      - "Write and review the preregistration of S4b against the frozen requirements."
+      - "Bind the model it needs, then build it through the existing Desk entry points."
+      - "Run the preregistered proof and a fresh independent confirmation."
+    gate:
+      - "just gate-t30"
+      - "just verify"
+    teeth:
+      - attack: "Run the step's preregistered refusals"
+        expected: "Each is refused with its reason and without an effect"
+    redesign_trigger: "The step needs a second owner for a capture, a note, an authority decision or evidence."
+    evidence: ".agents/evidence/horizon/T30/"
+    done_when:
+      - "Every declared narrow gate ran and passed with retained exact output."
+      - "Every deliberate negative/teeth case behaved as claimed."
+      - "The task evidence includes touched refs, commands, results, and remaining unknowns."
+      - "The preregistered independent confirmation is recorded."
+    preregistration:
+      required: true
+      artifact: ".agents/prereg/horizon/S4b.prereg.yaml"
+      claim: "The owner of the effect decides whether it happened, and an uncertain outcome is reconciled before a retry."
+      falsifier: "Any preregistered success oracle is not observed, or any refusal does not hold."
+      known_confounds:
+        - "The builder's own run does not count as the confirmation."
+      confirmation_condition: "Someone who wrote none of the change repeats the preregistered runs from the recorded builds and reads the stores directly."
 final_acceptance:
   canonical_world_and_navigation:
     - "One pin to DomainForge world_ref plus distinct operational checkpoint is preserved across all journeys."
@@ -1801,8 +2146,8 @@ handoff_contract:
     - "Next executable task ID or 'none — plan settled' after final T19 only."
   settled_next_action_rule: "Only after T19 independently confirms all required proof may next action say 'none — plan settled'; otherwise report earliest dependency-ready unsettled task."
 traceability:
-  spec_requirement_count: 99
-  mapped_requirement_count: 99
+  spec_requirement_count: 121
+  mapped_requirement_count: 121
   unmapped_requirements: []
   unknown_plan_requirement_ids: []
   requirement_to_tasks:
@@ -2061,4 +2406,36 @@ traceability:
       - "T20"
     "REQ-WORLD-008":
       - "T14"
+    "REQ-SRC-001":
+      - "T24"
+    "REQ-SRC-002":
+      - "T24"
+    "REQ-SRC-003":
+      - "T24"
+    "REQ-SRC-004":
+      - "T24"
+    "REQ-SRC-005":
+      - "T24"
+    "REQ-SRC-006":
+      - "T24"
+    "REQ-SRC-007":
+      - "T24"
+    "REQ-SRC-008":
+      - "T24"
+    "REQ-SRC-009":
+      - "T24"
+    "REQ-DESK-001":
+      - "T25"
+    "REQ-DESK-002":
+      - "T25"
+    "REQ-DESK-003":
+      - "T26"
+    "REQ-DESK-004":
+      - "T27"
+    "REQ-DESK-005":
+      - "T28"
+    "REQ-DESK-006":
+      - "T29"
+    "REQ-DESK-007":
+      - "T30"
   coverage_rule: "Every REQUIRED source requirement must map to at least one task, no unknown IDs, P3 independent confirmation and honest evidence coverage. Generated from spec 1.0.0 and the task settles arrays."

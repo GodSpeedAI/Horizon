@@ -1,6 +1,6 @@
 # SPEC-CR-004: a captured passage in a Desk note, and the case as the centre of Desk
 
-Status: proposed. Not applied, not frozen. HORIZON-001 1.2.0 stays the frozen specification. Issue #77, design #76.
+Status: approved by the owner and applied on 2026-12-24 as HORIZON-001 1.3.0. Issue #77, design #76.
 
 **What is approved:** the complete file `horizon.agent.spec.yaml` beside this one, version 1.3.0, SHA-256
 `f854e2c73e4f3e11e2525fb7fd805008f35e3c05aa0cef81c96df55226386c10`. This page explains it.
