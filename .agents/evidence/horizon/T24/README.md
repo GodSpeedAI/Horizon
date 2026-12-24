@@ -17,7 +17,12 @@ defect, fixed in Cognate-Workbench #115; the batch was then stopped. In the seco
 opened it; the recipe now builds it first.
 
 `confirmation/readback.json` holds what the confirming agent read from both products' stores with its own script. For every
-pinned source the digest of the text Workbench holds equals the digest in Horizon. The paragraph's text stands in Horizon only
-in the note that the command copies by hand for comparison.
+pinned source the digest of the text Workbench holds equals the digest in Horizon. The paragraph's text stands in Horizon in
+two places, both from the note that the command copies by hand for comparison: that note's wording and its row in the
+conversation. No wording with a source holds it.
+
+In the records at a13cdd9 the field `linked_note_opened_the_paragraph` proves nothing: after a check was renamed it looked at
+an empty list. The checks named "opens the first/second source's own paragraph, byte for byte" are the evidence. The command is
+corrected since, and now also requires their number.
 Every `.json` here is written by the command itself; `MANIFEST.sha256` covers each folder. The screenshots are not
 kept here, because they show the name of the computer. The confirmation was made by an agent that wrote none of the change.
