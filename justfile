@@ -364,6 +364,13 @@ gate-t28:
     bun run scripts/check-run-evidence.ts .agents/evidence/horizon/T28 pointer keyboard
     @echo "gate-t28: ok — endpoint, basis, condition and removal oracles hold"
 
+# T30 (#84): a proposal from a connection, through the existing human confirmation. Needs a Chromium build in the Playwright cache.
+gate-t30:
+    bun run build:desk
+    bun test test/operator-terminal.test.ts test/connections.test.ts test/case-action-e2e.test.ts
+    bun run scripts/check-run-evidence.ts .agents/evidence/horizon/T30 pointer keyboard
+    @echo "gate-t30: ok — proposal, recheck, confirmation and recovery oracles hold"
+
 joined-capture-note workbench baseline out:
     bun run scripts/joined-capture-note.ts --workbench {{quote(workbench)}} --baseline-horizon {{quote(baseline)}} --out {{quote(out)}}
 

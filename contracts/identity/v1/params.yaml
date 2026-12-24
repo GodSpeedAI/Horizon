@@ -236,6 +236,15 @@ schemas:
             - { name: ref, type: string }
             - { name: expected_digest, type: string }
       - { name: reason, wire: reason, type: string, optional: true, note: "Why the person decided; a reason the rules refuse is refused with the decision." }
+      - name: because
+        type: object
+        optional: true
+        object_fields:
+          - { name: case_ref, type: string }
+          - { name: connection_id, type: string }
+          - { name: rev, type: integer }
+          - { name: first_now, type: integer }
+          - { name: second_now, type: integer }
     rule: >-
       The lesson card's two decisions. The records are the versions the decision applies to: each
       with its ref and the digest the person saw. The handler drops an entry that does not carry
@@ -255,7 +264,18 @@ schemas:
             - { name: ref, type: string }
             - { name: expected_digest, type: string }
       - { name: reason, wire: reason, type: string }
+      - name: because
+        type: object
+        optional: true
+        object_fields:
+          - { name: case_ref, type: string }
+          - { name: connection_id, type: string }
+          - { name: rev, type: integer }
+          - { name: first_now, type: integer }
+          - { name: second_now, type: integer }
     rule: >-
+      `because` names the connection a proposal rests on; the server refuses when it is no longer as it was
+      shown, and refuses `because` for every other decision.
       The person marks their own step done. The reason is required: the case keeper records it
       with the completion. The records are the case version the person looked at, and the step is
       refused when that version no longer holds.
@@ -317,6 +337,15 @@ schemas:
             - { name: ref, type: string }
             - { name: expected_digest, type: string }
       - { name: reason, wire: reason, type: string, optional: true }
+      - name: because
+        type: object
+        optional: true
+        object_fields:
+          - { name: case_ref, type: string }
+          - { name: connection_id, type: string }
+          - { name: rev, type: integer }
+          - { name: first_now, type: integer }
+          - { name: second_now, type: integer }
     rule: >-
       The case keeper's own approval. The records are the preconditions the decision was taken
       under: the case keeper refuses a decision whose preconditions no longer hold.
@@ -335,6 +364,15 @@ schemas:
             - { name: ref, type: string }
             - { name: expected_digest, type: string }
       - { name: reason, wire: reason, type: string }
+      - name: because
+        type: object
+        optional: true
+        object_fields:
+          - { name: case_ref, type: string }
+          - { name: connection_id, type: string }
+          - { name: rev, type: integer }
+          - { name: first_now, type: integer }
+          - { name: second_now, type: integer }
     rule: >-
       Holding a card changes nothing the card waits for: the step keeps waiting and the person
       releases the hold when they are ready. A hold without a reason is refused, and a reason the
@@ -354,6 +392,15 @@ schemas:
             - { name: ref, type: string }
             - { name: expected_digest, type: string }
       - { name: reason, wire: reason, type: string, optional: true }
+      - name: because
+        type: object
+        optional: true
+        object_fields:
+          - { name: case_ref, type: string }
+          - { name: connection_id, type: string }
+          - { name: rev, type: integer }
+          - { name: first_now, type: integer }
+          - { name: second_now, type: integer }
     rule: >-
       Releasing a hold puts the card back under Needs you. A card that is not on hold is refused.
       The decision route carries one body, so the release carries the same fields the other
@@ -375,6 +422,15 @@ schemas:
             - { name: ref, type: string }
             - { name: expected_digest, type: string }
       - { name: reason, wire: reason, type: string, optional: true }
+      - name: because
+        type: object
+        optional: true
+        object_fields:
+          - { name: case_ref, type: string }
+          - { name: connection_id, type: string }
+          - { name: rev, type: integer }
+          - { name: first_now, type: integer }
+          - { name: second_now, type: integer }
     alias_rule: >-
       The choice is fixed by the operation ID: `approval.approve` fixes `accept` and
       `approval.reject` fixes `reject`. A disagreeing value is refused rather than honoured.

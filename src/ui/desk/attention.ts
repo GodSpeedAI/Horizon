@@ -4,7 +4,7 @@
  * Rule 5: a list you scrolled up in is frozen; new items are counted, not shown. Rule 6: states are words.
  * Rule 7: no record means "not recorded", counted as unchecked. Rule 9: a pin keeps its content and says when its source moved.
  */
-import type { ConnectionView } from "../../domain/connection.ts";
+import type { Because, ConnectionView } from "../../domain/connection.ts";
 import { NOT_RECORDED } from "../workspace/compare-model.ts";
 import type { ConversationRow } from "./conversation-model.ts";
 import { isOpenAsk, type Panel } from "./panels-model.ts";
@@ -140,6 +140,8 @@ export interface OpenDecision {
   readonly busy: boolean;
   /** A refusal or an error from the last attempt, in plain words. */
   readonly problem: string | null;
+  /** The condition a proposal rests on, with the words that say so. */
+  readonly because?: { readonly on: Because; readonly words: string };
 }
 export interface DecideNote {
   readonly ok: boolean;
@@ -276,6 +278,7 @@ export type Action =
   | { readonly type: "draft"; readonly text: string }
   | { readonly type: "preview-open"; readonly cardId: string; readonly choice: OpenDecision["choice"] }
   | { readonly type: "preview-close" }
+  | { readonly type: "propose"; readonly cardId: string; readonly on: Because; readonly words: string }
   | { readonly type: "reason"; readonly text: string }
   | { readonly type: "decision-busy" }
   | { readonly type: "decision-result"; readonly ok: boolean; readonly message: string }
@@ -383,6 +386,11 @@ export function deskReducer(ui: UiState, action: Action): UiState {
       // A choice the card does not offer cannot be opened (a key press must not get past a button that is not drawn).
       if (action.choice !== "hold" && (card.preview[action.choice] === null || card.blocked !== null)) return { ...ui, decideNote: { ok: false, message: card.blocked ?? (action.choice === "accept" ? "Accepting is not available here." : "Rejecting is not available here.") } };
       return { ...ui, decision: { cardId: card.id, choice: action.choice, code: card.preview.code, records: card.preview.records, reason: "", busy: false, problem: null }, decideNote: null, focus: "decision" };
+    }
+    case "propose": {
+      // The same preview as pressing the button on that card, with the condition named and a reason to start from.
+      const there = deskReducer({ ...ui, view: "decide", board: null, beneath: null }, { type: "preview-open", cardId: action.cardId, choice: "accept" });
+      return there.decision === null ? there : { ...there, decision: { ...there.decision, reason: action.words.slice(0, 400), because: { on: action.on, words: action.words } } };
     }
     case "preview-close":
       return { ...ui, decision: null, focus: "list" };

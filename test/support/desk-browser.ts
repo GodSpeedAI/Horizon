@@ -29,13 +29,13 @@ function buildDesk(): void {
   built = true;
 }
 
-export async function start(root: string, more: Record<string, unknown> = {}) {
+export async function start(root: string, more: Record<string, unknown> = {}, options: Partial<Parameters<typeof createApplication>[0]> = {}) {
   buildDesk();
   const configPath = await writeConfig(join(root, "horizon.toml"), { ...horizonDocument({ storePath: join(root, "app.sqlite"), secretPath: join(root, "launch.secret") }), ...more });
   const saved = { a: process.env.HORIZON_AGENT_KEY_FILE, s: process.env.HORIZON_SECRET_FILE };
   process.env.HORIZON_AGENT_KEY_FILE = join(root, "agent.key");
   process.env.HORIZON_SECRET_FILE = join(root, "launch.secret");
-  const app: HorizonApplication = await createApplication({ configPath, deskRoot: join(root, "desk") });
+  const app: HorizonApplication = await createApplication({ configPath, deskRoot: join(root, "desk"), ...options });
   let code = "";
   const server = app.startServer(0, { launch: (handoff) => { code = handoff.code; } });
   await app.migrated;

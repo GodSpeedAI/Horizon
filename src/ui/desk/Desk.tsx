@@ -3,6 +3,7 @@
  * The desk layout (design 5.1): status bar, left column, the open view, inspector and composer.
  * `Desk` only draws what `ui` holds; every change goes through `dispatch`, so nothing an agent sends can move the reader.
  */
+import type { Because } from "../../domain/connection.ts";
 import { CompositionWorkspace, PaneHeader, ResizeHandle, useDeviceFiles, type ViewerRequest, type FileSelection } from "@godspeedai/cognate-ui-astryx/composition";
 import { DeskFiles } from "./DeskFiles.tsx";
 import { PanelCard } from "./Panels.tsx";
@@ -37,6 +38,8 @@ export interface DecideInput {
   readonly preview_code: string;
   readonly records: readonly RecordPin[];
   readonly reason: string;
+  /** Set when a connection led to this decision. */
+  readonly because?: Because;
 }
 
 export interface DeskIo extends NoteIo, InspectIo {
@@ -131,7 +134,7 @@ export function Desk(props: DeskProps): ReactNode {
     if (open === null || card === undefined || confirmOffReason(card, open) !== null) return;
     dispatch({ type: "decision-busy" });
     void io
-      .decide({ card_id: card.id, choice: open.choice, preview_code: open.code, records: open.records, reason: open.reason })
+      .decide({ card_id: card.id, choice: open.choice, preview_code: open.code, records: open.records, reason: open.reason, ...(open.because === undefined ? {} : { because: open.because.on }) })
       .then((result) => dispatch({ type: "decision-result", ok: result.ok, message: result.message }));
   };
   const release = (cardId: string): void => {

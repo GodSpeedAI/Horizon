@@ -2,8 +2,9 @@
 /** Connecting two items of a case and reviewing that connection (REQ-DESK-005). Every condition is said in words. */
 import { useId, useState, type ReactNode } from "react";
 import type { BoardItem } from "../../domain/arrangement.ts";
-import { ASSESSMENTS, ASSESSMENT_WORDS, canFollow, CONDITION_WORDS, movedOn, type Assessment, type ConnectionView, type EndView, type Scope } from "../../domain/connection.ts";
+import { ASSESSMENTS, ASSESSMENT_WORDS, becauseOf, canFollow, CONDITION_WORDS, movedOn, type Assessment, type Because, type ConnectionView, type EndView, type Scope } from "../../domain/connection.ts";
 import { pinOf } from "../../domain/document.ts";
+import type { DecisionCardData } from "./model.ts";
 import type { BoardIo } from "./CaseBoard.tsx";
 import { SavedSource, type SourceIo } from "./SourceNote.tsx";
 
@@ -166,7 +167,9 @@ function End({ end, name, compared, source, adopt, part, onPart }: { readonly en
 const nowSide = (end: EndView, part: Scope | null): Side | null => (end.now === null || part === null ? null : { note_id: end.note_id, rev: end.now.rev, scope: part });
 const basisSide = (end: EndView): Side => ({ note_id: end.note_id, rev: end.rev, scope: end.scope });
 
-export function ConnectionDetails({ view, io, source, onChange, onOpen }: { readonly view: ConnectionView; readonly io: BoardIo; readonly source: SourceIo | undefined; readonly onChange: (view: ConnectionView | null) => void; readonly onOpen: (noteId: string) => void }): ReactNode {
+export function ConnectionDetails({ view, io, source, onChange, onOpen, steps, unread, onPropose }: { readonly view: ConnectionView; readonly io: BoardIo; readonly source: SourceIo | undefined; readonly onChange: (view: ConnectionView | null) => void; readonly onOpen: (noteId: string) => void; readonly steps: readonly DecisionCardData[]; /** What could not be read about waiting steps. */ readonly unread: readonly string[]; readonly onPropose: (cardId: string, on: Because, words: string) => void }): ReactNode {
+  const on = becauseOf(view);
+  const mine = steps.filter((card) => card.kind === "human_step" && card.held === null && card.blocked === null && card.preview.accept !== null && card.id.startsWith(`human:${view.case_ref.replace(/^case:/, "")}:`));
   // Always the view as it is: a decision keeps which wordings it was about, never a copy of their words.
   const about = JSON.stringify([view.rev, ...[view.first, view.second].map((end) => [end.rev, end.scope, end.condition === "not_available", end.now?.rev, end.now?.scope])]);
   const [asked, ask] = useState(false);
@@ -250,6 +253,17 @@ export function ConnectionDetails({ view, io, source, onChange, onOpen }: { read
           </p>
         </form>
       ) : null}
+      <section aria-label="Act on this" data-act>
+        <h4>Act on this</h4>
+        {mine.length === 0 || on === null ? (
+          <p className="muted">{on === null ? "One item is not available, so nothing can be proposed from this." : unread.length > 0 ? unread.join(" ") : "No step of this case waits for you now. A case that only Horizon keeps has no steps."}</p>
+        ) : (
+          <>
+            <p className="muted">This opens the decision, with this connection named. Nothing is done before you confirm it there.</p>
+            {mine.map((card) => <p key={card.id}><button type="button" disabled={changed || outdated} onClick={() => onPropose(card.id, on, `“${view.label}”: ${summaryOf(view)}`)}>Propose: {card.preview.accept!.button} — {card.title}</button></p>)}
+          </>
+        )}
+      </section>
       {message !== null ? <p role="status">{message}</p> : null}
       <p className="row">
         {ends.map((end) => (end.condition === "not_available" ? null : <button key={end.note_id} type="button" onClick={() => onOpen(end.note_id)}>Open “{end.title.slice(0, 40)}”</button>))}

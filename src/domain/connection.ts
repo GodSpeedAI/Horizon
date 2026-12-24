@@ -80,3 +80,13 @@ export interface ConnectionView {
 export const canFollow = (first: Scope, second: Scope): boolean => first.reference === undefined && second.reference === undefined;
 /** What was reviewed is no longer all there is now. */
 export const movedOn = (view: ConnectionView): boolean => [view.first, view.second].some((end) => end.now !== null && end.now.rev !== end.rev);
+
+/** The condition a proposed action rests on: a connection as it was on the screen, by its revisions and never by its words. */
+export interface Because {
+  readonly case_ref: string;
+  readonly connection_id: string;
+  readonly rev: number;
+  readonly first_now: number;
+  readonly second_now: number;
+}
+export const becauseOf = (view: ConnectionView): Because | null => (view.first.now === null || view.second.now === null ? null : { case_ref: view.case_ref, connection_id: view.connection_id, rev: view.rev, first_now: view.first.now.rev, second_now: view.second.now.rev });

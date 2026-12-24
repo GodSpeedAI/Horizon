@@ -249,6 +249,120 @@ describe("marking a step done from the desk", () => {
   });
 });
 
+describe("acting on a condition of the case (#84)", () => {
+  const CASE = "case_20261220T100000Z_000107";
+  const REF = `case:${CASE}`;
+  const ID = "connection:00000000-0000-4000-8000-000000000001";
+  let keeper: FakeKeeper;
+  let app: DeskApp;
+  let dir: string;
+  let done = false;
+  /** Whether the next completion lands, and whether its answer arrives. */
+  let next: { lands: boolean; answers: boolean } = { lands: true, answers: true };
+  const completed: Record<string, unknown>[] = [];
+  beforeAll(async () => {
+    setConfirmationCodeSink(null);
+    dir = mkdtempSync(join(tmpdir(), "hz-act-"));
+    chmodSync(dir, 0o700);
+    keeper = fakeCaseKeeper((r) => {
+      switch (r.verb) {
+        case "authority_approvals":
+        case "approval_list":
+          return { json: { ok: true, approvals: [] } };
+        case "case_list":
+          return { json: { cases: [{ case_id: CASE, case_state: "active", summary: "Release", created_at: "2026-12-20T10:00:00Z" }], unreadable: [] } };
+        case "case_get_horizon":
+          return { json: { case_id: CASE, case_state: "active", events_folded: 1, items: [{ plan_item_id: "signoff", name: "operator sign-off", item_kind: "human_task", execution: done ? "completed" : "active", settlement: "unsettled", required: true, last_event_at: "2026-12-20T10:00:00Z" }] } };
+        case "case_get_overview":
+          return { json: { case_id: CASE, case_state: "active", summary: "x", created_at: "t", item_count: 1, stages: [], run_ids: [], settlements: [], digest: { ref: REF, expected_digest: "sha256:o1" } } };
+        case "human_task_complete":
+          completed.push(r);
+          if (next.lands) done = true;
+          return next.answers ? { json: { ok: true } } : { close: true };
+        default:
+          return { json: { ok: false, error_class: "unscripted_verb" } };
+      }
+    });
+    const approvals: ApprovalAuthority = { socketPath: keeper.socketPath, service: { actor_id: "cognate-service", role: "service" }, operator: { actor_id: "actor:operator", role: "operator" }, timeoutMs: 1_500 } as ApprovalAuthority;
+    app = await startDeskApp({ approvals });
+    await app.state();
+    await app.application.openOperatorTerminal(join(dir, "t.sock"));
+  });
+  afterAll(async () => {
+    setConfirmationCodeSink(() => undefined);
+    await app.stop();
+    keeper.stop();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const card = async () => (await app.state()).decide.cards.find((c: any) => c.kind === "human_step");
+  const post = async (path: string, body: unknown) => {
+    const response = await app.post(path, body);
+    return { status: response.status, body: (await response.json()) as Record<string, any> };
+  };
+  const press = async (shown: any, reason: string, because?: unknown) => post("/desk/decide", { card_id: shown.id, choice: "accept", preview_code: shown.preview.code, records: shown.preview.records, reason, ...(because === undefined ? {} : { because }) });
+
+  test("a proposal is the same act as the direct one, rests on what was seen, and recovers from a lost answer", async () => {
+    const note = async (body: string) => (await post("/desk/note", { body, case_ref: REF })).body.note.note_id as string;
+    const [first, second] = [await note("Gauge 2.31"), await note("Limit 2.40")];
+    const wish = { case_ref: REF, connection_id: ID, expected_rev: 0, label: "is under", follow: false, assessment: "holds", first_note: first, first_rev: 1, second_note: second, second_rev: 1 };
+    expect((await post("/desk/connection/save", wish)).body.ok).toBe(true);
+    const because = { case_ref: REF, connection_id: ID, rev: 1, first_now: 1, second_now: 1 };
+    const shown = await card();
+    const person = await attach(join(dir, "t.sock"));
+    await person.waitFor(/pairing code/);
+
+    // Not what was seen, not this case, not this kind of decision, no session: nothing is asked for and nothing is sent.
+    for (const wrong of [{ ...because, rev: 2 }, { ...because, first_now: 2 }, { ...because, case_ref: "case:other" }, { ...because, connection_id: "connection:none" }, "yes", null])
+      expect((await press(shown, "checked it", wrong)).body.outcome).toBe("condition_changed");
+    const agent = await fetch(`${app.base}/desk/decide`, { method: "POST", headers: { "content-type": "application/json", "x-test-no-session": "1", authorization: "Bearer agent" }, body: JSON.stringify({ card_id: shown.id, choice: "accept", preview_code: shown.preview.code, records: shown.preview.records, reason: "checked it", because }) });
+    expect(agent.ok).toBe(false);
+    expect(person.seen()).not.toMatch(/Waiting for you/);
+
+    // The code is for this act. The condition is asked for again after it.
+    expect((await press(shown, "checked it", because)).body.code).toBe("awaiting_local_confirmation");
+    const [, code] = await person.waitFor(/Waiting for you: mark done: [^\n]*Code: (\d{6})/);
+    person.socket.write(`${code}\n`);
+    await person.waitFor(/Confirmed\./);
+    expect((await post("/desk/note", { note_id: first, expected_rev: 1, body: "Gauge 2.90" })).body.ok).toBe(true);
+    expect((await press(shown, "checked it", because)).body.outcome).toBe("condition_changed");
+    expect(completed).toHaveLength(0);
+
+    // Looked at again. The answer is lost before the step was done: it still waits, and may be sent again.
+    const now = { ...because, first_now: 2 };
+    next = { lands: false, answers: false };
+    const lost = await press(shown, "checked it", now);
+    expect([lost.status, lost.body.ok]).toEqual([502, false]);
+    expect(lost.body.message).toContain("may or may not be marked done");
+    expect(await card()).toBeDefined();
+
+    // Sent again, without the condition: the same act under the same request, so the keeper can tell a repeat.
+    next = { lands: true, answers: false };
+    const confirmAgain = async (because_?: unknown) => {
+      let answer = await press(shown, "checked it", because_);
+      if (answer.body.code === "awaiting_local_confirmation") {
+        const codes = [...person.seen().matchAll(/Code: (\d{6})/g)];
+        person.socket.write(`${codes.at(-1)![1]}\n`);
+        await Bun.sleep(150);
+        answer = await press(shown, "checked it", because_);
+      }
+      return answer;
+    };
+    const direct = await confirmAgain();
+    expect(direct.body.ok).toBe(false);
+    expect(completed).toHaveLength(2);
+    expect(completed[1]).toEqual(completed[0]!);
+    expect(completed[0]).toMatchObject({ case_id: CASE, item_id: "signoff", justification: "checked it", preconditions: { records: [{ ref: REF, expected_digest: "sha256:o1" }] } });
+
+    // It landed although no answer came: the keeper's own state says so, and nothing is sent a third time.
+    expect(await card()).toBeUndefined();
+    expect((await press(shown, "checked it", now)).body.outcome).toBe("gone");
+    expect(completed).toHaveLength(2);
+    // Done is not settled: that is the owner's own word, and it still says unsettled.
+    expect(JSON.stringify((await app.state()).decide)).not.toMatch(/settled\b(?<!unsettled)/);
+    person.socket.destroy();
+  });
+});
+
 test("a code whose terminal left while it was being saved is replaced on the next press", async () => {
   const store = createMemoryStore();
   setConfirmationCodeSink(null);

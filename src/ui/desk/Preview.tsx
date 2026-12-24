@@ -55,6 +55,7 @@ export function Preview({ card, decision, onReason, onConfirm, onCancel, onRefre
   const needsReason = decision.choice === "hold" || (decision.choice === "accept" && card.reason_for_accept);
   return (
     <section className="preview" id="decision-preview" aria-labelledby="preview-h" data-stale={stale ? "yes" : "no"} data-code={decision.code}>
+      {decision.because === undefined ? null : <p data-because>Proposed because of: {decision.because.words} It is your decision: change the reason, or cancel.</p>}
       <h3 id="preview-h">
         <StateWord state="preview" /> {choice ? choice.button : "This choice"}
       </h3>

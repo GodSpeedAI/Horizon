@@ -4,7 +4,7 @@
  */
 import type { DurableStore } from "@godspeedai/cognate-events";
 import { z } from "zod";
-import { canFollow, matched, wordsOf, type Assessment, type ConnectionView, type EndView, type Scope } from "../domain/connection.ts";
+import { becauseOf, canFollow, matched, wordsOf, type Assessment, type ConnectionView, type EndView, type Scope } from "../domain/connection.ts";
 import { passagesOf, referenceOf } from "../domain/document.ts";
 import type { ArrangementPorts } from "./arrangement.ts";
 import { getNote, listCase, NoteRefused, type NoteView } from "./notes.ts";
@@ -110,6 +110,17 @@ export async function connectionsOf(ports: Ports, caseRef: string, notes: readon
 }
 
 const scopeOf = (passage: number | undefined, reference: string | undefined): Scope => ({ ...(passage === undefined ? {} : { passage }), ...(reference === undefined ? {} : { reference }) });
+
+const BecauseInput = z.object({ case_ref: z.string().min(1).max(300), connection_id: z.string().min(1).max(100), rev: z.number().int().min(1), first_now: z.number().int().min(1), second_now: z.number().int().min(1) }).strict();
+
+/** Whether a proposed action still rests on what the person saw, and is for a step of that case. */
+export async function conditionHolds(ports: Ports, because: unknown, cardId: string): Promise<boolean> {
+  const asked = BecauseInput.safeParse(because);
+  if (!asked.success || !cardId.startsWith(`human:${asked.data.case_ref.replace(/^case:/, "")}:`) || (await ports.caseOf(asked.data.case_ref)) === null) return false;
+  const views = await connectionsOf(ports, asked.data.case_ref, await listCase(ports.store, ports.who, asked.data.case_ref));
+  const view = views.find((one) => one.connection_id === asked.data.connection_id);
+  return view !== undefined && JSON.stringify(becauseOf(view)) === JSON.stringify(asked.data);
+}
 
 /** Saves a new connection, or another basis, label or assessment of one: always what the person had on the screen. */
 export async function saveConnection(ports: Ports, input: unknown): Promise<ConnectionView> {

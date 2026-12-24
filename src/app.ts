@@ -110,7 +110,7 @@ import { answerRowOf, appendRow, discardRow, latestRow, listConversation, newRow
 import { answerEcho, cleanAgentName, MAX_WAITING_PROPOSALS, TOO_MANY_PROPOSALS, WAITING_FOR_AGENT, type ConversationRow, type RowSource, type RowStage } from "./ui/desk/conversation-model.ts";
 import { listLabels, putLabel, type RunLabel } from "./capabilities/labels.ts";
 import { CASE_COLLECTION, presentingOn, setPresenting, UI_STATE_COLLECTION } from "./capabilities/workspace-records.ts";
-import { removeConnection, saveConnection } from "./capabilities/connections.ts";
+import { conditionHolds, removeConnection, saveConnection } from "./capabilities/connections.ts";
 import { placeOnBoard, readBoard, type ArrangementPorts } from "./capabilities/arrangement.ts";
 import { noteDeskOwner, ownsCaptureKey, readCapture } from "./adapters/capture.ts";
 import { SOURCE_WORDS, type ReadSource } from "./domain/source.ts";
@@ -2934,6 +2934,11 @@ export async function createApplication(
       return Response.json({ ok: confirmed.ok, ...(confirmed.ok ? {} : { outcome: "unconfirmed" }), message: confirmed.message, receipt: intentId }, { headers: { "cache-control": "no-store" } });
     }
 
+    // A proposal rests on a condition the person looked at. It is asked for again each time, also between the code and the decision.
+    if (body.because !== undefined && (operation !== "case.task.complete" || !(await conditionHolds(boardPorts(), body.because, card.id)))) {
+      await audit("refused_condition_changed");
+      return fail(409, "condition_changed", "What this proposal rests on changed, so nothing was done. Cancel it, open the connection and look again.");
+    }
     if (operation === "lesson.decide" || operation === "case.task.complete") {
       // The shared decide executor (#141 S4): the desk consumes the terminal-code confirmation
       // inside it; the phone path consumes its UV-confirmed pending record there instead.

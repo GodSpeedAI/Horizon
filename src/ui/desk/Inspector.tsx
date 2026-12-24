@@ -71,7 +71,7 @@ export function Inspector({ ui, dispatch, io, onLink }: InspectorProps): ReactNo
     <aside className="inspector" aria-label="Inspector" data-inspector>
       <h2>Inspector</h2>
       {ui.connection !== null && io.board ? (
-        <ConnectionDetails key={ui.connection.connection_id} view={ui.connection} io={io.board} source={io.source} onChange={(view) => dispatch({ type: "connection", view })} onOpen={(id) => dispatch({ type: "select", id })} />
+        <ConnectionDetails key={ui.connection.connection_id} view={ui.connection} io={io.board} source={io.source} onChange={(view) => dispatch({ type: "connection", view })} onOpen={(id) => dispatch({ type: "select", id })} steps={data?.decide.cards ?? []} unread={data?.decide.notices ?? []} onPropose={(cardId, on, words) => dispatch({ type: "propose", cardId, on, words })} />
       ) : selected === null ? (
         <p className="empty">Nothing is selected. Press J or K to move through the list, then Enter to look at an item here.</p>
       ) : selected.kind === "note" ? (

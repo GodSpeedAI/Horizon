@@ -801,14 +801,14 @@ The frozen parameter schemas are:
 | `params.horizon_files_change` | `rootId:string`, `path:string`, `destPath:string?`, `content:string?`, `expectedVersion:string?` |
 | `params.workspace_label` | `session:string`, `event:string`, `record_seq:uint64|null`, `verdict:string|null`, `first_failure:string`, `return:string?` |
 | `params.handoff_send` | `draft_id:string`, `text:string`, `case_id:string`, `review:{step_id:string}`, `also_starts:string_array?`, `plan_precondition:{ref:string, expected_digest:string}`, `assign:boolean?`, `preview_id:string?`, `tab:string?` |
-| `params.lesson_decide` | `card_id:string`, `choice:"accept"\|"reject"`, `preview_code:string`, `records:[{ref:string, expected_digest:string}]`, `reason:string?` |
-| `params.case_task_complete` | `card_id:string`, `choice:"accept"`, `preview_code:string`, `records:[{ref:string, expected_digest:string}]`, `reason:string` |
+| `params.lesson_decide` | `card_id:string`, `choice:"accept"\|"reject"`, `preview_code:string`, `records:[{ref:string, expected_digest:string}]`, `reason:string?`, `because:{case_ref:string, connection_id:string, rev:integer, first_now:integer, second_now:integer}?` |
+| `params.case_task_complete` | `card_id:string`, `choice:"accept"`, `preview_code:string`, `records:[{ref:string, expected_digest:string}]`, `reason:string`, `because:{case_ref:string, connection_id:string, rev:integer, first_now:integer, second_now:integer}?` |
 | `params.device_lesson_decide` | `card_id:string`, `choice:"accept"\|"reject"`, `preview_code:string`, `records:[{ref:string, expected_digest:string}]`, `reason:string?`, `pending_id:string`, `credential:json` |
 | `params.device_case_task_complete` | `card_id:string`, `choice:"accept"`, `preview_code:string`, `records:[{ref:string, expected_digest:string}]`, `reason:string`, `pending_id:string`, `credential:json` |
-| `params.case_task_decide` | `card_id:string`, `choice:"accept"\|"reject"`, `preview_code:string`, `records:[{ref:string, expected_digest:string}]`, `reason:string?` |
-| `params.decision_hold` | `card_id:string`, `choice:"hold"`, `preview_code:string`, `records:[{ref:string, expected_digest:string}]`, `reason:string` |
-| `params.decision_release` | `card_id:string`, `choice:"release"`, `preview_code:string`, `records:[{ref:string, expected_digest:string}]`, `reason:string?` |
-| `params.approval` | `card_id:string`, `choice:"accept"\|"reject"`, `preview_code:string`, `records:[{ref:string, expected_digest:string}]`, `reason:string?` |
+| `params.case_task_decide` | `card_id:string`, `choice:"accept"\|"reject"`, `preview_code:string`, `records:[{ref:string, expected_digest:string}]`, `reason:string?`, `because:{case_ref:string, connection_id:string, rev:integer, first_now:integer, second_now:integer}?` |
+| `params.decision_hold` | `card_id:string`, `choice:"hold"`, `preview_code:string`, `records:[{ref:string, expected_digest:string}]`, `reason:string`, `because:{case_ref:string, connection_id:string, rev:integer, first_now:integer, second_now:integer}?` |
+| `params.decision_release` | `card_id:string`, `choice:"release"`, `preview_code:string`, `records:[{ref:string, expected_digest:string}]`, `reason:string?`, `because:{case_ref:string, connection_id:string, rev:integer, first_now:integer, second_now:integer}?` |
+| `params.approval` | `card_id:string`, `choice:"accept"\|"reject"`, `preview_code:string`, `records:[{ref:string, expected_digest:string}]`, `reason:string?`, `because:{case_ref:string, connection_id:string, rev:integer, first_now:integer, second_now:integer}?` |
 | `params.remote_control` | `action:"start"\|"refresh"\|"stop"` |
 | `params.device_pair` | `ticket:string`, `credential:json` |
 | `params.device_pair_authorize` | `pending_id:string`, `credential:json` |
