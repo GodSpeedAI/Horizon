@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.3.0](https://github.com/GodSpeedAI/Horizon/compare/horizon-v0.2.0...horizon-v0.3.0) (2026-12-24)
+
+
+### Features
+
+* **desk:** case board, expanding conversation, sources in place, connections and case actions ([#79](https://github.com/GodSpeedAI/Horizon/issues/79) [#80](https://github.com/GodSpeedAI/Horizon/issues/80) [#81](https://github.com/GodSpeedAI/Horizon/issues/81) [#82](https://github.com/GodSpeedAI/Horizon/issues/82) [#84](https://github.com/GodSpeedAI/Horizon/issues/84)) ([#126](https://github.com/GodSpeedAI/Horizon/issues/126)) ([8011dc1](https://github.com/GodSpeedAI/Horizon/commit/8011dc107ff5a6dafdc92da25596d36797b012b9))
+* **desk:** notes with a source from Workbench ([#78](https://github.com/GodSpeedAI/Horizon/issues/78)) ([#120](https://github.com/GodSpeedAI/Horizon/issues/120)) ([d42df5d](https://github.com/GodSpeedAI/Horizon/commit/d42df5d9ec54d8d544770e5dad4838b88c709814))
+* **model:** captures, pinned sources and save receipts ([#78](https://github.com/GodSpeedAI/Horizon/issues/78)) ([#119](https://github.com/GodSpeedAI/Horizon/issues/119)) ([c0682be](https://github.com/GodSpeedAI/Horizon/commit/c0682bedf145c3ed06b4f560cde6369e4d48d656))
+
 ## [0.2.0](https://github.com/GodSpeedAI/Horizon/compare/horizon-v0.1.2...horizon-v0.2.0) (2026-12-23)
 
 
