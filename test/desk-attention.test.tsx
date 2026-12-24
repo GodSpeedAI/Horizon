@@ -226,6 +226,12 @@ describe("what is kept and what goes (#79 to #84)", () => {
     expect(deskReducer(onBoard, { type: "poll", state: deskState() }).connection).toBe(view);
   });
 
+  test("a late answer for a connection that is no longer open changes nothing", () => {
+    const late = { connection_id: "connection:2", case_ref: "case:1" } as never;
+    expect(deskReducer(onBoard, { type: "connection", of: "connection:2", view: late })).toBe(onBoard);
+    expect(deskReducer({ ...onBoard, connection: null }, { type: "connection", of: "connection:1", view }).connection).toBeNull();
+  });
+
   test("turning Presenting on or off closes the connection and the proposal opened before", () => {
     const before = deskState();
     const open: UiState = { ...onBoard, decision: { cardId: "c", choice: "accept", code: "x", records: [], reason: "Secret harbour", busy: false, problem: null, because: { on: {} as never, words: "Secret harbour" } } };

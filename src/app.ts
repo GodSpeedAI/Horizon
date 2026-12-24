@@ -115,7 +115,7 @@ import { placeOnBoard, readBoard, type ArrangementPorts } from "./capabilities/a
 import { noteDeskOwner, ownsCaptureKey, readCapture } from "./adapters/capture.ts";
 import { SOURCE_WORDS, type ReadSource } from "./domain/source.ts";
 import { commitSourceSave, openSource, whileShown, prepareSourceSave, readReceipt, type SourcePorts } from "./capabilities/source-notes.ts";
-import { NoteRefused, getNote, listCase, listDay, listDays, listTags, noteHistory, saveNote, search as searchNotes, type Who } from "./capabilities/notes.ts";
+import { NoteRefused, SAVED_BEFORE_WORDS, getNote, listCase, listDay, listDays, listTags, noteHistory, saveNote, savedBefore, search as searchNotes, type Who } from "./capabilities/notes.ts";
 import { assign as assignToAgent, assignmentApprovalOf, assignmentId, closeWorkshop, retryStep, type AssignRequest, delegateWorkshopAccess, delegatedHandoffConfigured, deriveCaseHandoff, forwardedTraceparent, handOffDelegatedStep, keyState, workshopAccess, workshopKeyToken, type Access } from "./adapters/workshop.ts";
 import { refused as attemptRefused, requestIdFor } from "./adapters/request-id.ts";
 import { checkReassign } from "./capabilities/question-rules.ts";
@@ -2593,13 +2593,13 @@ export async function createApplication(
         else return failed(409, "decide_not_pending", "That device decision was already used or is no longer waiting. Nothing was done.");
       }
     }
+    const humanBase = `horizon:human:${caseId}:${itemId}`;
+    const humanId = input.keeperRequestId ?? (await requestIdFor(store, caller.tenant, humanBase));
     // The last thing before it is sent: reading the case and the code took time, and the condition may have changed in it.
     if (input.condition !== undefined && !(await input.condition.holds())) {
       await audit("refused_condition_changed");
       return failed(409, "condition_changed", CONDITION_CHANGED);
     }
-    const humanBase = `horizon:human:${caseId}:${itemId}`;
-    const humanId = input.keeperRequestId ?? (await requestIdFor(store, caller.tenant, humanBase));
     const result = await humanTaskComplete(caseKeeper, { case_id: caseId, item_id: itemId, justification: reason, request_id: humanId, preconditions: { records: [{ ref: pinned.ref, expected_digest: pinned.expected_digest }] } });
     if (result.kind === "stale" || result.kind === "refused") await attemptRefused(store, caller.tenant, humanBase, humanId);
     if (result.kind === "ok") {
@@ -2876,6 +2876,8 @@ export async function createApplication(
       return fail(503, "unavailable", `The identity catalog could not be loaded, so nothing was decided (${error instanceof Error ? error.message : String(error)}).`);
     }
     if (operation === null) return fail(400, "px", "That decision is not one Horizon knows. Nothing was done.");
+    // Only finishing a step can rest on a condition of the case. Any other decision naming one is refused, not carried out without it.
+    if (body.because !== undefined && choice !== "accept") return fail(400, "unreadable", "Only finishing a step can rest on a connection. Nothing was done.");
     if (choice === "release") {
       if (operation !== "decision.release") return fail(400, "px", "That decision is not one Horizon knows. Nothing was done.");
       if (card.held === null) return fail(409, "not_held", "That card is not on hold.");
@@ -4501,6 +4503,10 @@ export async function createApplication(
       return Response.json({ ok: false, message: "That note could not be read. Try typing it again." }, { status: 400 });
     }
     try {
+      // Asked again after a lost answer: the note is there, and is neither written nor recorded a second time.
+      const before = await savedBefore(runtime.runtime.store, deskWho, body);
+      if (before === "other words") return Response.json({ ok: false, saved_before: true, message: SAVED_BEFORE_WORDS }, { status: 409 });
+      if (before !== null) return Response.json({ ok: true, note: before }, { headers: { "cache-control": "no-store" } });
       const note = await saveNote(runtime.runtime.store, { ...deskWho, input: body, now: clock(), timeZone: deskTimeZone });
       const recorded = await logRow({ source: "you", kind: "note", words: note.body, outcome: `Saved to ${note.day}.`, status: "done", refs: note.case_ref ? { case_id: note.case_ref } : {} });
       return Response.json({ ok: true, note, ...(recorded ? {} : { recorded: false, recorded_words: NOT_RECORDED_WORDS }) }, { headers: { "cache-control": "no-store" } });

@@ -5,7 +5,7 @@ import { createMemoryStore } from "@godspeedai/cognate-store-memory";
 import type { DurableStore } from "@godspeedai/cognate-events";
 import { commitSourceSave, openSource, prepareSourceSave, readReceipt, CONFIRMATION_COLLECTION, RECEIPT_COLLECTION, type SourcePorts } from "../src/capabilities/source-notes.ts";
 import { CONVERSATION_COLLECTION } from "../src/capabilities/conversation.ts";
-import { NOTE_COLLECTION, NOTE_PLACEMENT_COLLECTION, NOTE_REVISION_COLLECTION, TAG_COLLECTION, getNote, noteHistory, removeFromCase, saveNote } from "../src/capabilities/notes.ts";
+import { NOTE_COLLECTION, NOTE_PLACEMENT_COLLECTION, NOTE_REVISION_COLLECTION, TAG_COLLECTION, getNote, noteHistory, removeFromCase, saveNote, savedBefore, type NoteView } from "../src/capabilities/notes.ts";
 import { contentDigest, parseCaptureReference, type PinnedSource, type SourceRead } from "../src/domain/source.ts";
 
 const me = { tenant: "t", operator: "op-1" };
@@ -250,6 +250,18 @@ describe("a note as a document with lineage (#81)", () => {
     expect(typed.sources).toEqual([]);
     expect(unconfirmedReference(typed.body, typed.sources)).toBe(reference("a"));
     expect(w.state.reads).toBe(reads);
+  });
+
+  test("a new note asked for again after a lost answer is one note", async () => {
+    const w = world();
+    const wish = { body: "Mine", new_id: "00000000-0000-4000-8000-00000000000a" };
+    expect(await savedBefore(w.store, me, wish)).toBeNull();
+    const made = await save(w, wish);
+    expect((await savedBefore(w.store, me, wish) as NoteView).note_id).toBe(made.note_id);
+    expect(await savedBefore(w.store, me, { ...wish, body: "Other" })).toBe("other words");
+    expect(await savedBefore(w.store, { ...me, operator: "someone-else" }, wish)).toBeNull();
+    await expect(save(w, wish)).rejects.toThrow(); // two at once: the second writes nothing
+    await expect(save(w, { ...wish, note_id: made.note_id })).rejects.toThrow("Nothing was saved");
   });
 
   test("a note names what it was written from once, exactly, and only what the person has", async () => {

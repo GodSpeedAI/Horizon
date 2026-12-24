@@ -6,7 +6,7 @@
  * This is the one composer for every view: the conversation (the stored record of moves) is drawn by Conversation.tsx and shares this box.
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { MODES, conversationWaiting, type Action, type Mode, type UiState } from "./attention.ts";
+import { MODES, START, conversationWaiting, type Action, type Mode, type UiState } from "./attention.ts";
 import { NOT_CONNECTED, VIEWS, parseFind } from "./model.ts";
 import type { NoteIo } from "./NoteEditor.tsx";
 import { Words } from "./Words.tsx";
@@ -274,12 +274,12 @@ export interface ComposerProps {
 }
 
 /** The case the words in the box were begun for. It is kept beside the draft, so both come back together after a reload. */
-type Begun = { readonly case_ref: string | null; readonly purpose: string };
+type Begun = { readonly case_ref: string | null };
 const BEGUN_KEY = "horizon.draft-case";
 function readBegun(): Begun | null {
   try {
     const kept = JSON.parse(window.localStorage.getItem(BEGUN_KEY) ?? "null") as Partial<Begun> | null;
-    return kept !== null && typeof kept.purpose === "string" && (kept.case_ref === null || typeof kept.case_ref === "string") ? { case_ref: kept.case_ref ?? null, purpose: kept.purpose } : null;
+    return kept !== null && (kept.case_ref === null || typeof kept.case_ref === "string") ? { case_ref: kept.case_ref ?? null } : null;
   } catch {
     return null;
   }
@@ -305,6 +305,8 @@ export function Composer({ ui, dispatch, io, request = null }: ComposerProps): R
   // Rows that came since the conversation was last open: said quietly, and nothing moves.
   const lastSeen = useRef<string | null>(null);
   if ((inConversation || lastSeen.current === null) && latest !== undefined) lastSeen.current = latest.row_id;
+  // Read, and empty: the first row that comes is new.
+  else if (lastSeen.current === null && ui.rows !== START.rows) lastSeen.current = "";
   const seenAt = ui.rows.findIndex((row) => row.row_id === lastSeen.current);
   const newRows = lastSeen.current === null || inConversation ? 0 : ui.rows.length - 1 - seenAt;
   const [busy, setBusy] = useState(false);
@@ -439,15 +441,18 @@ export function Composer({ ui, dispatch, io, request = null }: ComposerProps): R
   useEffect(() => {
     const before = begunFor.current;
     if (text.trim() === "") begunFor.current = null;
-    else if (begunFor.current === null && data !== null) begunFor.current = { case_ref: noteCase?.case_ref ?? null, purpose: noteCase?.purpose ?? "no case" };
+    else if (begunFor.current === null && data !== null) begunFor.current = { case_ref: noteCase?.case_ref ?? null };
     if (begunFor.current !== before) keepBegun(begunFor.current);
   });
   const saveWords = async (words: string): Promise<void> => {
     const now = { case_ref: noteCase?.case_ref ?? null, purpose: noteCase?.purpose ?? "no case" };
     if (begunFor.current !== null && begunFor.current.case_ref !== now.case_ref) {
-      notify(`You began this for ${begunFor.current.purpose}. Not saved yet: press Enter again to save it for ${now.purpose}.`);
-      begunFor.current = now;
-      keepBegun(now);
+      // Its name is read now, never kept: while presenting it is shown another way.
+      const then = begunFor.current.case_ref;
+      const begunName = then === null ? "no case" : (data?.cases.find((c) => c.case_ref === then)?.purpose ?? "another case");
+      notify(`You began this for ${begunName}. Not saved yet: press Enter again to save it for ${now.purpose}.`);
+      begunFor.current = { case_ref: now.case_ref };
+      keepBegun(begunFor.current);
       return;
     }
     setBusy(true);

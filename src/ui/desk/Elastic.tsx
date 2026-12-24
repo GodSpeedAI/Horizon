@@ -67,7 +67,7 @@ export function Elastic({ open, back: closed, onClose, conversation, children }:
     const work = [...(box.current?.parentElement?.children ?? [])].filter((one) => one !== box.current && !one.matches(".cw-switch"));
     for (const one of work) one.toggleAttribute("inert", true);
     return () => { for (const one of work) one.toggleAttribute("inert", false); };
-  }, [covers]);
+  }); // after every drawing: what is beneath may have been replaced meanwhile
   // Back to the control it was opened from. Taken while rendering the opening, before the focus moves.
   const was = useRef(open);
   if (open && !was.current && typeof document !== "undefined") from.current = document.activeElement as HTMLElement | null;

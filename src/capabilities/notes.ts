@@ -110,6 +110,17 @@ export async function saveNote(store: DurableStore, options: SaveNoteOptions): P
   return planned.view;
 }
 
+export const SAVED_BEFORE_WORDS = "This note was already saved, with the words you had then. Press Save again to save these words as another note, or Cancel.";
+
+/** The note an earlier request with the same `new_id` wrote, when its answer was lost. Null: there is none, so it is saved now. */
+export async function savedBefore(store: DurableStore, who: Who, input: unknown): Promise<NoteView | "other words" | null> {
+  const checked = checkNote(input);
+  if (!checked.ok || checked.new_id === null) return null;
+  const note = await getNote(store, who, `note:${checked.new_id}`, 1);
+  if (note === null) return null;
+  return note.body === checked.body && JSON.stringify(note.derived_from ?? null) === JSON.stringify(checked.from) ? note : "other words";
+}
+
 /** Everything one save writes, for a caller that commits more with it. Nothing is stored here. */
 export async function planNote(store: DurableStore, options: SaveNoteOptions): Promise<PlannedNote> {
   const checked = checkNote(options.input);
@@ -142,7 +153,7 @@ export async function planNote(store: DurableStore, options: SaveNoteOptions): P
       const { reference } = checked.from;
       if (input === null || (reference !== undefined && sourceAt(reference, input.sources) === undefined)) throw new NoteRefused(NO_INPUT_MESSAGE);
     }
-    note = { note_id: `note:${randomUUID()}`, tenant: who.tenant, operator: who.operator, created_at: at, day: dayInZone(options.now, options.timeZone), case_ref: checked.case_ref, head_rev: 1, shared_with_agents: checked.shared_with_agents ?? false, ...(checked.from === null ? {} : { derived_from: checked.from }) };
+    note = { note_id: `note:${checked.new_id ?? randomUUID()}`, tenant: who.tenant, operator: who.operator, created_at: at, day: dayInZone(options.now, options.timeZone), case_ref: checked.case_ref, head_rev: 1, shared_with_agents: checked.shared_with_agents ?? false, ...(checked.from === null ? {} : { derived_from: checked.from }) };
   }
   records.push({ collection: NOTE_COLLECTION, id: noteKey(note.note_id), expectedVersion: noteVersion, value: asJson(note) });
   const revision: NoteRevision = { note_id: note.note_id, rev, body: checked.body, author: who.operator, at, links: checked.links, tags: checked.tags, ...(source === undefined ? {} : { source }), ...(sources.length === 0 ? {} : { sources }) };

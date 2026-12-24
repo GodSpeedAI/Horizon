@@ -18,7 +18,7 @@ export interface NoteIo {
   readonly board?: BoardIo;
   /** Notes with a source from Workbench. Absent: the screen offers none. */
   readonly source?: SourceIo;
-  readonly saveNote: (input: { body: string; note_id?: string; expected_rev?: number; tags?: string[]; case_ref?: string | null; shared_with_agents?: boolean; from_note?: string; from_rev?: number; from_reference?: string }) => Promise<{ ok: true; note: NoteView; recorded_words?: string } | { ok: false; message: string }>;
+  readonly saveNote: (input: { body: string; note_id?: string; expected_rev?: number; tags?: string[]; case_ref?: string | null; shared_with_agents?: boolean; new_id?: string; from_note?: string; from_rev?: number; from_reference?: string }) => Promise<{ ok: true; note: NoteView; recorded_words?: string } | { ok: false; message: string; saved_before?: boolean }>;
 }
 
 const TOKEN = /\[\[(case|step|session|record|day|note):([^|\]]{1,300})\|([^\]]{0,200})\]\]/g;
@@ -45,11 +45,13 @@ function Line({ text, onLink }: { readonly text: string; readonly onLink: OpenLi
 /** The body as paragraphs and checklists. A checklist item says "To do" or "Done" in words. */
 export function NoteBody({ body, onLink, sources = [], source = () => <p className="muted">A source from Workbench.</p> }: { readonly body: string; readonly onLink: OpenLink; readonly sources?: readonly PinnedSource[]; /** How a source is shown where it stands. */ readonly source?: (pin: PinnedSource) => ReactNode }): ReactNode {
   const all = body.split("\n");
+  const stood = new Set<string>();
   return (
     <div className="note-body" dir="auto">
       {all.map((line, index) => {
         // A second line with the same reference is only text: one source stands in one place.
-        const pin = all.findIndex((other) => other.trim() === line.trim()) === index ? sourceAt(line, sources) : undefined;
+        const pin = stood.has(line.trim()) ? undefined : sourceAt(line, sources);
+        if (pin !== undefined) stood.add(line.trim());
         if (pin !== undefined) return <div key={index}>{source(pin)}</div>;
         const item = /^\s*[-*] \[( |x|X)\] (.*)$/.exec(line);
         if (item) {
@@ -139,7 +141,7 @@ export function NoteEditor({ note, io, timeZone, onDone: done, onSource }: { /**
           <ol>
             {passagesOf(body).map((passage, index, all) => {
               const name = sourceAt(passage, note.sources) ? "A source from Workbench" : passage.trim().slice(0, 60);
-              const move = (by: -1 | 1) => (): void => setBody(movedPassage(body, index, by));
+              const move = (by: -1 | 1) => (): void => { if (!busy && saved === null) setBody(movedPassage(body, index, by)); };
               return (
                 <li key={index}>
                   <span dir="auto">{name}</span> <button type="button" aria-disabled={index === 0} aria-label={`Up: ${name}`} onClick={move(-1)}>Up</button> <button type="button" aria-disabled={index === all.length - 1} aria-label={`Down: ${name}`} onClick={move(1)}>Down</button>
@@ -221,24 +223,38 @@ export interface WriteFrom {
   readonly reference?: string;
 }
 /** Kept by what it is written from and the case it goes to, with the exact wording it was begun from: a newer wording neither hides nor replaces that. */
-const unsavedFrom = new Unsaved<{ readonly from: WriteFrom; readonly body: string }>();
+const unsavedFrom = new Unsaved<{ readonly from: WriteFrom; readonly body: string; readonly new_id: string }>();
 const fromKey = (from: WriteFrom, caseRef: string | null): string => JSON.stringify([from.note_id, from.reference ?? null, caseRef]);
 
 /** A new note in the person's own words, which names what it was written from. The input stays as it is. */
 export function WriteFromForm({ from: asked, caseRef, io, onDone: done }: { readonly from: WriteFrom; readonly caseRef: string | null; readonly io: NoteIo; readonly onDone: (saved: NoteView | null) => void }): ReactNode {
   const kept = unsavedFrom.get(fromKey(asked, caseRef));
   const [from] = useState(kept?.from ?? asked);
+  // Asked again after a lost answer it is the same request, and the note is written once.
+  const [new_id, setNewId] = useState(() => kept?.new_id ?? crypto.randomUUID());
+  // A note that was saved but not recorded in the conversation stays open until its warning has been seen.
+  const [saved, setSaved] = useState<{ readonly note: NoteView; readonly warning: string } | null>(null);
   const [body, setBody] = useState(kept?.body ?? "");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const onDone = useUnsaved(unsavedFrom, fromKey(from, caseRef), body === "" ? null : { from, body }, done);
+  const onDone = useUnsaved(unsavedFrom, fromKey(from, caseRef), body === "" || saved !== null ? null : { from, body, new_id }, done);
   const save = async (): Promise<void> => {
     setBusy(true);
-    const result = await io.saveNote({ body, case_ref: caseRef, from_note: from.note_id, from_rev: from.rev, ...(from.reference === undefined ? {} : { from_reference: from.reference }) });
+    const result = await io.saveNote({ body, case_ref: caseRef, new_id, from_note: from.note_id, from_rev: from.rev, ...(from.reference === undefined ? {} : { from_reference: from.reference }) });
     setBusy(false);
-    if (result.ok) onDone(result.note);
-    else setMessage(result.message);
+    if (result.ok && result.recorded_words) setSaved({ note: result.note, warning: result.recorded_words });
+    else if (result.ok) onDone(result.note);
+    else {
+      if (result.saved_before === true) setNewId(crypto.randomUUID());
+      setMessage(result.message);
+    }
   };
+  if (saved !== null) return (
+    <div data-recorded-warning>
+      <p role="status" className="warn">The note was saved. {saved.warning}</p>
+      <button type="button" className="primary" onClick={() => onDone(saved.note)} autoFocus>Close</button>
+    </div>
+  );
   return (
     <form className="note-editor" aria-label="Write a new note from this" data-write-from onSubmit={(event) => { event.preventDefault(); if (!busy) void save(); }}>
       <p>{from.reference === undefined ? `Written from wording ${from.rev} of this note.` : `Written from a source of wording ${from.rev} of this note.`} The new note keeps that as where it came from.</p>

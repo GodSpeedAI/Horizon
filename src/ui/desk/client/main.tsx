@@ -596,14 +596,14 @@ function App() {
     saveNote: async (input) => {
       try {
         const response = await fetch("/desk/note", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) });
-        const body = (await response.json()) as { ok: true; note: NoteView; recorded?: boolean; recorded_words?: string } | { ok: false; message?: string };
+        const body = (await response.json()) as { ok: true; note: NoteView; recorded?: boolean; recorded_words?: string } | { ok: false; message?: string; saved_before?: boolean };
         if (response.ok && body.ok) {
           rev.current = "";
           void poll();
           void loadRows();
           return body;
         }
-        return { ok: false, message: ("message" in body && body.message) || "The note was not saved. Try again." };
+        return { ok: false, message: ("message" in body && body.message) || "The note was not saved. Try again.", ...(!body.ok && body.saved_before === true ? { saved_before: true } : {}) };
       } catch {
         return { ok: false, message: "The note was not saved because Horizon did not answer. Your text is still in the box." };
       }

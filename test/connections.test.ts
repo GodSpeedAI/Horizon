@@ -23,6 +23,8 @@ test("exact words decide what is said; what cannot be matched for certain is sai
   expect(said(body, part, "Other start\n\nA long new passage\n\nWater 2.31\n\nMore\n\nAll else is new")).toEqual(["no_relevant_change", 2]);
   expect(said(body, part, "Gate shut\n\nWater 2.32\n\nWind low")).toEqual(["cannot_match", null]);
   expect(said(body, part, "Gate open\n\nWind low")).toEqual(["cannot_match", null]);
+  // Exact means exact: words set in or out are other words.
+  expect(said("A\n\n code\n\nB", part, "A\n\ncode\n\nB")[0]).toBe("changed");
   // The same words twice: which of them was meant is not certain.
   expect(said("Yes\n\nNo\n\nYes", { passage: 2 }, "Yes\n\nMaybe\n\nYes\n\nYes")).toEqual(["cannot_match", null]);
   expect(said(body, part, `${body}\n\nWater 2.31`)).toEqual(["cannot_match", null]);
@@ -80,9 +82,12 @@ test("what is not a connection is refused, and stores nothing", async () => {
 
 test("one connection for a pair; of two saves over one revision the second is refused; removing changes nothing else", async () => {
   const w = await world();
+  const c = (await w.note({ body: "Wind table", case_ref: CASE })).note_id;
   const before = await w.all(...NOTES);
   const made = await saveConnection(w.ports(), w.wish());
   expect(await saveConnection(w.ports(), w.wish())).toEqual(made); // asked again after a lost answer
+  // Its id is this pair's alone.
+  await expect(saveConnection(w.ports(), w.wish({ second_note: c }))).rejects.toThrow("Nothing was saved");
   await expect(saveConnection(w.ports(), w.wish({ connection_id: OTHER, first_note: w.b, second_note: w.a }))).rejects.toThrow("already connected");
   const change = (label: string) => saveConnection(w.ports(), w.wish({ connection_id: made.connection_id, expected_rev: 1, label }));
   const both = await Promise.allSettled([change("one"), change("two")]);

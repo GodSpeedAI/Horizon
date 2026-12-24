@@ -20,7 +20,6 @@ export type Condition = "same_wording" | "no_relevant_change" | "changed" | "can
 export type Assessment = "none" | "holds" | "material" | "contradicts";
 export const ASSESSMENTS: readonly Assessment[] = ["none", "holds", "material", "contradicts"];
 
-const squeeze = (words: string): string => words.trim();
 
 /** The words of a scope in one wording; null when the wording has no such part. A source has no words here. */
 export function wordsOf(wording: Wording, scope: Scope): string | null {
@@ -33,8 +32,8 @@ export function matched(reviewed: Wording, scope: Scope, now: Wording): { readon
   if (scope.reference !== undefined) return { condition: "observation", scope: sourceAt(scope.reference, now.sources) === undefined ? null : scope };
   if (now.rev === reviewed.rev) return { condition: "same_wording", scope };
   if (scope.passage === undefined) return { condition: now.body === reviewed.body ? "no_relevant_change" : "changed", scope };
-  const before = passagesOf(reviewed.body).map(squeeze);
-  const after = passagesOf(now.body).map(squeeze);
+  const before = passagesOf(reviewed.body);
+  const after = passagesOf(now.body);
   const words = before[scope.passage];
   const once = (all: readonly string[]): boolean => all.filter((one) => one === words).length === 1;
   if (words !== undefined && once(before) && once(after)) return { condition: "no_relevant_change", scope: { passage: after.indexOf(words) } };

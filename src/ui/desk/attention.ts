@@ -250,7 +250,7 @@ export type Action =
   | { readonly type: "poll"; readonly state: DeskState; readonly now?: Date }
   | { readonly type: "view"; readonly view: ViewId }
   | { readonly type: "close-conversation" }
-  | { readonly type: "connection"; readonly view: ConnectionView | null }
+  | { readonly type: "connection"; readonly view: ConnectionView | null; /** The connection it answers for. */ readonly of?: string }
   | { readonly type: "board"; readonly case_ref: string | null }
   | { readonly type: "day"; readonly day: string | null }
   | { readonly type: "cursor"; readonly delta: number; readonly length: number }
@@ -339,6 +339,8 @@ function step(ui: UiState, action: Action): UiState {
     case "select":
       return { ...ui, selection: action.id, connection: null, selections: ui.selections + 1 };
     case "connection":
+      // The answer for one that is no longer open changes nothing on the screen.
+      if (action.of !== undefined && ui.connection?.connection_id !== action.of) return ui;
       return { ...ui, connection: action.view, ...(action.view !== null && action.view.connection_id !== ui.connection?.connection_id ? { selection: null, selections: ui.selections + 1 } : {}) };
     case "board":
       return { ...ui, composing: false, view: workView(ui), beneath: null, connection: null, board: action.case_ref, focus: "heading" };
@@ -404,7 +406,7 @@ function step(ui: UiState, action: Action): UiState {
     case "propose": {
       // The same preview as pressing the button on that card, with the condition named and a reason to start from. While
       // presenting names are replaced on the screen, and a replaced name must not become the recorded reason.
-      const there = deskReducer({ ...ui, view: "decide", board: null, beneath: null }, { type: "preview-open", cardId: action.cardId, choice: "accept" });
+      const there = deskReducer({ ...ui, composing: false, view: "decide", board: null, beneath: null }, { type: "preview-open", cardId: action.cardId, choice: "accept" });
       return there.decision === null ? there : { ...there, decision: { ...there.decision, reason: ui.data?.status.presenting === true ? "" : action.words.slice(0, 400), because: { on: action.on, words: action.words } } };
     }
     case "preview-close":

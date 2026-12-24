@@ -71,7 +71,7 @@ export function Inspector({ ui, dispatch, io, onLink }: InspectorProps): ReactNo
     <aside className="inspector" aria-label="Inspector" data-inspector>
       <h2>Inspector</h2>
       {ui.connection !== null && io.board ? (
-        <ConnectionDetails key={ui.connection.connection_id} view={ui.connection} io={io.board} source={io.source} onChange={(view) => dispatch({ type: "connection", view })} onOpen={(id) => dispatch({ type: "select", id })} steps={data?.decide.cards ?? []} unread={data?.decide.notices ?? []} onPropose={(cardId, on, words) => dispatch({ type: "propose", cardId, on, words })} />
+        <ConnectionDetails key={ui.connection.connection_id} view={ui.connection} io={io.board} source={io.source} onChange={(view) => dispatch({ type: "connection", of: ui.connection!.connection_id, view })} onOpen={(id) => dispatch({ type: "select", id })} steps={data?.decide.cards ?? []} unread={data?.decide.notices ?? []} onPropose={(cardId, on, words) => dispatch({ type: "propose", cardId, on, words })} />
       ) : selected === null ? (
         <p className="empty">Nothing is selected. Press J or K to move through the list, then Enter to look at an item here.</p>
       ) : selected.kind === "note" ? (
@@ -187,11 +187,13 @@ function CaseSourceNote({ io, target }: { readonly io: SourceIo; readonly target
 function NoteInspector({ note, ui, dispatch, io, onLink, timeZone }: { readonly note: NoteView; readonly ui: UiState; readonly dispatch: (a: Action) => void; readonly io: NoteIo; readonly onLink: OpenLink; readonly timeZone: string}): ReactNode {
   const title = note.body.split("\n").find((l) => l.trim() !== "")?.slice(0, 60) ?? "Note";
   const [sourcing, setSourcing] = useState<boolean | { readonly reference: string; readonly words: NoteView }>(hasUnsavedSource(note));
-  const [writing, setWriting] = useState<WriteFrom | null>(null);
+  const [writing, setWriting] = useState<{ readonly from: WriteFrom; readonly caseRef: string | null } | null>(null);
   // Only what was read for this very note.
   const read = (ui.data as DeskState | null)?.selected;
   const input = read?.note.note_id === note.note_id ? (read.input ?? null) : undefined;
   const known = ((ui.data as DeskState | null)?.cases ?? []).filter((c) => note.cases.includes(c.case_ref));
+  // The case is chosen when the writing begins. Leaving its board later does not send the words to another one.
+  const write = (from: WriteFrom): void => setWriting({ from, caseRef: known.find((c) => c.case_ref === ui.board)?.case_ref ?? known[0]?.case_ref ?? null });
   return (
     <div data-selected="note">
       {sourcing && io.source ? (
@@ -202,12 +204,12 @@ function NoteInspector({ note, ui, dispatch, io, onLink, timeZone }: { readonly 
           if (ui.editing !== null) dispatch({ type: "edit", id: null });
         }} />
       ) : writing ? (
-        <WriteFromForm from={writing} caseRef={known.find((c) => c.case_ref === ui.board)?.case_ref ?? known[0]?.case_ref ?? null} io={io} onDone={(saved) => { setWriting(null); if (saved) dispatch({ type: "select", id: saved.note_id }); }} />
+        <WriteFromForm from={writing.from} caseRef={writing.caseRef} io={io} onDone={(saved) => { setWriting(null); if (saved) dispatch({ type: "select", id: saved.note_id }); }} />
       ) : ui.editing === note.note_id ? (
         <NoteEditor note={note} io={io} timeZone={timeZone} onDone={() => dispatch({ type: "edit", id: null })} onSource={io.source && known.length > 0 ? (reference, words) => setSourcing({ reference, words }) : undefined} />
       ) : (
         <>
-          <SourcedBody note={note} onLink={onLink} io={io.source} onWriteFrom={(pin) => setWriting({ note_id: note.note_id, rev: note.rev, reference: referenceOf(pin) })} />
+          <SourcedBody note={note} onLink={onLink} io={io.source} onWriteFrom={(pin) => write({ note_id: note.note_id, rev: note.rev, reference: referenceOf(pin) })} />
           {note.derived_from ? <Lineage from={note.derived_from} input={input} io={io.source} onLink={onLink} onOpen={(id) => dispatch({ type: "select", id })} /> : null}
           <TagList tags={note.tags} />
           <p className="muted">
@@ -222,7 +224,7 @@ function NoteInspector({ note, ui, dispatch, io, onLink, timeZone }: { readonly 
                 {note.source ? "New wording with another source" : "Give it a source"}
               </button>
             ) : null}
-            <button type="button" onClick={() => setWriting({ note_id: note.note_id, rev: note.rev })}>
+            <button type="button" onClick={() => write({ note_id: note.note_id, rev: note.rev })}>
               Write from this note
             </button>
             <button type="button" onClick={() => dispatch({ type: "open-layer", kind: "history" })}>

@@ -29,6 +29,7 @@ export const NoteInput = z
     /** One exact revision of a note, or one source of it, that a new note is written from. An edit never sets it. */
     from_note: z.string().min(1).max(100).optional(),
     from_rev: z.number().int().min(1).optional(),
+    new_id: z.string().uuid().optional(),
     from_reference: z.string().min(1).max(900).optional(),
   })
   .strict();
@@ -48,7 +49,7 @@ export interface Derivation {
 }
 
 export type NoteCheck =
-  | { readonly ok: true; readonly from: Derivation | null; readonly body: string; readonly tags: readonly string[]; readonly links: readonly NoteLink[]; readonly case_ref: string | null; readonly note_id: string | null; readonly expected_rev: number | null; readonly shared_with_agents: boolean | null }
+  | { readonly ok: true; readonly from: Derivation | null; readonly new_id: string | null; readonly body: string; readonly tags: readonly string[]; readonly links: readonly NoteLink[]; readonly case_ref: string | null; readonly note_id: string | null; readonly expected_rev: number | null; readonly shared_with_agents: boolean | null }
   | { readonly ok: false; readonly message: string };
 
 /** A tag is lower-case words joined by dashes; "Approved" and "approved " are the same tag. It is a label and nothing more. */
@@ -88,6 +89,7 @@ export function checkNote(raw: unknown): NoteCheck {
   const input = shaped.data;
   if (input.body.trim() === "") return { ok: false, message: EMPTY_NOTE_MESSAGE };
   if (input.body.length > NOTE_BODY_MAX) return { ok: false, message: TOO_LONG_MESSAGE };
+  if (input.new_id !== undefined && input.note_id !== undefined) return { ok: false, message: "That note could not be read. Nothing was saved." };
   if (input.from_note !== undefined || input.from_rev !== undefined || input.from_reference !== undefined) {
     if (input.note_id !== undefined) return { ok: false, message: "What a note was written from is set when it is first written. Nothing was saved." };
     if (input.from_note === undefined || input.from_rev === undefined) return { ok: false, message: NO_INPUT_MESSAGE };
@@ -103,5 +105,5 @@ export function checkNote(raw: unknown): NoteCheck {
   if (tags.length > TAGS_MAX) return { ok: false, message: `A note can carry ${TAGS_MAX} tags at most. This one has ${tags.length}.` };
   const links = new Map<string, NoteLink>();
   for (const link of [...extractLinks(input.body), ...(input.links ?? [])]) links.set(`${link.kind}:${link.ref}`, link);
-  return { ok: true, from, body: input.body, tags, links: [...links.values()], case_ref: input.case_ref ?? null, note_id: input.note_id ?? null, expected_rev: input.expected_rev ?? null, shared_with_agents: input.shared_with_agents ?? null };
+  return { ok: true, from, new_id: input.new_id ?? null, body: input.body, tags, links: [...links.values()], case_ref: input.case_ref ?? null, note_id: input.note_id ?? null, expected_rev: input.expected_rev ?? null, shared_with_agents: input.shared_with_agents ?? null };
 }

@@ -149,6 +149,8 @@ export async function saveConnection(ports: Ports, input: unknown): Promise<Conn
   const earlier = row === undefined ? [] : row.value.removed ? [...row.value.earlier, row.value.connection_id] : row.value.earlier;
   if (wish.expected_rev === 0) {
     if (wish.label === undefined) throw new NoteRefused(`A connection needs two items and a label of up to ${LABEL_MAX} characters. Nothing was saved.`);
+    // One id, one pair: a second pair under the same id could not be told apart when one of them is removed.
+    if ((await rowsOf(ports.store, ports, wish.case_ref)).some((row) => row.id !== id && (row.value.connection_id === wish.connection_id || row.value.earlier.includes(wish.connection_id)))) throw new NoteRefused("Those two could not be connected. Nothing was saved. Choose the two items again.");
     if (earlier.includes(wish.connection_id)) throw new NoteRefused("This connection was saved and then removed. Nothing was saved. Choose the two items again to connect them anew.");
     if (current !== null && current.connection_id === wish.connection_id && current.rev === 1 && basis === JSON.stringify(ends) && current.label === wish.label && current.follow === wish.follow && current.assessment === wish.assessment) return seen(current);
     if (current !== null) throw new NoteRefused("These two are already connected. Open that connection to change it. Nothing was saved.");

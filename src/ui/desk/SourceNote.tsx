@@ -113,6 +113,9 @@ export function SourceNoteForm({ io, note: current, reference: named, cases, onD
     setSent(confirming);
     const answer = await io.save(confirming.preview.confirmation_id, confirming.draft);
     setBusy(false);
+    // Details may have shown something else meanwhile: what is kept is settled by its request, not by what this form last drew.
+    const left = unsaved.get(key);
+    if (left?.sent?.preview.confirmation_id === confirming.preview.confirmation_id && (answer.ok || answer.refused === true)) unsaved.keep(key, answer.ok ? null : { ...left, sent: null });
     if (answer.ok) return onDone(answer.note);
     // Refused is an answer: nothing was saved, so a new request is safe.
     if (answer.refused === true) setSent(null);
