@@ -266,7 +266,7 @@ export function CaseBoard({ caseRef, io, details, onDetails, onLeave, connection
     return null;
   };
   const onDown = (event: PointerEvent<HTMLElement>, item: BoardItem): void => {
-    if (event.button !== 0 || !item.available || (event.target as HTMLElement).closest("[data-board-off]")) return;
+    if (event.button !== 0 || !item.available || (event.target as HTMLElement).closest("[data-board-off], [data-board-connect]")) return;
     dragging.current = { id: item.note_id, x: event.clientX, y: event.clientY, pointer: event.pointerId, moved: false };
   };
   const onMove = (event: PointerEvent<HTMLElement>, item: BoardItem): void => {
