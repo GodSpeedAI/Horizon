@@ -1,6 +1,7 @@
 /** @jsxImportSource react */
 /** What the organization answers for: which rules are in force, what is owed on them, and how fresh the evidence is. */
 import { useEffect, useState, type ReactNode } from "react";
+import { Hidden, seen } from "./hidden.ts";
 import type { AssuranceAnswer, AssuranceState, AssuredPack, WorkChain } from "../../adapters/workshop-assurance.ts";
 
 const MODE = { audit: "Only notes", approval: "Asks a person", enforce: "Refuses" } as const, STANDS = { holding: "Holds", due: "Due", broken: "Broken", noted: "Only noted", off: "Off" } as const;
@@ -50,10 +51,12 @@ export function Work({ work }: { readonly work: NonNullable<AssuranceState["work
 export function Assurance(): ReactNode {
   const [a, setA] = useState<AssuranceState>(), [problem, setProblem] = useState(""), [again, setAgain] = useState(0);
   useEffect(() => {
-    let on = true;
+    let on = true, last = 0;
     const read = async (): Promise<void> => {
-      try { const reply = await fetch("/desk/assurance", { credentials: "same-origin" }); if (reply.status === 403) throw new Error("This is hidden while you are presenting."); const x = (await reply.json().catch(() => ({ state: "stopped", message: "The desk did not answer. Try again." }))) as AssuranceAnswer; if (x.state === "stopped") throw new Error(x.message); if (on) { setA(x.assurance); setProblem(""); } }
-      catch (e) { if (on) setProblem(e instanceof Error ? e.message : String(e)); }
+      const mine = ++last; // an answer that comes after a later one was asked for is not shown
+      try { const reply = seen(await fetch("/desk/assurance", { credentials: "same-origin" })); const x = (await reply.json().catch(() => ({ state: "stopped", message: "The desk did not answer. Try again." }))) as AssuranceAnswer; if (x.state === "stopped") throw new Error(x.message); if (on && mine === last) { setA(x.assurance); setProblem(""); } }
+      catch (e) { if (on && e instanceof Hidden) { last++; setA(undefined); } // a no also ends what was asked for after it
+        if (on && (mine === last || e instanceof Hidden)) setProblem(e instanceof Error ? e.message : String(e)); }
     };
     void read(); const timer = setInterval(() => { if (!document.hidden) void read(); }, 30_000);
     return () => { on = false; clearInterval(timer); };
@@ -63,13 +66,14 @@ export function Assurance(): ReactNode {
     {a ? <AssuranceBoard a={a} /> : !problem && <p role="status" className="assured-quiet">Reading the rules…</p>}</section>;
 }
 export function AssuranceBoard({ a }: { readonly a: AssuranceState }): ReactNode {
-  if (!a.installed.length) return <><p className="assured-quiet">No rules are in force. Turn on a pack in Workbench, and what is owed on it appears here.</p>{a.work && <Work work={a.work} />}</>;
+  const work = a.work ? <Work work={a.work} /> : <p className="assured-quiet">The work itself could not be followed just now.</p>;
+  if (!a.installed.length) return <><p className="assured-quiet">No rules are in force. Turn on a pack in Workbench, and what is owed on it appears here.</p>{work}</>;
   const due = owed(a.installed), dates = coming(a.installed);
   return <>
     <table><thead><tr><th scope="col">Rules</th><th scope="col">Where</th><th scope="col">When broken</th><th scope="col">Asked for</th><th scope="col">Answers for it</th></tr></thead><tbody>{a.installed.map((p) => {
       const n = (k: keyof typeof SPEAKS) => (p.missing ? 0 : p.requirements.filter((r) => r.coverage === k).length);
       return <tr key={p.id}><th scope="row">{p.title}<small title={p.hash}>{p.version}</small></th><td>{p.scope.name ?? p.scope.kind}</td><td>{MODE[p.mode]}{p.mandatory ? ", mandatory" : ""}</td><td>{p.missing ? "Its content is missing" : (Object.keys(SPEAKS) as (keyof typeof SPEAKS)[]).filter(n).map((k) => `${n(k)} ${SPEAKS[k]}`).join(", ")}</td><td>{p.by}<small>since {day(p.at)}</small></td></tr>; })}</tbody></table>
-    {a.work ? <Work work={a.work} /> : <p className="assured-quiet">The work itself could not be followed just now.</p>}
+    {work}
     <h3>{due.length ? `Owed (${due.length})` : "Nothing is owed"}</h3>
     {due.length > 0 && <ul>{due.map((c) => <li key={c.id}><i className={`assured-dot is-${c.standing}`} aria-hidden="true" /><div><b>{c.title}</b><p>{c.words}</p>{c.asked.length > 0 && <small>{c.asked.map((x) => `${x.pack}: ${x.ids.join(", ")}`).join("; ")}</small>}</div><em>{STANDS[c.standing]}</em></li>)}</ul>}
     {a.proposals.length > 0 && <><h3>Changes that wait for a decision</h3><ul>{a.proposals.map((p) => <li key={p.id}><i className="assured-dot is-due" aria-hidden="true" /><div><b>{p.effect}</b><p>{p.by.replace(/^wb-agent:/, "")}: “{p.why}”</p></div><a href={open("rules")} target="_blank" rel="noreferrer">Decide</a></li>)}</ul></>}

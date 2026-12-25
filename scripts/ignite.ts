@@ -301,14 +301,12 @@ if (verdict.insecure) {
   });
   // SEA-Forge checks its whole history before it opens, so a long one takes longer. If it dies, the exit above says so.
   const began = Date.now();
-  let said = began;
-  while (!existsSync(socket)) {
-    if (sf.exitCode !== null || sf.signalCode !== null) fail(stopping ? "stopped while SEA-Forge was starting" : "SEA-Forge ended before it opened its socket", `read ${logPath}`);
+  let said = began, late = false;
+  // Once asked to stop, it only waits for SEA-Forge to end. A socket that opens late does not start anything.
+  while (stopping || !existsSync(socket)) {
+    if (sf.exitCode !== null || sf.signalCode !== null) fail(late ? "SEA-Forge did not open its socket within 5 minutes" : stopping ? "stopped while SEA-Forge was starting" : "SEA-Forge ended before it opened its socket", `read ${logPath}`);
     if (stopping && Date.now() - stopping > 5_000) sf.kill("SIGKILL"); // it is only reading its history, and did not listen
-    if (Date.now() - began > 300_000) {
-      stopAll();
-      fail("SEA-Forge did not open its socket within 5 minutes", `read ${logPath}`);
-    }
+    if (!stopping && Date.now() - began > 300_000) { late = true; stopAll(); } // the lines above then see it end before this does
     if (Date.now() - said > 15_000) { said = Date.now(); console.log(`ignite: SEA-Forge is still checking its history (${Math.round((said - began) / 1000)} s)`); }
     await Bun.sleep(100);
   }
