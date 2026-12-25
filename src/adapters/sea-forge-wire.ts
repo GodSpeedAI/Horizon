@@ -10,6 +10,11 @@ export async function seaForgeCall(socketPath: string, request: Record<string, u
   let buffered = "";
   const decoder = new TextDecoder();
   let open: { end(): void } | undefined;
+  // A socket takes what fits in its buffer. The rest of a large request goes when it asks for more.
+  let unsent: Uint8Array = new TextEncoder().encode(`${JSON.stringify(request)}\n`);
+  const send = (socket: { write(data: Uint8Array): number }) => {
+    if (unsent.length) unsent = unsent.subarray(Math.max(0, socket.write(unsent)));
+  };
   return await new Promise((resolve, reject) => {
     let done = false;
     const finish = (error: Error | null, value?: Record<string, unknown>) => {
@@ -27,8 +32,9 @@ export async function seaForgeCall(socketPath: string, request: Record<string, u
       socket: {
         open(socket) {
           open = socket;
-          socket.write(`${JSON.stringify(request)}\n`);
+          send(socket);
         },
+        drain: send,
         data(_socket, chunk) {
           // Stream mode: a multibyte character split across chunks is decoded whole.
           buffered += decoder.decode(chunk, { stream: true });

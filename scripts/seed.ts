@@ -50,6 +50,7 @@ const here = dirname(import.meta.path);
 const POLICY_RULES: readonly { readonly kind: string; readonly line: string }[] = [
   { kind: "discretionary_task_add", line: "  - { name: operator-adds-steps, verdict: allow, actor_role: operator, operation_kind: discretionary_task_add }" },
   { kind: "human_task_completion", line: "  - { name: operator-finishes-steps, verdict: allow, actor_role: operator, operation_kind: human_task_completion }" },
+  { kind: "artifact_lifecycle", line: "  - { name: operator-registers-work, verdict: allow, actor_role: operator, operation_kind: artifact_lifecycle }" },
 ];
 const missingRules = (text: string) => POLICY_RULES.filter((r) => !text.includes(`operation_kind: ${r.kind}`));
 

@@ -1,4 +1,7 @@
 import { serveNotebooks } from "@godspeedai/cognate-ui-astryx/notebooks";
+import { serveArtifacts } from "@godspeedai/cognate-ui-astryx/artifacts";
+import { serveModel } from "@godspeedai/cognate-domainforge";
+import { artifactCell } from "./adapters/sea-forge-artifacts.ts";
 import { serveDeskFiles } from "./desk/workspace-files.ts";
 import { reconcilePending } from "./capabilities/pending-reconcile.ts";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
@@ -4876,6 +4879,27 @@ export async function createApplication(
             }
             return serveNotebooks(request, runtime.runtime.store, { ...deskWho, scope: "desk:" + caller.tenant });
           }
+          if (url.pathname === "/desk/model" && request.method === "POST") {
+            // DomainForge reads or projects the text it is sent. Nothing is stored and no file is opened.
+            if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
+            return serveModel(request);
+          }
+          if (url.pathname === "/desk/artifacts" && request.method === "GET") {
+            if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
+            return caseKeeper?.operator === undefined ? noArtifactLedger() : serveArtifacts(request, { ask: artifactCell(caseKeeper) });
+          }
+          if (url.pathname === "/desk/artifacts" && request.method === "POST") {
+            if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
+            if (caseKeeper?.operator === undefined) return noArtifactLedger();
+            return serveArtifacts(request, {
+              ask: artifactCell(caseKeeper),
+              // Ownership and stage are a person's to change, so each change waits for the code on the terminal.
+              confirm: async (operationId, params) => {
+                const waiting = await confirmationGate(runtime.runtime.store, { tenant: caller.tenant, operator: caller.actor.id, operationId, params, now: clock() }, confirmationTerminal());
+                return waiting.ok ? null : awaitingDeskConfirmation(waiting, confirmationPlace());
+              },
+            });
+          }
           if (url.pathname.startsWith("/desk/files/")) {
             if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) {
               return new Response(null, { status: 403 });
@@ -5382,6 +5406,9 @@ function confirmationWords(pending: string | null, place: ConfirmationPlace): st
 }
 
 /** A `return` field is a query string for our own compare page, never a URL: no open redirect. */
+const noArtifactLedger = (): Response =>
+  Response.json({ ok: false, code: "not_connected", message: "This desk is not connected to SEA-Forge as an operator, so work cannot be registered here." }, { status: 409, headers: { "cache-control": "no-store" } });
+
 /** The desk's JSON answer while a reserved change waits for the local terminal. Nothing was written. */
 function awaitingDeskConfirmation(waiting: Extract<ConsumeResult, { ok: false }>, place: ConfirmationPlace): Response {
   const pending = waiting.code === "awaiting_local_confirmation" ? waiting.pending_id : null;

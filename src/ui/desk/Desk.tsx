@@ -5,7 +5,10 @@
  */
 import type { Because } from "../../domain/connection.ts";
 import { CompositionWorkspace, PaneHeader, ResizeHandle, useDeviceFiles, type ViewerRequest, type FileSelection } from "@godspeedai/cognate-ui-astryx/composition";
-import { DeskFiles } from "./DeskFiles.tsx";
+import { DeskFiles, saveDeskMarkdown } from "./DeskFiles.tsx";
+import { semanticsAt } from "@godspeedai/cognate-ui-astryx/composition";
+
+const semantics = semanticsAt("/desk/model");
 import { PanelCard } from "./Panels.tsx";
 import type { SandboxedAppProps } from "../apps/SandboxedApp.tsx";
 import { useEffect, useState, type ReactNode } from "react";
@@ -230,7 +233,7 @@ export function Desk(props: DeskProps): ReactNode {
               try { localStorage.setItem("horizon.appearance",e.target.value) } catch { /* Session only */ }
             }}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
           </div>
-          {compose && data && !data.status.presenting ? <CompositionWorkspace openFile={(path,resource)=>{go("Files");reveal({path,resource})}} fileSelection={excerpt} reveal={passage=>{go("Files");reveal({passage})}} endpoint={{url:"/desk/notebooks",principal:data.status.owner}} scope={"desk:"+data.status.org} onDiscuss={words=>ask(words)}
+          {compose && data && !data.status.presenting ? <CompositionWorkspace openFile={(path,resource)=>{go("Files");reveal({path,resource})}} fileSelection={excerpt} reveal={passage=>{go("Files");reveal({passage})}} endpoint={{url:"/desk/notebooks",principal:data.status.owner}} semantics={semantics} artifacts={{url:"/desk/artifacts"}} saveMarkdown={saveDeskMarkdown} scope={"desk:"+data.status.org} onDiscuss={words=>ask(words)}
             proposals={(data.panels?.open??[]).flatMap(panel=>panel.blocks.flatMap(block=>block.kind==="text"?[{source:panel.id+"/"+block.id,text:block.text}]:[]))}
             sources={[...(data.panels?.open??[]).map(panel=>({id:"panel:"+panel.id,label:panel.title,view:<PanelCard panel={panel} io={io.panels} presenting={data.status.presenting}/>})),...data.notes.map(n=>({id:n.note_id,label:n.body.slice(0,48),view:<button onClick={()=>onLink("note",n.note_id)}>{n.body}</button>}))]}/> : ui.board !== null && io.board ? <CaseBoard key={`${ui.board} ${data?.status.presenting === true}`} caseRef={ui.board} io={io.board} details={ui.selection} connection={ui.connection} onConnection={(view) => dispatch({ type: "connection", view })} onDetails={(id) => dispatch({ type: "select", id })} onLeave={() => { keepPlace(null); dispatch({ type: "board", case_ref: null }); }} /> : view[workView(ui) as Exclude<ViewId, "conversation">]}
           <Elastic open={ui.view === "conversation"} back={ui.focus === "kept"} onClose={() => dispatch({ type: "close-conversation" })} conversation={<ConversationView ui={ui} dispatch={dispatch} panels={io.panels} conversation={io.conversation} onConfirm={(row) => ask(requestFor(row).words, requestFor(row).draftId)} onPreviewWords={(words) => ask(words)} />}>

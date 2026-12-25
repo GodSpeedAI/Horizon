@@ -152,7 +152,7 @@ const WIRE_TEETH: readonly { name: string; pattern: RegExp }[] = [
 
 /**
  * Two named exceptions, decided by the operator. These two files make raw socket calls only for case steps,
- * human tasks and the event stream, which the Cognate SDK does not offer yet. Move them to the SDK once it does.
+ * human tasks, the artifact ledger and the event stream, which the Cognate SDK does not offer yet. Move them to the SDK once it does.
  * Every approval and governance call goes through the SDK client, and any other file under src/ that opens
  * the socket still fails this check (proved by scripts/teeth-inv2-mutation.ts).
  */

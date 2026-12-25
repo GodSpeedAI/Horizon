@@ -61,6 +61,9 @@ const APP = "src/app.ts";
 const FILES = "src/desk/workspace-files.ts";
 // The notebook door is Cognate's: the desk hands it the request, so the fields are read from the pinned package.
 const NOTEBOOKS = "node_modules/@godspeedai/cognate-ui-astryx/src/notebooks.ts";
+const ARTIFACTS = "node_modules/@godspeedai/cognate-ui-astryx/src/artifacts.ts";
+const MODELS = "node_modules/@godspeedai/cognate-domainforge/src/model.ts";
+const SERVE_ARTIFACTS = "export async function serveArtifacts";
 const PANELS = "src/ui/desk/panels-model.ts";
 const NOTE = "src/domain/note.ts";
 const ARRANGEMENT = "src/capabilities/arrangement.ts";
@@ -190,6 +193,12 @@ const BINDINGS: readonly Binding[] = [
     operation: "horizon.notebook.save",
     reads: [{ file: NOTEBOOKS, kind: "function", marker: "export async function serveNotebooks", derived: { name: "name", raw: "raw", version: "version" } }],
   },
+  // The artifact and model doors are Cognate's too.
+  { operation: "horizon.artifact.read", reads: [{ file: ARTIFACTS, kind: "function", marker: SERVE_ARTIFACTS, derived: { digest: "digest" } }] },
+  { operation: "horizon.model.read", reads: [{ file: MODELS, kind: "function", marker: "export async function serveModel", derived: { source: "source", format: "format" } }] },
+  { operation: "artifact.register", reads: [{ file: ARTIFACTS, kind: "function", marker: SERVE_ARTIFACTS, derived: { name: "name", version: "version", rights_profile_ref: "rights", derived_from: "derived_from", evidence_id: "evidence_id", license: "license", draft: "draft" } }] },
+  { operation: "artifact.advance", reads: [{ file: ARTIFACTS, kind: "function", marker: SERVE_ARTIFACTS, derived: { artifact_id: "artifact_id", gate: "gate" } }] },
+  { operation: "artifact.attest", reads: [{ file: ARTIFACTS, kind: "function", marker: SERVE_ARTIFACTS, derived: { artifact_id: "artifact_id" } }] },
   // The Explorer's files: three reads and one change, in the subtree's own module.
   {
     operation: "horizon.files.read",

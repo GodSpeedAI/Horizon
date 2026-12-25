@@ -211,6 +211,20 @@ operations:
       note: >-
         The composition workspace's notebooks. The read answers the caller's own rows in the
         desk's scope. It is refused to an agent on the page and while the desk is presenting.
+    - id: horizon.artifact.read
+      binding: verified
+      routes: ["GET /desk/artifacts"]
+      params_schema: params.horizon_artifact_read
+      note: >-
+        What SEA-Forge's artifact ledger holds, or the bytes behind one digest. SEA-Forge answers
+        and nothing is stored here. It is refused to an agent on the page and while presenting.
+    - id: horizon.model.read
+      binding: verified
+      routes: ["POST /desk/model"]
+      params_schema: params.horizon_model_read
+      note: >-
+        DomainForge reads or projects the text it is sent. It opens no file and stores nothing; it
+        is a POST only because a model is longer than an address can be.
     - id: horizon.files.read
       binding: verified
       routes: ["GET /desk/files/roots", "GET /desk/files/list", "GET /desk/files/read"]
@@ -684,6 +698,32 @@ operations:
         The person marks a step of their own case done. The case keeper records the completion
         with the person's reason, and the steps that were waiting for it may start. It is P2
         because it changes the shared case, not because it commits anything outside it.
+    - id: artifact.register
+      binding: verified
+      routes: ["POST /desk/artifacts"]
+      params_schema: params.artifact_register
+      authority_writer: sea_forge
+      ownership: none_required
+      note: >-
+        The person registers work they own: a draft from their notebook, or a run's work product.
+        The confirmation covers the terms and the digest of the exact content. SEA-Forge's
+        artifact_lifecycle rule then decides.
+    - id: artifact.advance
+      binding: verified
+      routes: ["POST /desk/artifacts"]
+      params_schema: params.artifact_advance
+      authority_writer: sea_forge
+      ownership: none_required
+      note: >-
+        The person asks for one stage change. The step is built from the ledger, never from the
+        page. SEA-Forge's rule for that change and the gate it names decide.
+    - id: artifact.attest
+      binding: verified
+      routes: ["POST /desk/artifacts"]
+      params_schema: params.artifact_attest
+      authority_writer: sea_forge
+      ownership: none_required
+      note: "The person asks SEA-Forge to attest an artifact's identity. Its attestation rule and approver decide."
     - id: lesson.decide
       binding: verified
       routes: ["POST /desk/decide"]
@@ -1368,6 +1408,16 @@ live_enforcement:
       enforced_today: true
       enforced_by: "The session revoked is the one the caller presented, resolved from its own cookie."
       missing: []
+    - id: horizon.artifact.read
+      caller_path: human_session
+      enforced_today: true
+      enforced_by: "The paired desk session cookie. SEA-Forge is asked as Horizon's service and only through its read verbs."
+      missing: []
+    - id: horizon.model.read
+      caller_path: human_session
+      enforced_today: true
+      enforced_by: "The paired desk session cookie. The text is parsed in memory; no file is opened and nothing is written."
+      missing: []
     - id: horizon.notebook.read
       caller_path: human_session
       enforced_today: true
@@ -1728,6 +1778,30 @@ live_enforcement:
         deployment's write setting, which is off by default. With it on, the change is made
         immediately.
       missing: [durable_principal_binding, evidence_A3_UV, authority_cognate_local_continuation, pending_record]
+      required_stage: "Stage 0B"
+      production_stage: "Stage 3"
+    - id: artifact.register
+      caller_path: human_session
+      enforced_today: false
+      refused_today: false
+      enforced_by: "The paired desk session cookie, an exact confirmation on the local terminal, and SEA-Forge's policy. The work is registered only after all three."
+      missing: [durable_principal_binding, evidence_A3_UV]
+      required_stage: "Stage 0B"
+      production_stage: "Stage 3"
+    - id: artifact.advance
+      caller_path: human_session
+      enforced_today: false
+      refused_today: false
+      enforced_by: "The paired desk session cookie, an exact confirmation on the local terminal, and SEA-Forge's policy. The stage change is asked for only after all three."
+      missing: [durable_principal_binding, evidence_A3_UV]
+      required_stage: "Stage 0B"
+      production_stage: "Stage 3"
+    - id: artifact.attest
+      caller_path: human_session
+      enforced_today: false
+      refused_today: false
+      enforced_by: "The paired desk session cookie, an exact confirmation on the local terminal, and SEA-Forge's policy. The attestation is asked for only after all three."
+      missing: [durable_principal_binding, evidence_A3_UV]
       required_stage: "Stage 0B"
       production_stage: "Stage 3"
     - id: workspace.label
