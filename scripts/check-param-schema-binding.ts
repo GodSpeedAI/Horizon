@@ -197,6 +197,8 @@ const BINDINGS: readonly Binding[] = [
   },
   { operation: "horizon.claim.read", reads: [{ file: CLAIMS, kind: "function", marker: "export async function serveClaims", derived: { id: "id" } }] },
   { operation: "horizon.claim.check", reads: [{ file: CLAIMS, kind: "function", marker: "export async function serveClaims", derived: { claim: "claim", check: "check" } }] },
+  { operation: "horizon.ask.read", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/ask" && request.method === "GET"', values: ["url.searchParams"] }] },
+  { operation: "horizon.ask.send", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/ask" && request.method === "POST"', derived: { words: "words" } }] },
   { operation: "horizon.interface.read", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/surfaces" && request.method === "GET"' }] },
   { operation: "horizon.interface.save", reads: [{ file: SURFACES, kind: "function", marker: "export async function serveSurfaces", derived: { name: "name", raw: "raw", on: "on", origin: "origin", version: "version" } }] },
   // The artifact and model doors are Cognate's too.
@@ -550,7 +552,7 @@ export function checkParamSchemaBinding(root: string = ROOT): BindingResult {
   };
   for (const file of new Set(BINDINGS.flatMap((binding) => binding.reads.map((read) => read.file)))) {
     // A pinned package is the installed one, whichever tree the contract is read from.
-    sources.set(file, readFileSync(path.join(file === NOTEBOOKS ? ROOT : root, file), "utf8"));
+    sources.set(file, readFileSync(path.join(file.startsWith("node_modules/") ? ROOT : root, file), "utf8"));
   }
   for (const binding of BINDINGS) {
     const operation = manifest.byId.get(binding.operation);

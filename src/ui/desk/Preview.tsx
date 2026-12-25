@@ -3,7 +3,7 @@
  * The preview (design 5.6): everything a choice will do, shown before anything is done. It applies to this exact preview:
  * when the card's preview code moves on, Confirm turns off and says "preview out of date" until the operator refreshes.
  */
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import type { OpenDecision } from "./attention.ts";
 import type { ChoicePreview, DecisionCardData } from "./model.ts";
 import { CommitSummary, type CommitFacts } from "./Commitment.tsx";
@@ -48,7 +48,27 @@ export function chosen(card: DecisionCardData, decision: OpenDecision): ChoicePr
   return decision.choice === "accept" ? card.preview.accept : decision.choice === "reject" ? card.preview.reject : card.preview.hold;
 }
 
+/**
+ * When a preview closes, the button that had the focus is gone. Put the focus back where the person came from, or
+ * on the view when that is gone too, so the next Tab goes on from here and not from the end of the page.
+ */
+function useReturnedFocus(): void {
+  useEffect(() => {
+    const from = document.activeElement;
+    return () => {
+      setTimeout(() => {
+        const main = document.getElementById("main");
+        if (!main || (document.activeElement && document.activeElement !== document.body)) return;
+        if (from instanceof HTMLElement && from !== document.body && from.isConnected && !from.matches(":disabled")) return from.focus({ preventScroll: true });
+        main.tabIndex = -1;
+        main.focus({ preventScroll: true });
+      });
+    };
+  }, []);
+}
+
 export function Preview({ card, decision, onReason, onConfirm, onCancel, onRefresh }: PreviewProps): ReactNode {
+  useReturnedFocus();
   const stale = card.preview.code !== decision.code;
   const choice = chosen(card, decision);
   const off = confirmOffReason(card, decision);

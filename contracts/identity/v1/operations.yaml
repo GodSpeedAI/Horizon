@@ -225,6 +225,13 @@ operations:
       note: >-
         The caller's checked claims, with the direction read from RealityTrace's own ledger each time.
         It is refused to an agent on the page and while presenting.
+    - id: horizon.ask.read
+      binding: verified
+      routes: ["GET /desk/ask"]
+      params_schema: params.horizon_ask_read
+      note: >-
+        The words the workshop's agent gave to one question asked here. Only runs this desk started for a
+        question can be read. It is refused to an agent on the page and while presenting.
     - id: horizon.interface.read
       binding: verified
       routes: ["GET /desk/surfaces"]
@@ -436,6 +443,14 @@ operations:
         RealityTrace records what the caller expects, looks in one file the caller can read or has
         DomainForge read one model, and records what it found in the caller's own ledger. The page
         picks from a closed list of checks and names no program. It settles nothing.
+    - id: horizon.ask.send
+      binding: verified
+      routes: ["POST /desk/ask"]
+      params_schema: params.horizon_ask_send
+      note: >-
+        One question to the connected workshop's agent, in the caller's words. The agent has no tools for
+        it, so nothing is done and only words come back. It is refused to an agent on the page and while
+        presenting.
     - id: horizon.interface.save
       binding: verified
       routes: ["POST /desk/surfaces"]
@@ -1451,6 +1466,11 @@ live_enforcement:
       enforced_today: true
       enforced_by: "The paired desk session cookie. The findings are the caller's own, and their direction is read from RealityTrace's ledger."
       missing: []
+    - id: horizon.ask.read
+      caller_path: human_session
+      enforced_today: true
+      enforced_by: "The paired desk session cookie, and only a run this desk started for a question is answered."
+      missing: []
     - id: horizon.interface.read
       caller_path: human_session
       enforced_today: true
@@ -1610,6 +1630,11 @@ live_enforcement:
       caller_path: human_session
       enforced_today: true
       enforced_by: "The paired desk session cookie; the check is one of a closed list, and a file is read only through the desk's own file door."
+      missing: []
+    - id: horizon.ask.send
+      caller_path: human_session
+      enforced_today: true
+      enforced_by: "The paired desk session cookie; the agent that answers is given no tools."
       missing: []
     - id: horizon.interface.save
       caller_path: human_session

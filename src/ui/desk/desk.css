@@ -336,3 +336,6 @@ li[data-cursor="true"]::before { content:"Current item"; position:absolute; widt
   .composer[data-rest]:not(:focus-within) .cv-send { width:32px; height:32px; min-height:32px; inset-block-end:7px; }
   .desk:has(.composer[data-rest]) .convo .cv-try { display:none; }
 }
+
+/* The view takes the focus only to keep a place for the keyboard. It is not a control. */
+#main:focus{outline:none}

@@ -69,6 +69,7 @@ operation_specific:
   remote.session.authenticate: params.remote_session_authenticate
   remote.session.logout: params.remote_session_logout
   horizon.claim.read: params.horizon_claim_read
+  horizon.ask.read: params.horizon_ask_read
   horizon.interface.read: params.horizon_interface_read
   horizon.notebook.read: params.horizon_notebook_read
   horizon.artifact.read: params.horizon_artifact_read
@@ -100,6 +101,7 @@ operation_specific:
   horizon.surface.intent.commit: params.horizon_surface_intent_commit
   horizon.note.save: params.horizon_note_save
   horizon.claim.check: params.horizon_claim_check
+  horizon.ask.send: params.horizon_ask_send
   horizon.interface.save: params.horizon_interface_save
   horizon.notebook.save: params.horizon_notebook_save
   horizon.arrangement.place: params.horizon_arrangement_place
@@ -862,6 +864,16 @@ schemas:
     rule: >-
       `claim` is the statement in the caller's words. `check` is either `passage`, the words expected
       in one file under a configured root, or `model`, the text DomainForge should read.
+  params.horizon_ask_read:
+    fields:
+      - { name: run, type: string }
+    rule: >-
+      `run` is the ID a question was given when it was sent from this desk.
+  params.horizon_ask_send:
+    fields:
+      - { name: words, type: string }
+    rule: >-
+      `words` is the whole question, with the items it is about written into it. It is not empty.
   params.horizon_interface_read:
     rule: "The surface read takes no parameter. It answers the caller's own surfaces and changes nothing."
   params.horizon_notebook_read:

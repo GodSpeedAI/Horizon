@@ -48,7 +48,9 @@ axe-core, WCAG 2.2 A and AA rules, six places in light and dark: no findings. Th
 
 Gemini judged screenshots without an explanation, in three rounds. Rounds 2 and 3 said it would not ship. Most findings were fixed afterwards. A fourth attempt returned nothing, so the final screens have no outside verdict.
 
-Still open:
+CodeRabbit reviewed the code of Cognate and SEA-Forge and made 49 findings. All are fixed.
+
+Still open from the design review:
 
 - An approval asked for in Workbench cannot be decided in Horizon. Horizon links to it.
 - The theme control and the canvas toolbar sit in different places in the two apps.
@@ -58,7 +60,7 @@ Still open:
 
 ## Limits
 
-- An artifact transition that needs an approval resumes without its registered bytes, so the gate refuses it.
+- A folded heading is unfolded in saved Markdown.
 - LaTeX in Markdown is shown as written.
 - The Product and Capital stages, and settlement, were not exercised.
 - The reference library was not connected in the test setup.
