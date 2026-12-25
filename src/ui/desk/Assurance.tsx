@@ -55,7 +55,8 @@ export function Assurance(): ReactNode {
     const read = async (): Promise<void> => {
       const mine = ++last; // an answer that comes after a later one was asked for is not shown
       try { const reply = seen(await fetch("/desk/assurance", { credentials: "same-origin" })); const x = (await reply.json().catch(() => ({ state: "stopped", message: "The desk did not answer. Try again." }))) as AssuranceAnswer; if (x.state === "stopped") throw new Error(x.message); if (on && mine === last) { setA(x.assurance); setProblem(""); } }
-      catch (e) { if (on && e instanceof Hidden) setA(undefined); if (on && (mine === last || e instanceof Hidden)) setProblem(e instanceof Error ? e.message : String(e)); }
+      catch (e) { if (on && e instanceof Hidden) { last++; setA(undefined); } // a no also ends what was asked for after it
+        if (on && (mine === last || e instanceof Hidden)) setProblem(e instanceof Error ? e.message : String(e)); }
     };
     void read(); const timer = setInterval(() => { if (!document.hidden) void read(); }, 30_000);
     return () => { on = false; clearInterval(timer); };

@@ -54,16 +54,18 @@ def tail(text, n=1200):
 
 
 def end_tree(proc):
-    """End a program and everything it started."""
-    if os.name == "nt":
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
-    else:
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
-            pass
-    proc.kill()
-    proc.wait(timeout=30)
+    """End a program and everything it started. The program itself is ended even when its tree cannot be."""
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+        else:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+    finally:
+        proc.kill()
+        proc.wait(timeout=30)
 
 
 def run(cmd, timeout=600, **kw):
@@ -81,7 +83,10 @@ def run(cmd, timeout=600, **kw):
             try:
                 end_tree(proc)
             except (OSError, subprocess.TimeoutExpired) as e:
-                note += f"; could not end it: {e}"
+                note += f"; could not end all of it: {e}"
+        except BaseException:  # Ctrl-C reaches only this script, because the program has a session of its own
+            end_tree(proc)
+            raise
         out.seek(0)
         return code, out.read().decode(errors="replace") + note
 

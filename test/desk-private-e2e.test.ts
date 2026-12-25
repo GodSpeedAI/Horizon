@@ -19,10 +19,10 @@ describe.skipIf(binary === null)("private reads", () => {
   test("what was read before goes when the desk says no, and an earlier answer cannot bring it back", async () => {
     const root = mkdtempSync(join(tmpdir(), "private-")), desk = await start(root), context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     try {
-      let hidden = false, late: Route | undefined, reads = 0;
+      let hidden = false, late: Route | undefined, reads = 0, held: Route[] | undefined;
       const page = await open(context, desk.url, desk.code());
       await page.route("**/desk/agent-work?*", (route) => (hidden ? json(route, 403, { ok: false }) : json(route, 200, work)));
-      await page.route("**/desk/assurance", (route) => { reads += 1; if (hidden && !late) { late = route; return; } return hidden ? json(route, 403, { ok: false }) : json(route, 200, rules); });
+      await page.route("**/desk/assurance", (route) => { reads += 1; if (held) { held.push(route); return; } if (hidden && !late) { late = route; return; } return hidden ? json(route, 403, { ok: false }) : json(route, 200, rules); });
       await page.clock.install();
       await page.locator('[data-view="work"]').click();
       await page.getByText("Secret plan").waitFor({ timeout: 15_000 }); await page.getByText("Secret work").first().waitFor();
@@ -32,6 +32,13 @@ describe.skipIf(binary === null)("private reads", () => {
       await page.getByText("Secret plan").waitFor({ state: "detached", timeout: 10_000 }); await page.getByText("Secret work").first().waitFor({ state: "detached", timeout: 10_000 });
       expect(await page.getByText("hidden while you are presenting").count()).toBeGreaterThan(0); expect(reads).toBeGreaterThan(2);
       await json(late!, 200, rules); await page.waitForTimeout(300);
+      expect(await page.getByText("Secret plan").count()).toBe(0);
+      // Two reads are under way. The earlier one is refused, and the later one may not bring it back.
+      hidden = false; await page.clock.runFor(31_000); await page.getByText("Secret plan").waitFor({ timeout: 10_000 });
+      held = []; await page.clock.runFor(31_000); await page.clock.runFor(31_000); for (let i = 0; i < 100 && held.length < 2; i++) await page.waitForTimeout(50);
+      expect(held.length).toBe(2);
+      await json(held[0]!, 403, { ok: false }); await page.getByText("Secret plan").waitFor({ state: "detached", timeout: 10_000 });
+      await json(held[1]!, 200, rules); await page.waitForTimeout(300);
       expect(await page.getByText("Secret plan").count()).toBe(0);
     } finally { await context.close(); await desk.stop(); rmSync(root, { recursive: true, force: true }); }
   }, 90_000);
