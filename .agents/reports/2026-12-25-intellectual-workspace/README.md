@@ -58,6 +58,21 @@ Still open from the design review:
 - At low zoom, card text is too small to read.
 - Questions asked from Horizon appear as sessions in Workbench's list.
 
+## Tests
+
+Both whole suites were run on one busy computer, three files at a time. A file that failed was then run alone.
+
+| | Horizon | Workbench |
+| --- | --- | --- |
+| Test files | 246 | 361 |
+| Not green the first time | 4 | 25 |
+| Pass when run alone | 1 | 18 |
+| Pass once the RealityTrace program is installed | 0 | 3 |
+| Faults of this change, now fixed | 3 | 2 |
+| Fail in the same way on `main` | 0 | 2 (`E2E-mission`, `E2E-remote-workspaces`) |
+
+The faults were: closing a decision preview lost the keyboard's place; the two ask operations were not declared, which failed two files; Settings' "Open configuration file" button led to a folded section; and a test that counts tools did not know the new one. The files that failed were run again after the fixes. The whole suites were not.
+
 ## Limits
 
 - A folded heading is unfolded in saved Markdown.
