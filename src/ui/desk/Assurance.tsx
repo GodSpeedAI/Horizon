@@ -9,15 +9,22 @@ const day = (iso: string): string => new Date(iso.length === 10 ? `${iso}T12:00:
 export const ago = (iso: string, now = Date.now()): string => { const h = Math.max(0, (now - Date.parse(iso)) / 3_600_000); return h < 1 ? "less than an hour ago" : h < 24 ? `${Math.floor(h)} h ago` : h < 48 ? "yesterday" : `${Math.floor(h / 24)} days ago`; };
 const open = (at: string): string => `/workbench/#assurance/${encodeURIComponent(at)}`;
 
+const many = (c: { readonly asked: readonly { readonly ids: readonly string[] }[] }): number => c.asked.reduce((n, x) => n + x.ids.length, 0);
 /** One control can stand in several packs. It is owed once, and answers all of them. */
-export function owed(packs: readonly AssuredPack[]): readonly { readonly id: string; readonly title: string; readonly words: string; readonly standing: "broken" | "due"; readonly asked: readonly string[]; readonly by: string }[] {
-  const all = new Map<string, { id: string; title: string; words: string; standing: "broken" | "due"; asked: string[]; by: string }>();
+export function owed(packs: readonly AssuredPack[]): readonly { readonly id: string; readonly title: string; readonly words: string; readonly standing: "broken" | "due"; readonly asked: readonly { readonly pack: string; readonly ids: readonly string[] }[]; readonly by: string }[] {
+  const all = new Map<string, { id: string; title: string; words: string; standing: "broken" | "due"; asked: { pack: string; ids: string[] }[]; by: string }>();
   for (const p of packs) for (const c of p.missing ? [] : p.controls) {
     if (c.standing !== "broken" && c.standing !== "due") continue;
-    const had = all.get(c.id), refs = p.requirements.filter((r) => r.controls.includes(c.id) && r.coverage !== "inapplicable").map((r) => `${p.title}: ${r.id}`);
-    if (had) { had.asked.push(...refs); if (c.standing === "broken") { had.standing = "broken"; had.words = c.words; } } else all.set(c.id, { id: c.id, title: c.title, words: c.words, standing: c.standing, asked: refs, by: p.by });
+    const had = all.get(c.id), refs = p.requirements.filter((r) => r.controls.includes(c.id) && r.coverage !== "inapplicable").map((r) => r.id), asked = refs.length ? [{ pack: p.title, ids: refs }] : [];
+    if (had) { had.asked.push(...asked); if (c.standing === "broken") { had.standing = "broken"; had.words = c.words; } } else all.set(c.id, { id: c.id, title: c.title, words: c.words, standing: c.standing, asked, by: p.by });
   }
-  return [...all.values()].sort((a, b) => Number(b.standing === "broken") - Number(a.standing === "broken") || b.asked.length - a.asked.length);
+  return [...all.values()].sort((a, b) => Number(b.standing === "broken") - Number(a.standing === "broken") || many(b) - many(a));
+}
+/** Each control once, as it stands where it stands worst, with the evidence of that. */
+export function standings(packs: readonly AssuredPack[]): readonly AssuredPack["controls"][number][] {
+  const worst = ["broken", "due", "noted", "holding"], all = new Map<string, AssuredPack["controls"][number]>();
+  for (const p of packs) for (const c of p.missing ? [] : p.controls) { const had = all.get(c.id); if (c.standing !== "off" && (!had || worst.indexOf(c.standing) < worst.indexOf(had.standing))) all.set(c.id, c); }
+  return [...all.values()];
 }
 /** Duties with a date still to come, soonest first. */
 export const coming = (packs: readonly AssuredPack[], now = new Date().toISOString().slice(0, 10)): readonly { readonly when: string; readonly pack: string; readonly ids: readonly string[] }[] => {
@@ -49,9 +56,9 @@ export function AssuranceBoard({ a }: { readonly a: AssuranceState }): ReactNode
       const n = (k: keyof typeof SPEAKS) => (p.missing ? 0 : p.requirements.filter((r) => r.coverage === k).length);
       return <tr key={p.id}><th scope="row">{p.title}<small title={p.hash}>{p.version}</small></th><td>{p.scope.name ?? p.scope.kind}</td><td>{MODE[p.mode]}{p.mandatory ? ", mandatory" : ""}</td><td>{p.missing ? "Its content is missing" : (Object.keys(SPEAKS) as (keyof typeof SPEAKS)[]).filter(n).map((k) => `${n(k)} ${SPEAKS[k]}`).join(", ")}</td><td>{p.by}<small>since {day(p.at)}</small></td></tr>; })}</tbody></table>
     <h3>{due.length ? `Owed (${due.length})` : "Nothing is owed"}</h3>
-    {due.length > 0 && <ul>{due.map((c) => <li key={c.id}><i className={`assured-dot is-${c.standing}`} aria-hidden="true" /><div><b>{c.title}</b><p>{c.words}</p>{c.asked.length > 0 && <small>{c.asked.slice(0, 4).join(", ")}{c.asked.length > 4 ? ` and ${c.asked.length - 4} more` : ""}</small>}</div><em>{STANDS[c.standing]}</em></li>)}</ul>}
+    {due.length > 0 && <ul>{due.map((c) => <li key={c.id}><i className={`assured-dot is-${c.standing}`} aria-hidden="true" /><div><b>{c.title}</b><p>{c.words}</p>{c.asked.length > 0 && <small>{c.asked.map((x) => `${x.pack}: ${x.ids.join(", ")}`).join("; ")}</small>}</div><em>{STANDS[c.standing]}</em></li>)}</ul>}
     {a.proposals.length > 0 && <><h3>Changes that wait for a decision</h3><ul>{a.proposals.map((p) => <li key={p.id}><i className="assured-dot is-due" aria-hidden="true" /><div><b>{p.effect}</b><p>{p.by.replace(/^wb-agent:/, "")}: “{p.why}”</p></div><a href={open("rules")} target="_blank" rel="noreferrer">Decide</a></li>)}</ul></>}
-    <details><summary>Evidence and its age</summary><ul>{[...new Map(a.installed.flatMap((p) => (p.missing ? [] : p.controls)).map((c) => [c.id, c])).values()].filter((c) => c.standing !== "off").map((c) => <li key={c.id}><i className={`assured-dot is-${c.standing}`} aria-hidden="true" /><div><b>{c.title}</b><p>{c.proof[0] ? `${c.proof[0].words}, ${ago(c.proof[0].at)}` : c.words}</p></div><em>{STANDS[c.standing]}</em></li>)}</ul></details>
+    <details><summary>Evidence and its age</summary><ul>{standings(a.installed).map((c) => <li key={c.id}><i className={`assured-dot is-${c.standing}`} aria-hidden="true" /><div><b>{c.title}</b><p>{c.proof[0] ? `${c.proof[0].words}, ${ago(c.proof[0].at)}` : c.words}</p></div><em>{STANDS[c.standing]}</em></li>)}</ul></details>
     {dates.length > 0 && <details><summary>Duties that start later ({dates.length} {dates.length === 1 ? "date" : "dates"})</summary><ul>{dates.map((d) => <li key={d.when + d.pack}><span>{day(d.when)}</span><div><b>{d.pack}</b><p>{d.ids.join(", ")}</p></div></li>)}</ul></details>}
     {a.decisions.length > 0 && <details><summary>What the rules said last ({a.decisions.length})</summary><ul>{a.decisions.slice(0, 12).map((d) => <li key={d.id}><i className={`assured-dot is-${d.outcome === "refused" ? "broken" : d.outcome === "asked" ? "due" : "noted"}`} aria-hidden="true" /><div><b>{SAID[d.outcome] ?? d.outcome}: {d.by.replace(/^wb-agent:/, "")}</b><p>{d.words}</p></div><a href={open(`decision:${d.id}`)} target="_blank" rel="noreferrer">{ago(d.at)}</a></li>)}</ul></details>}
     <p className="assured-quiet">A pack in force is not a certificate. It shows what is applied here and what is still owed.</p>

@@ -273,7 +273,9 @@ if (verdict.insecure) {
 // 3. SEA-Forge, then the cockpit. Governed mode: the gateway service account runs SEA-Forge; Horizon only connects.
 const logPath = join(cell, "sea-forge.log");
 const children: ReturnType<typeof spawn>[] = [];
+let stopping = 0;
 const stopAll = () => {
+  stopping ||= Date.now();
   for (const c of children.reverse()) if (c.exitCode === null) c.kill("SIGTERM");
 };
 process.on("SIGINT", stopAll);
@@ -301,6 +303,8 @@ if (verdict.insecure) {
   const began = Date.now();
   let said = began;
   while (!existsSync(socket)) {
+    if (sf.exitCode !== null || sf.signalCode !== null) fail(stopping ? "stopped while SEA-Forge was starting" : "SEA-Forge ended before it opened its socket", `read ${logPath}`);
+    if (stopping && Date.now() - stopping > 5_000) sf.kill("SIGKILL"); // it is only reading its history, and did not listen
     if (Date.now() - began > 300_000) {
       stopAll();
       fail("SEA-Forge did not open its socket within 5 minutes", `read ${logPath}`);

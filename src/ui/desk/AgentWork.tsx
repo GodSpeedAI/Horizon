@@ -2,7 +2,7 @@
 /** What agents did in Workbench, in the same view Workbench uses. It is only read here; acting on it happens there. */
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { TrajectoryList, TrajectoryView, type TrajectoryTab } from "@godspeedai/cognate-ui-astryx/trajectory-view";
-import type { Trajectory, TrajectorySummary } from "@godspeedai/cognate-ui-astryx/trajectory";
+import { running, type Trajectory, type TrajectorySummary } from "@godspeedai/cognate-ui-astryx/trajectory";
 import type { AgentWorkAnswer } from "../../adapters/workshop-trajectory.ts";
 
 async function ask(params: Record<string, string>): Promise<AgentWorkAnswer> {
@@ -22,27 +22,33 @@ export function AgentWork(): ReactNode {
   const [problem, setProblem] = useState(""), [again, setAgain] = useState(0), [tab, setTab] = useState<TrajectoryTab>("story");
   const read = useCallback(async (which: string) => { const a = await ask({ id: which }); if (a.state !== "opened") throw new Error("There is no such work."); return a.trajectory; }, []);
   const now = t?.id === id ? t : undefined;
-  const live = id ? !now || ["running", "waiting"].includes(now.state) : (all ?? []).some((x) => x.state === "running" || x.state === "waiting");
+  // One reading at a time: the next is asked for after the last one was answered, however long that took.
   useEffect(() => {
-    let on = true;
-    const failed = (e: unknown) => { if (on) setProblem(words(e)); };
-    if (id) read(id).then((next) => { if (on) { setT(next); setProblem(""); } }, failed);
-    else ask({}).then((a) => { if (on && a.state === "read") { setAll(a.work); setProblem(""); } }, failed);
-    return () => { on = false; };
+    let on = true, timer: ReturnType<typeof setTimeout> | undefined;
+    const next = (): void => { if (document.hidden) document.addEventListener("visibilitychange", next, { once: true }); else void look(); };
+    const look = async (): Promise<void> => {
+      let wait = 0;
+      try {
+        if (id) { const found = await read(id); if (on) setT(found); wait = running(found.state) ? EVERY_MS : 0; }
+        else { const a = await ask({}); if (a.state === "read") { if (on) setAll(a.work); wait = a.work.some((x) => running(x.state)) ? EVERY_MS : 0; } }
+        if (on) setProblem("");
+      } catch (e) { if (on) setProblem(words(e)); wait = EVERY_MS * 3; }
+      if (on && wait) timer = setTimeout(next, wait);
+    };
+    void look();
+    return () => { on = false; clearTimeout(timer); document.removeEventListener("visibilitychange", next); };
   }, [id, again, read]);
-  useEffect(() => {
-    if (!live || problem) return;
-    const timer = setTimeout(function look() { if (document.hidden) document.addEventListener("visibilitychange", () => setAgain((n) => n + 1), { once: true }); else setAgain((n) => n + 1); }, EVERY_MS);
-    return () => clearTimeout(timer);
-  }, [live, problem, again, t, all]);
   const retry = () => { setProblem(""); setAgain((n) => n + 1); };
-  if (!id) return <div className="agent-work"><TrajectoryList title="What agents did" all={all} problem={all ? "" : problem} onPick={setId} retry={retry} /></div>;
+  // What was read before stays in view, and says that it is not the latest.
+  const stale = problem && (id ? now : all) ? <p role="status" className="agent-work-stale">This may be out of date. {problem} <button type="button" onClick={retry}>Try again</button></p> : null;
+  if (!id) return <div className="agent-work">{stale}<TrajectoryList title="What agents did" all={all} problem={all ? "" : problem} onPick={setId} retry={retry} /></div>;
   return (
     <div className="agent-work">
       <p className="agent-work-bar">
         <button type="button" onClick={() => { setId(undefined); setProblem(""); }}>All agent work</button>
         <a href={`/workbench/#trajectories/${encodeURIComponent(id)}`} target="_blank" rel="noreferrer">Open in Workbench</a>
       </p>
+      {stale}
       <TrajectoryView trajectory={now} loading={!now && !problem} problem={now ? "" : problem} retry={retry} {...(all ? { all } : {})} read={read} tab={tab} onTab={setTab}
         step={async (record) => { const a = await ask({ run: record.runId ?? "", event: record.eventId ?? "" }); return a.state === "step" ? a : {}; }} />
     </div>

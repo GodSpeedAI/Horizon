@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Access } from "../src/adapters/workshop.ts";
 import { assurance, type AssuredPack } from "../src/adapters/workshop-assurance.ts";
-import { AssuranceBoard, coming, owed } from "../src/ui/desk/Assurance.tsx";
+import { AssuranceBoard, coming, owed, standings } from "../src/ui/desk/Assurance.tsx";
 import { startDeskApp } from "./support/desk-app.ts";
 
 const pack = (id: string, standing: "due" | "broken" | "holding", more: Partial<AssuredPack> = {}): AssuredPack => ({ id, title: id.toUpperCase(), kind: "Law", version: "1.0.0", hash: "sha256:a", mode: "enforce", mandatory: true, by: "operator", at: "2026-12-25T10:00:00Z", scope: { kind: "organization", name: "Everywhere" }, limits: [],
@@ -12,7 +12,9 @@ const pack = (id: string, standing: "due" | "broken" | "holding", more: Partial<
 const said = { installed: [pack("eu", "due"), pack("nist", "broken")], asOf: "2026-12-25T12:00:00Z", clashes: [], proposals: [{ id: "p", effect: "Softens a rule", why: "It is in my way", by: "wb-agent:builder", at: "2026-12-25T10:00:00Z" }], decisions: [{ id: "d", at: "2026-12-25T11:00:00Z", outcome: "refused", words: "No", by: "wb-agent:builder", facts: ["private"] }], tools: [{ private: true }] };
 
 test("one control owed to several packs is owed once, and a broken one comes first", () => {
-  expect(owed(said.installed)).toEqual([expect.objectContaining({ id: "independent-check", standing: "broken", words: "A way around it was found", asked: ["EU: eu-1", "NIST: nist-1"] })]);
+  expect(owed(said.installed)).toEqual([expect.objectContaining({ id: "independent-check", standing: "broken", words: "A way around it was found", asked: [{ pack: "EU", ids: ["eu-1"] }, { pack: "NIST", ids: ["nist-1"] }] })]);
+  // The worst standing is shown with its own evidence, in whichever order the packs come.
+  for (const packs of [said.installed, [...said.installed].reverse()]) expect(standings(packs).filter((c) => c.id === "independent-check").map((c) => c.words)).toEqual(["A way around it was found"]);
   expect(owed([pack("eu", "holding"), pack("lost", "due", { missing: true })])).toEqual([]);
   expect(coming(said.installed, "2026-12-25")).toEqual([{ when: "2027-12-02", pack: "EU", ids: ["eu-1"] }, { when: "2027-12-02", pack: "NIST", ids: ["nist-1"] }]);
   expect(coming(said.installed, "2028-01-01")).toEqual([]);
