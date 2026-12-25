@@ -2,7 +2,7 @@
  * Operator-only, root-contained workspace filesystem routes for Horizon's Desk Files Explorer.
  *
  * Security invariants (fail-closed):
- * - Activated only when `HORIZON_WORKSPACE_ROOT` (or explicit `roots`) is configured.
+ * - Activated only when `HORIZON_WORKSPACE_ROOT` is set, the operator has attached a project, or explicit `roots` are given.
  * - Callers MUST already be authenticated as a paired human operator, non-agent (`page === null`),
  *   and not in presenting mode (enforced in `app.ts` before invoking `serveDeskFiles`).
  * - Relative paths only: leading slashes, drive letters, `~`, NUL bytes, and `..` escapes are refused.
@@ -119,8 +119,9 @@ async function assertRealContained(rootPath: string, absPath: string, allowMissi
   }
 }
 
-export function configuredDeskRoots(): readonly DeskWorkspaceRoot[] {
-  const raw = process.env.HORIZON_WORKSPACE_ROOT?.trim();
+/** The folders the operator named for this desk, or else the project they attached during setup. */
+export function configuredDeskRoots(attached?: string): readonly DeskWorkspaceRoot[] {
+  const raw = process.env.HORIZON_WORKSPACE_ROOT?.trim() || attached;
   if (!raw) return [];
   const writable = process.env.HORIZON_WORKSPACE_WRITABLE === "1";
   return raw

@@ -199,7 +199,11 @@ export function Desk(props: DeskProps): ReactNode {
     work: <Work {...viewProps} saveLabel={io.saveLabel} startCase={io.startCase} />,
   };
   const compose = ui.composing;
-  const composing = (on: boolean): void => dispatch({ type: "compose", on });
+  const composing = (on: boolean): void => {
+    dispatch({ type: "compose", on });
+    // The canvas is what was asked for, so the conversation steps aside. The composer opens it again.
+    if (on && ui.view === "conversation") dispatch({ type: "close-conversation" });
+  };
   const [tab,selectTab]=useState("Inspector");
   const [visible,show]=useState(true);
   const [expanded,expand]=useState(false);

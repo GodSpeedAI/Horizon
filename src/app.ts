@@ -4,7 +4,7 @@ import { serveArtifacts } from "@godspeedai/cognate-ui-astryx/artifacts";
 import { serveModel } from "@godspeedai/cognate-domainforge";
 import { claimTools, serveClaims } from "@godspeedai/cognate-realitytrace";
 import { artifactCell } from "./adapters/sea-forge-artifacts.ts";
-import { serveDeskFiles } from "./desk/workspace-files.ts";
+import { configuredDeskRoots, serveDeskFiles } from "./desk/workspace-files.ts";
 import { reconcilePending } from "./capabilities/pending-reconcile.ts";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -630,6 +630,8 @@ export async function createApplication(
   const activeEnvironment = activeEnvironmentResolver(environmentsPath);
   const projectsPath = options.projectsPath ?? defaultProjectsPath();
   const activeProjectRoot = projectRootResolver(projectsPath);
+  // Without a registry the project is only this process's own folder, which nobody chose to show.
+  const deskRoots = () => configuredDeskRoots(fileExists(projectsPath) ? activeProjectRoot() : undefined);
   const fdePaths: FdeSourcePaths = options.fdeSources ?? fdePathsFromEnv(process.env);
   // Every RealityTrace read of this application goes through one runner, so `close` can stop them and refuse later ones.
   const recordRuns = makeSpawnRunner();
@@ -3112,7 +3114,7 @@ export async function createApplication(
       const at = new URL("http://desk/desk/files/read");
       at.searchParams.set("path", path);
       if (rootId) at.searchParams.set("rootId", rootId);
-      const reply = await serveDeskFiles(new Request(at), at);
+      const reply = await serveDeskFiles(new Request(at), at, deskRoots());
       const file = reply.ok ? ((await reply.json()) as { text?: string; truncated?: boolean }) : null;
       // Half a file cannot show that words are missing from it.
       return typeof file?.text === "string" && !file.truncated ? file.text : null;
@@ -4937,7 +4939,7 @@ export async function createApplication(
             if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) {
               return new Response(null, { status: 403 });
             }
-            return serveDeskFiles(request, url);
+            return serveDeskFiles(request, url, deskRoots());
           }
           if (url.pathname === "/desk/state.json" && request.method === "GET") {
             const state = await deskState(url.searchParams);

@@ -154,7 +154,7 @@ export function DeskFiles({ request, active, scope, devicePane, deviceDirty, onH
       openRequest={openRequest}
       onHighlight={onHighlight}
       onDiscuss={onDiscuss}
-      emptyState={<p>{problem || "No workspace configured. Use Device files to open a file from this device."}</p>}
+      emptyState={<p>{problem || "No folder is attached to this desk yet. Attach one in setup, or open a file from this device."}</p>}
     />
   );
 }
