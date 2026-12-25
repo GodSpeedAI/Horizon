@@ -1,7 +1,7 @@
 /** @jsxImportSource react */
 /** What the organization answers for: which rules are in force, what is owed on them, and how fresh the evidence is. */
 import { useEffect, useState, type ReactNode } from "react";
-import type { AssuranceAnswer, AssuranceState, AssuredPack } from "../../adapters/workshop-assurance.ts";
+import type { AssuranceAnswer, AssuranceState, AssuredPack, WorkChain } from "../../adapters/workshop-assurance.ts";
 
 const MODE = { audit: "Only notes", approval: "Asks a person", enforce: "Refuses" } as const, STANDS = { holding: "Holds", due: "Due", broken: "Broken", noted: "Only noted", off: "Off" } as const;
 const SPEAKS = { supported: "supported", partial: "partly", human: "need a person", unmapped: "nothing here speaks to" } as const, SAID: Readonly<Record<string, string>> = { refused: "Refused", asked: "Asked a person", "allowed-by-person": "Allowed by a person", noted: "Noted" };
@@ -33,6 +33,18 @@ export const coming = (packs: readonly AssuredPack[], now = new Date().toISOStri
   return [...by.values()].sort((a, b) => a.when.localeCompare(b.when));
 };
 
+const PART = { goal: "Goal", rules: "Rules", work: "Work", evidence: "Evidence", kept: "Kept" } as const, LINK = { holds: ["holding", "Holds"], broken: ["broken", "Does not hold"], open: ["due", "Not shown yet"] } as const;
+/** Work followed from its goal to what was kept. The first gap says where the organization cannot yet answer for it. */
+export function Work({ work }: { readonly work: NonNullable<AssuranceState["work"]> }): ReactNode {
+  const rank = (c: WorkChain): number => ["broken", "open", "holds"].indexOf(c.state), all = [...work.chains].sort((a, b) => rank(a) - rank(b));
+  if (!all.length) return null;
+  return <><h3>From goal to what was kept</h3>
+    <table className="assured-work"><thead><tr><th scope="col">Work</th>{Object.values(PART).map((p) => <th key={p} scope="col">{p}</th>)}</tr></thead><tbody>{all.map((c) => <tr key={c.id}>
+      <th scope="row"><a href={open(`chain:${c.id}`)} target="_blank" rel="noreferrer">{c.title}</a><small>{c.words}{c.by.length ? ` By ${[...new Set(c.by.map((b) => (b.how === "outside agent" ? `${b.name} (outside agent)` : b.how === "person" ? "a person" : b.name)))].join(", ")}.` : ""}</small></th>
+      {c.links.map((l) => <td key={l.part} title={l.words}><i className={`assured-dot is-${LINK[l.state][0]}`} aria-hidden="true" /><span>{PART[l.part]}: {LINK[l.state][1]}</span></td>)}</tr>)}</tbody></table>
+    {work.more > 0 && <p className="assured-quiet">{work.more} older in Workbench.</p>}</>;
+}
+
 export function Assurance(): ReactNode {
   const [a, setA] = useState<AssuranceState>(), [problem, setProblem] = useState(""), [again, setAgain] = useState(0);
   useEffect(() => {
@@ -49,12 +61,13 @@ export function Assurance(): ReactNode {
     {a ? <AssuranceBoard a={a} /> : !problem && <p role="status" className="assured-quiet">Reading the rules…</p>}</section>;
 }
 export function AssuranceBoard({ a }: { readonly a: AssuranceState }): ReactNode {
-  if (!a.installed.length) return <p className="assured-quiet">No rules are in force. Turn on a pack in Workbench, and what is owed on it appears here.</p>;
+  if (!a.installed.length) return <><p className="assured-quiet">No rules are in force. Turn on a pack in Workbench, and what is owed on it appears here.</p>{a.work && <Work work={a.work} />}</>;
   const due = owed(a.installed), dates = coming(a.installed);
   return <>
     <table><thead><tr><th scope="col">Rules</th><th scope="col">Where</th><th scope="col">When broken</th><th scope="col">Asked for</th><th scope="col">Answers for it</th></tr></thead><tbody>{a.installed.map((p) => {
       const n = (k: keyof typeof SPEAKS) => (p.missing ? 0 : p.requirements.filter((r) => r.coverage === k).length);
       return <tr key={p.id}><th scope="row">{p.title}<small title={p.hash}>{p.version}</small></th><td>{p.scope.name ?? p.scope.kind}</td><td>{MODE[p.mode]}{p.mandatory ? ", mandatory" : ""}</td><td>{p.missing ? "Its content is missing" : (Object.keys(SPEAKS) as (keyof typeof SPEAKS)[]).filter(n).map((k) => `${n(k)} ${SPEAKS[k]}`).join(", ")}</td><td>{p.by}<small>since {day(p.at)}</small></td></tr>; })}</tbody></table>
+    {a.work ? <Work work={a.work} /> : <p className="assured-quiet">The work itself could not be followed just now.</p>}
     <h3>{due.length ? `Owed (${due.length})` : "Nothing is owed"}</h3>
     {due.length > 0 && <ul>{due.map((c) => <li key={c.id}><i className={`assured-dot is-${c.standing}`} aria-hidden="true" /><div><b>{c.title}</b><p>{c.words}</p>{c.asked.length > 0 && <small>{c.asked.map((x) => `${x.pack}: ${x.ids.join(", ")}`).join("; ")}</small>}</div><em>{STANDS[c.standing]}</em></li>)}</ul>}
     {a.proposals.length > 0 && <><h3>Changes that wait for a decision</h3><ul>{a.proposals.map((p) => <li key={p.id}><i className="assured-dot is-due" aria-hidden="true" /><div><b>{p.effect}</b><p>{p.by.replace(/^wb-agent:/, "")}: “{p.why}”</p></div><a href={open("rules")} target="_blank" rel="noreferrer">Decide</a></li>)}</ul></>}

@@ -11,6 +11,9 @@ const pack = (id: string, standing: "due" | "broken" | "holding", more: Partial<
   requirements: [{ id: `${id}-1`, title: "x", coverage: "supported", controls: ["independent-check"], why: "y", from: "2027-12-02" }, { id: `${id}-2`, title: "x", coverage: "inapplicable", controls: ["independent-check"], why: "y", from: "2027-12-02" }], ...more });
 const said = { installed: [pack("eu", "due"), pack("nist", "broken")], asOf: "2026-12-25T12:00:00Z", clashes: [], proposals: [{ id: "p", effect: "Softens a rule", why: "It is in my way", by: "wb-agent:builder", at: "2026-12-25T10:00:00Z" }], decisions: [{ id: "d", at: "2026-12-25T11:00:00Z", outcome: "refused", words: "No", by: "wb-agent:builder", facts: ["private"] }], tools: [{ private: true }] };
 
+const link = (part: string, state: string) => ({ part, state, words: part, missing: ["private"], digest: "private" });
+const followed = { more: 0, chains: [{ id: "assignment:1", title: "Add a total", state: "broken", words: "1 step went ahead against a rule.", links: [link("goal", "holds"), link("rules", "broken"), link("work", "holds"), link("evidence", "open"), link("kept", "open")], by: [{ name: "Claude Code", how: "outside agent", steps: 2 }, { name: "You", how: "person", steps: 1 }] }] };
+
 test("one control owed to several packs is owed once, and a broken one comes first", () => {
   expect(owed(said.installed)).toEqual([expect.objectContaining({ id: "independent-check", standing: "broken", words: "A way around it was found", asked: [{ pack: "EU", ids: ["eu-1"] }, { pack: "NIST", ids: ["nist-1"] }] })]);
   // The worst standing is shown with its own evidence, in whichever order the packs come.
@@ -21,11 +24,15 @@ test("one control owed to several packs is owed once, and a broken one comes fir
 });
 
 test("the desk shows Workbench's own answer, says what it is not, and passes on only what it shows", async () => {
-  const asked: unknown[] = [], a = await assurance({ kind: "ready", client: { invoke: async (...x: unknown[]) => { asked.push(x.slice(0, 2)); return said as never; } } } as unknown as Access);
+  const asked: unknown[] = [], a = await assurance({ kind: "ready", client: { invoke: async (...x: unknown[]) => { asked.push(x.slice(0, 2)); return (x[0] === "trajectory.chains" ? followed : said) as never; } } } as unknown as Access);
   if (a.state !== "read") throw new Error("not read");
-  expect(asked).toEqual([["assurance.overview", {}]]); expect(JSON.stringify(a)).not.toContain("private");
+  expect(asked).toEqual([["assurance.overview", {}], ["trajectory.chains", {}]]); expect(JSON.stringify(a)).not.toContain("private");
   const html = renderToStaticMarkup(<AssuranceBoard a={a.assurance} />);
-  for (const words of ["Owed (1)", "Refuses, mandatory", "Softens a rule", "not a certificate", "/workbench/#assurance/decision%3Ad"]) expect(html).toContain(words);
+  for (const words of ["Owed (1)", "Refuses, mandatory", "Softens a rule", "not a certificate", "/workbench/#assurance/decision%3Ad", "From goal to what was kept", "/workbench/#assurance/chain%3Aassignment%3A1", "Rules: Does not hold", "By Claude Code (outside agent), a person."]) expect(html).toContain(words);
+  // Work that cannot be followed does not take the rules with it, and is said to be missing.
+  const partly = await assurance({ kind: "ready", client: { invoke: async (name: string) => { if (name === "trajectory.chains") throw new Error("busy"); return said as never; } } } as unknown as Access);
+  if (partly.state !== "read") throw new Error("not read");
+  expect(partly.assurance.work).toBeUndefined(); expect(renderToStaticMarkup(<AssuranceBoard a={partly.assurance} />)).toContain("could not be followed just now");
   expect(await assurance({ kind: "not_connected", why: "not_set_up", words: "Not set up." })).toEqual({ state: "stopped", message: "Not set up." });
 });
 
