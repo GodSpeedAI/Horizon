@@ -30,9 +30,9 @@ const OUTCOME_WORDS: Readonly<Record<WorkItem["outcome"], string>> = {
 };
 export const outcomeWords = (outcome: WorkItem["outcome"]): string => OUTCOME_WORDS[outcome];
 
-/** Rule 8: a contradicted item is first, then the unknowns, then the rest. Within a group, the newest first. */
+/** Rule 8: a contradicted item is first, then the unknowns, then what stopped, what still runs, and what is done. Within a group, the newest first. */
 export function orderWork(items: readonly WorkItem[]): WorkItem[] {
-  const rank = (item: WorkItem): number => (item.outcome === "contradicted" ? 0 : item.outcome === "not recorded" ? 1 : 2);
+  const rank = (item: WorkItem): number => (item.outcome === "contradicted" ? 0 : item.outcome === "not recorded" ? 1 : item.outcome === "stopped" ? 2 : item.outcome === "waiting" ? 3 : 4);
   return [...items].sort((a, b) => rank(a) - rank(b) || (a.at ?? "") .localeCompare(b.at ?? "") * -1 || a.id.localeCompare(b.id));
 }
 

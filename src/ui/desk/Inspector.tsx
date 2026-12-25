@@ -75,7 +75,7 @@ export function Inspector({ ui, dispatch, io, onLink, disclosureAvailable, onChe
       {ui.connection !== null && io.board ? (
         <ConnectionDetails key={ui.connection.connection_id} view={ui.connection} io={io.board} source={io.source} onChange={(view) => dispatch({ type: "connection", of: ui.connection!.connection_id, view })} onOpen={(id) => dispatch({ type: "select", id })} steps={data?.decide.cards ?? []} unread={data?.decide.notices ?? []} onPropose={(cardId, on, words) => dispatch({ type: "propose", cardId, on, words })} {...(disclosureAvailable !== undefined ? { disclosureAvailable } : {})} {...(onCheckConnection !== undefined ? { onCheckConnection } : {})} />
       ) : selected === null ? (
-        <p className="empty">Nothing is selected. Press J or K to move through the list, then Enter to look at an item here.</p>
+        <p className="empty">{ui.composing ? "Select something on the desk to look at it here. What you select on the canvas shows its own tools." : "Nothing is selected. Choose an item in the list, or press J and K to move and Enter to look at it here."}</p>
       ) : selected.kind === "note" ? (
         <NoteInspector key={selected.note.note_id} note={selected.note} ui={ui} dispatch={dispatch} io={io} onLink={onLink} timeZone={timeZone} />
       ) : selected.kind === "row" ? (

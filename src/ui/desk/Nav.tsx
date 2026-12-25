@@ -13,7 +13,7 @@ export function Nav({ ui, data, dispatch, composing }: { readonly composing?: bo
       <ul className="views">
         {VIEWS.map((view) => (
           <li key={view.id}>
-            <button type="button" aria-current={ui.view === view.id ? "page" : undefined} data-view={view.id} title={`${view.asks} (Ctrl+${view.key})`} onClick={() => dispatch({ type: "view", view: view.id })}>
+            <button type="button" aria-current={!ui.composing && ui.view === view.id ? "page" : undefined} data-view={view.id} title={`${view.asks} (Ctrl+${view.key})`} onClick={() => dispatch({ type: "view", view: view.id })}>
               {view.label}
               {counts[view.id] > 0 ? <span className="count" data-count={view.id}> ({counts[view.id]})</span> : null}
             </button>

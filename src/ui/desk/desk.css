@@ -17,6 +17,7 @@ button.primary { background:var(--accent); color:var(--on-accent); border-color:
 input[type="text"], input[type="search"], textarea { background:var(--cg-surface-raised); border:1px solid var(--edge); border-radius:8px; padding:7px 10px; width:100%; box-sizing:border-box; }
 select { appearance:none; font:inherit; font-weight:500; color:var(--fg); height:32px; max-width:100%; box-sizing:border-box; padding:0 30px 0 11px; border:1px solid var(--edge); border-radius:8px; background:var(--panel) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%23808793' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E") no-repeat right 10px center; cursor:pointer; text-overflow:ellipsis; }
 select:hover { background-color:var(--cg-hover); } select option { background:var(--panel); color:var(--fg); }
+input[type="date"] { height:32px; box-sizing:border-box; padding:0 10px; border:1px solid var(--edge); border-radius:8px; background:var(--panel); }
 input[type="checkbox"], input[type="radio"] { width:16px; height:16px; margin:0 8px 0 0; vertical-align:-3px; accent-color:var(--accent); }
 fieldset { border:0; margin:10px 0; padding:0; } legend { padding:0; margin-bottom:6px; font-weight:600; font-size:13px; } fieldset label { display:flex; align-items:center; min-height:30px; } fieldset label input { flex:none; }
 summary { cursor:pointer; } summary::marker { color:var(--muted); }
@@ -78,7 +79,7 @@ li[data-cursor="true"]::before { content:"Current item"; position:absolute; widt
 
 @media (prefers-reduced-motion: no-preference) { button { transition:background .12s; } }
 
-.view h1:focus { outline:3px solid var(--focus); outline-offset:4px; border-radius:.2rem; }
+.view h1:focus { outline:none; } .view h1:focus-visible { outline:2px solid var(--focus); outline-offset:4px; border-radius:6px; }
 /* Decide (stage 3). Only the card under the cursor uses the highlight colour; the rest wait quietly. */
 .cards { display:grid; gap:.8rem; margin:.6rem 0; } .cards:focus-visible { outline-offset:4px; }
 .decision-card { border:1px solid var(--line); border-radius:12px; padding:16px 18px; background:var(--panel); }
@@ -307,3 +308,19 @@ li[data-cursor="true"]::before { content:"Current item"; position:absolute; widt
 .getting-started > summary { font-weight:600; font-size:15px; } .getting-started[open] > summary { margin-bottom:10px; }
 .case-form select, .case-form input[type="text"], .case-form textarea { width:100%; }
 .nav [data-list="cases"] button { display:block; }
+
+/* From the outside review: one suggestion row at a time, a mode control that shows it opens, tags that do not look like buttons. */
+.wordmark { font:600 15px var(--cg-font-display); letter-spacing:-.01em; }
+.status-line > strong { font-weight:500; color:var(--muted); }
+.sheet-tools button { display:inline-grid; place-items:center; width:32px; min-height:32px; padding:0; }
+.convo .cv-state { display:none; }
+.convo select.mode-tag { width:auto; padding-inline:12px 28px; background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%23808793' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E") !important; background-repeat:no-repeat !important; background-position:right 10px center !important; field-sizing:content; }
+.convo .cv-keys { opacity:0; transition:opacity .16s; } .convo:focus-within .cv-keys { opacity:1; }
+.desk:has(.main > .cw, .sheet[data-open="true"]) .convo .cv-try { display:none; }
+.cv-needs:empty { display:none; }
+.getting-started .state-word { border-color:transparent; background:var(--cg-surface-sunken); color:var(--muted); } .getting-started [aria-current="step"] > p:first-child .state-word { background:var(--tint); color:var(--fg); }
+.getting-started .case-form > button[type="submit"]:last-of-type { background:var(--accent); color:var(--on-accent); border-color:var(--accent); }
+.inspect-panel label[data-off] { display:none; }
+.desk .gxp .gxp-tab { border-radius:0; min-height:0; border-block:0; } .desk .gxp button { font-weight:inherit; }
+.cv-foot { flex-wrap:nowrap; align-items:center; } .cv-where { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .cv-open { order:2; flex:none; margin-inline-start:auto; } .cv-keys { white-space:nowrap; overflow:hidden; }
+@media (max-width:60rem) { .cv-foot { flex-wrap:wrap; } }

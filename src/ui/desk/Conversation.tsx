@@ -223,8 +223,9 @@ export function ConversationView({ ui, dispatch, panels, conversation, onConfirm
         </h1>
         <p className="cv-sub">
           <span>{data?.status.openCase ? `Open case: ${openCase}` : openCase}</span>
+          {/* Only what waits in this conversation. The desk's own count is in the status bar. */}
           <span className="cv-needs" data-needs-you={needsYou} role="status">
-            Needs you ({needsYou})
+            {needsYou > 0 ? `Needs you (${needsYou})` : ""}
           </span>
         </p>
       </header>

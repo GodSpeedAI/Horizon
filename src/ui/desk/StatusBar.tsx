@@ -26,6 +26,7 @@ export function StatusBar({ status, onPresenting, remote = null }: StatusBarProp
   return (
     <header className="status-bar" aria-label="Status" role="banner" data-presenting={status.presenting ? "on" : "off"}>
       <div className="status-line">
+        <span className="wordmark">Horizon</span>
         <strong data-field="org">{orgWords(status.org)}</strong>
         {status.setup !== null ? (
           <span className="badge" data-setup={status.setup}>

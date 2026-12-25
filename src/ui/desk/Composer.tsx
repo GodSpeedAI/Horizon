@@ -912,14 +912,14 @@ export function Composer({
         </p>
         <div className="cv-foot">
           <span className="cv-where">
-            {data?.status.setup ?? "no setup"} · {openCase} · {viewLabel}
+            {[data?.status.setup, openCase, ui.composing ? "Canvas" : viewLabel].filter(Boolean).join(" · ")}
           </span>
           <button type="button" className="cv-open" data-open-conversation aria-expanded={inConversation} aria-controls="conversation-sheet" onClick={() => dispatch(inConversation ? { type: "close-conversation" } : { type: "view", view: "conversation" })}>
             Conversation ({waitingRows}){newRows > 0 ? <span data-new-rows={newRows}> · {newRows} new</span> : null}
             <span className="sr-only"> {waitingRows === 1 ? "1 item is" : `${waitingRows} items are`} waiting for you. {inConversation ? "Closes" : "Opens"} the full conversation.</span>
           </button>
           <span className="cv-keys" aria-hidden="true">
-            <kbd>Enter</kbd> send <span>·</span> <kbd>Shift</kbd>+<kbd>Enter</kbd> new line <span>·</span> <kbd>Tab</kbd> mode <span>·</span> <kbd>Esc</kbd> leave
+            <kbd>Enter</kbd> send <span>·</span> <kbd>Shift</kbd> <kbd>Enter</kbd> new line <span>·</span> <kbd>Tab</kbd> mode <span>·</span> <kbd>Esc</kbd> leave
           </span>
         </div>
       </form>

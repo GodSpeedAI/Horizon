@@ -257,7 +257,7 @@ export function Desk(props: DeskProps): ReactNode {
         <main id="main" className="main" aria-label={VIEWS.find((v) => v.id === ui.view)?.label}>
           <div className="cw-switch">
             <button aria-pressed={!compose} onClick={()=>composing(false)}>Desk</button>
-            <button disabled={data?.status.presenting} aria-pressed={compose} onClick={()=>composing(!compose)}>Freeform &amp; Flow</button>
+            <button disabled={data?.status.presenting} aria-pressed={compose} onClick={()=>composing(!compose)}>Canvas</button>
             {!visible && <button onClick={()=>show(true)}>Show inspector</button>}
             <select aria-label="Appearance" defaultValue={typeof document==="undefined"?"system":document.documentElement.dataset.theme??"system"} onChange={e=>{
               document.documentElement.dataset.theme=e.target.value

@@ -10,7 +10,7 @@ export const surfaceParts = {
 };
 export const surfaceActions = {
   today: { label: "Open Today" }, conversation: { label: "Open the conversation" }, explore: { label: "Open Explore" },
-  decide: { label: "Open Decide" }, work: { label: "Open Work" }, compose: { label: "Open Freeform & Flow" },
+  decide: { label: "Open Decide" }, work: { label: "Open Work" }, compose: { label: "Open Canvas" },
   context: { label: "Show Context" }, files: { label: "Show Files" }, inspector: { label: "Show the Inspector" }, keys: { label: "Show keyboard shortcuts" },
 };
 export const surfaceLists = {
