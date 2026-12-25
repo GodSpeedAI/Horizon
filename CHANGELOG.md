@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.5.0](https://github.com/GodSpeedAI/Horizon/compare/horizon-v0.4.0...horizon-v0.5.0) (2026-12-25)
+
+
+### Features
+
+* **desk:** close [#148](https://github.com/GodSpeedAI/Horizon/issues/148) wizard gaps and group @opentui/* in dependabot ([#131](https://github.com/GodSpeedAI/Horizon/issues/131)) ([06cb11b](https://github.com/GodSpeedAI/Horizon/commit/06cb11b7df1b0b007fcf60b5614df8dfe07207d4))
+* **desk:** the shared canvas, files, artifacts and surfaces in the desk ([#142](https://github.com/GodSpeedAI/Horizon/issues/142)) ([e0c06e6](https://github.com/GodSpeedAI/Horizon/commit/e0c06e623e699921654ef4f1c915720a30614017))
+* **desk:** what agents did, and what they must keep to ([#143](https://github.com/GodSpeedAI/Horizon/issues/143)) ([980a4a4](https://github.com/GodSpeedAI/Horizon/commit/980a4a48191c3198996e4b30ae56f4a409b3c75a))
+
+
+### Bug Fixes
+
+* **desk:** private work leaves the screen as soon as the desk refuses to read it ([#144](https://github.com/GodSpeedAI/Horizon/issues/144)) ([df295a3](https://github.com/GodSpeedAI/Horizon/commit/df295a3500deb4a5308587cd8384c91550d162af))
+
 ## [0.4.0](https://github.com/GodSpeedAI/Horizon/compare/horizon-v0.3.0...horizon-v0.4.0) (2026-12-24)
 
 
