@@ -218,6 +218,18 @@ operations:
       note: >-
         What SEA-Forge's artifact ledger holds, or the bytes behind one digest. SEA-Forge answers
         and nothing is stored here. It is refused to an agent on the page and while presenting.
+    - id: horizon.claim.read
+      binding: verified
+      routes: ["GET /desk/claims"]
+      params_schema: params.horizon_claim_read
+      note: >-
+        The caller's checked claims, with the direction read from RealityTrace's own ledger each time.
+        It is refused to an agent on the page and while presenting.
+    - id: horizon.interface.read
+      binding: verified
+      routes: ["GET /desk/surfaces"]
+      params_schema: params.horizon_interface_read
+      note: "The person's own interface surfaces. It is refused to an agent on the page."
     - id: horizon.model.read
       binding: verified
       routes: ["POST /desk/model"]
@@ -416,6 +428,22 @@ operations:
         The caller saves their own notebook row. The save names the version it was made from, and
         a row that moved since is refused. It is refused to an agent on the page and while the
         desk is presenting.
+    - id: horizon.claim.check
+      binding: verified
+      routes: ["POST /desk/claims"]
+      params_schema: params.horizon_claim_check
+      note: >-
+        RealityTrace records what the caller expects, looks in one file the caller can read or has
+        DomainForge read one model, and records what it found in the caller's own ledger. The page
+        picks from a closed list of checks and names no program. It settles nothing.
+    - id: horizon.interface.save
+      binding: verified
+      routes: ["POST /desk/surfaces"]
+      params_schema: params.horizon_interface_save
+      note: >-
+        The caller keeps, turns on or off, steps back or removes their own interface surface. It is
+        data that can name only what the desk lists, never a decision, a confirmation or a source
+        label. It names the version it was made from. It is refused to an agent on the page.
     - { id: horizon.draft.save, binding: verified, routes: ["POST /desk/draft"], params_schema: params.horizon_draft_save }
     - { id: horizon.conversation.discard, binding: verified, routes: ["POST /desk/conversation/discard"], params_schema: params.horizon_conversation_discard }
     - id: horizon.case.open
@@ -1418,6 +1446,16 @@ live_enforcement:
       enforced_today: true
       enforced_by: "The paired desk session cookie. The text is parsed in memory; no file is opened and nothing is written."
       missing: []
+    - id: horizon.claim.read
+      caller_path: human_session
+      enforced_today: true
+      enforced_by: "The paired desk session cookie. The findings are the caller's own, and their direction is read from RealityTrace's ledger."
+      missing: []
+    - id: horizon.interface.read
+      caller_path: human_session
+      enforced_today: true
+      enforced_by: "The paired desk session cookie. The read reaches the caller's own surfaces and writes nothing."
+      missing: []
     - id: horizon.notebook.read
       caller_path: human_session
       enforced_today: true
@@ -1567,6 +1605,16 @@ live_enforcement:
       caller_path: human_session
       enforced_today: true
       enforced_by: "The paired desk session cookie; the note is the caller's own."
+      missing: []
+    - id: horizon.claim.check
+      caller_path: human_session
+      enforced_today: true
+      enforced_by: "The paired desk session cookie; the check is one of a closed list, and a file is read only through the desk's own file door."
+      missing: []
+    - id: horizon.interface.save
+      caller_path: human_session
+      enforced_today: true
+      enforced_by: "The paired desk session cookie; the surface is the caller's own, it is validated, and a stale version is refused."
       missing: []
     - id: horizon.notebook.save
       caller_path: human_session

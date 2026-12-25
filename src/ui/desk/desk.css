@@ -283,3 +283,5 @@ li[data-cursor="true"]::before { content:"Current item"; position:absolute; widt
 .board-connections button { text-align:start; white-space:normal; overflow-wrap:anywhere; }
 .connect-form, .connection { display:grid; gap:.6rem; }
 .connection blockquote { margin:0; padding-inline-start:.6rem; border-inline-start:3px solid var(--edge); white-space:pre-wrap; overflow-wrap:anywhere; }
+
+.desk-surfaces{padding:14px 16px 18px;border-bottom:1px solid var(--cg-border)}

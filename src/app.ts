@@ -1,6 +1,8 @@
 import { serveNotebooks } from "@godspeedai/cognate-ui-astryx/notebooks";
+import { serveSurfaces } from "@godspeedai/cognate-ui-astryx/surfaces";
 import { serveArtifacts } from "@godspeedai/cognate-ui-astryx/artifacts";
 import { serveModel } from "@godspeedai/cognate-domainforge";
+import { claimTools, serveClaims } from "@godspeedai/cognate-realitytrace";
 import { artifactCell } from "./adapters/sea-forge-artifacts.ts";
 import { serveDeskFiles } from "./desk/workspace-files.ts";
 import { reconcilePending } from "./capabilities/pending-reconcile.ts";
@@ -3102,6 +3104,20 @@ export async function createApplication(
   const deskPage = (): Response => new Response(DESK_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": DESK_CSP, "x-content-type-options": "nosniff" } });
   const DESK_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
+  /** RealityTrace looks where the operator points, in the roots the Files tab already reads. Each operator keeps their own ledger. */
+  const claimPorts = (who: { readonly tenant: string; readonly actor: { readonly id: string } }) => ({
+    ...claimTools(),
+    home: join(dirname(resolve(openedStorePath)), "claims", createHash("sha256").update(JSON.stringify([who.tenant, who.actor.id])).digest("hex").slice(0, 32)),
+    read: async ({ path, rootId }: { readonly path: string; readonly rootId?: string }) => {
+      const at = new URL("http://desk/desk/files/read");
+      at.searchParams.set("path", path);
+      if (rootId) at.searchParams.set("rootId", rootId);
+      const reply = await serveDeskFiles(new Request(at), at);
+      const file = reply.ok ? ((await reply.json()) as { text?: string; truncated?: boolean }) : null;
+      // Half a file cannot show that words are missing from it.
+      return typeof file?.text === "string" && !file.truncated ? file.text : null;
+    },
+  });
   async function deskAsset(name: "app.js" | "app.css"): Promise<Response> {
     const path = joinPath(deskDist, name);
     if (!fileExists(path)) return new Response("The desk has not been built yet. Run: bun run build:desk", { status: 503, headers: { "content-type": "text/plain; charset=utf-8" } });
@@ -4879,6 +4895,15 @@ export async function createApplication(
             }
             return serveNotebooks(request, runtime.runtime.store, { ...deskWho, scope: "desk:" + caller.tenant });
           }
+          if (url.pathname === "/desk/surfaces" && request.method === "GET") {
+            // An agent on the page may not read or change how the person's own interface looks.
+            if (page !== null) return new Response(null, { status: 403 });
+            return serveSurfaces(request, runtime.runtime.store, { tenant: caller.tenant, operator: caller.actor.id });
+          }
+          if (url.pathname === "/desk/surfaces" && request.method === "POST") {
+            if (page !== null) return new Response(null, { status: 403 });
+            return serveSurfaces(request, runtime.runtime.store, { tenant: caller.tenant, operator: caller.actor.id });
+          }
           if (url.pathname === "/desk/model" && request.method === "POST") {
             // DomainForge reads or projects the text it is sent. Nothing is stored and no file is opened.
             if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
@@ -4899,6 +4924,14 @@ export async function createApplication(
                 return waiting.ok ? null : awaitingDeskConfirmation(waiting, confirmationPlace());
               },
             });
+          }
+          if (url.pathname === "/desk/claims" && request.method === "GET") {
+            if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
+            return serveClaims(request, claimPorts(caller));
+          }
+          if (url.pathname === "/desk/claims" && request.method === "POST") {
+            if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
+            return serveClaims(request, claimPorts(caller));
           }
           if (url.pathname.startsWith("/desk/files/")) {
             if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) {

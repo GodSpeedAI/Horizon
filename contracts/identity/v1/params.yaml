@@ -68,6 +68,8 @@ operation_specific:
   remote.session.challenge: params.remote_session_challenge
   remote.session.authenticate: params.remote_session_authenticate
   remote.session.logout: params.remote_session_logout
+  horizon.claim.read: params.horizon_claim_read
+  horizon.interface.read: params.horizon_interface_read
   horizon.notebook.read: params.horizon_notebook_read
   horizon.artifact.read: params.horizon_artifact_read
   horizon.model.read: params.horizon_model_read
@@ -97,6 +99,8 @@ operation_specific:
   horizon.navigation.intent.commit: params.horizon_navigation_intent_commit
   horizon.surface.intent.commit: params.horizon_surface_intent_commit
   horizon.note.save: params.horizon_note_save
+  horizon.claim.check: params.horizon_claim_check
+  horizon.interface.save: params.horizon_interface_save
   horizon.notebook.save: params.horizon_notebook_save
   horizon.arrangement.place: params.horizon_arrangement_place
   horizon.connection.save: params.horizon_connection_save
@@ -847,6 +851,19 @@ schemas:
       - { name: source, type: string }
       - { name: format, type: string, optional: true }
     rule: "`source` is DomainForge text. `format` asks for one of DomainForge's own projections of it."
+  params.horizon_claim_read:
+    fields:
+      - { name: id, type: string, optional: true }
+    rule: "`id` may repeat and names the findings wanted. Without it every finding of the caller is answered."
+  params.horizon_claim_check:
+    fields:
+      - { name: claim, type: string }
+      - { name: check, type: object }
+    rule: >-
+      `claim` is the statement in the caller's words. `check` is either `passage`, the words expected
+      in one file under a configured root, or `model`, the text DomainForge should read.
+  params.horizon_interface_read:
+    rule: "The surface read takes no parameter. It answers the caller's own surfaces and changes nothing."
   params.horizon_notebook_read:
     rule: "The notebook read takes no parameter. It answers the caller's own notebooks and changes nothing."
   params.horizon_files_read:
@@ -1092,6 +1109,16 @@ schemas:
     rule: >-
       Revalidates the exact selection, live permitted recipient, and confirmation digest before calling
       Workbench's isolated single-call disclosure endpoint and recording a word-free activity row.
+  params.horizon_interface_save:
+    fields:
+      - { name: name, type: string, optional: true }
+      - { name: raw, type: string, optional: true }
+      - { name: "on", type: boolean, optional: true }
+      - { name: origin, type: string, optional: true }
+      - { name: version, type: integer }
+    rule: >-
+      `raw` is the whole surface when one is kept; every other change names it. `version` is the
+      stored version the change was made from, and zero for a surface that is not stored yet.
   params.horizon_notebook_save:
     fields:
       - { name: name, type: string }
