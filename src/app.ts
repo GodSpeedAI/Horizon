@@ -1,6 +1,6 @@
 import { serveNotebooks } from "@godspeedai/cognate-ui-astryx/notebooks";
 import { boundedJson, serveSurfaces } from "@godspeedai/cognate-ui-astryx/surfaces";
-import { askForSurface, surfaceAnswer } from "./adapters/workshop-surface.ts";
+import { askWorkshop, workshopAnswer } from "./adapters/workshop-ask.ts";
 import { serveArtifacts } from "@godspeedai/cognate-ui-astryx/artifacts";
 import { serveModel } from "@godspeedai/cognate-domainforge";
 import { claimTools, serveClaims } from "@godspeedai/cognate-realitytrace";
@@ -4902,17 +4902,17 @@ export async function createApplication(
             }
             return serveNotebooks(request, runtime.runtime.store, { ...deskWho, scope: "desk:" + caller.tenant });
           }
-          if (url.pathname === "/desk/surfaces/ask" && (request.method === "GET" || request.method === "POST")) {
+          if (url.pathname === "/desk/ask" && (request.method === "GET" || request.method === "POST")) {
             if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
             const access = options.workshop?.() ?? workshopAccess(loaded.config.workshop, caller, clock()), headers = { "cache-control": "no-store", "x-content-type-options": "nosniff" };
             try {
-              if (request.method === "GET") return Response.json(await surfaceAnswer(access, url.searchParams.get("run") ?? ""), { headers });
+              if (request.method === "GET") return Response.json(await workshopAnswer(access, url.searchParams.get("run") ?? ""), { headers });
               if (request.headers.get("content-type") !== "application/json") return new Response(null, { status: 415, headers });
               const sent = (await boundedJson(request, 64 * 1024)) as { words?: unknown } | null | undefined;
               if (typeof sent?.words !== "string" || !sent.words.trim()) return Response.json({ state: "stopped", message: "Say what you want." }, { status: 400, headers });
-              return Response.json(await askForSurface(access, sent.words), { headers });
+              return Response.json(await askWorkshop(access, sent.words), { headers });
             } catch (error) {
-              console.warn("[surface]", error instanceof Error ? error.message : error);
+              console.warn("[ask]", error instanceof Error ? error.message : error);
               return Response.json({ state: "stopped", message: "Workbench did not answer. Ask again in a moment." }, { status: 502, headers });
             }
           }
