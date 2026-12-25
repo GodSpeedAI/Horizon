@@ -70,6 +70,7 @@ operation_specific:
   remote.session.logout: params.remote_session_logout
   horizon.claim.read: params.horizon_claim_read
   horizon.ask.read: params.horizon_ask_read
+  horizon.agent_work.read: params.horizon_agent_work_read
   horizon.interface.read: params.horizon_interface_read
   horizon.notebook.read: params.horizon_notebook_read
   horizon.artifact.read: params.horizon_artifact_read
@@ -872,8 +873,18 @@ schemas:
   params.horizon_ask_send:
     fields:
       - { name: words, type: string }
+      - { name: request, type: string }
     rule: >-
       `words` is the whole question, with the items it is about written into it. It is not empty.
+      `request` is a UUID the desk gives the question, so asking it again finds the same run.
+  params.horizon_agent_work_read:
+    fields:
+      - { name: id, type: string, optional: true }
+      - { name: run, type: string, optional: true }
+      - { name: event, type: string, optional: true }
+    rule: >-
+      Without a field it answers the list. `id` names one piece of work. `run` and `event` together
+      name one step, and answer its whole text.
   params.horizon_interface_read:
     rule: "The surface read takes no parameter. It answers the caller's own surfaces and changes nothing."
   params.horizon_notebook_read:

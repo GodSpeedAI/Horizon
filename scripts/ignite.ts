@@ -297,12 +297,15 @@ if (verdict.insecure) {
       process.exit(1);
     }
   });
-  const deadline = Date.now() + 30_000;
+  // SEA-Forge checks its whole history before it opens, so a long one takes longer. If it dies, the exit above says so.
+  const began = Date.now();
+  let said = began;
   while (!existsSync(socket)) {
-    if (Date.now() > deadline) {
+    if (Date.now() - began > 300_000) {
       stopAll();
-      fail("SEA-Forge did not open its socket within 30s", `read ${logPath}`);
+      fail("SEA-Forge did not open its socket within 5 minutes", `read ${logPath}`);
     }
+    if (Date.now() - said > 15_000) { said = Date.now(); console.log(`ignite: SEA-Forge is still checking its history (${Math.round((said - began) / 1000)} s)`); }
     await Bun.sleep(100);
   }
 }

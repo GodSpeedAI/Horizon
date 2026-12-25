@@ -340,3 +340,9 @@ li[data-cursor="true"]::before { content:"Current item"; position:absolute; widt
 
 /* The view takes the focus only to keep a place for the keyboard. It is not a control. */
 #main:focus{outline:none}
+
+/* What agents did in Workbench, in the shared view. It scrolls inside itself, so the page keeps its place. */
+.agent-work { display: flex; flex-direction: column; height: min(64vh, 640px); margin: 12px 0 24px; border: 1px solid var(--cg-border); border-radius: var(--cg-radius-md); overflow: hidden; }
+.agent-work-bar { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0; padding: 8px 20px 0; font-size: 12.5px; }
+.agent-work-bar button { border: 0; min-height: 0; padding: 2px 0; background: none; color: var(--cg-text-muted); font: inherit; cursor: pointer; }
+.agent-work-bar button:hover { color: var(--cg-text); text-decoration: underline; }

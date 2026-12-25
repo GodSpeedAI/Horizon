@@ -232,6 +232,13 @@ operations:
       note: >-
         The words the workshop's agent gave to one question asked here. Only runs this desk started for a
         question can be read. It is refused to an agent on the page and while presenting.
+    - id: horizon.agent_work.read
+      binding: verified
+      routes: ["GET /desk/agent-work"]
+      params_schema: params.horizon_agent_work_read
+      note: >-
+        The work agents did in Workbench, one piece of it, or the whole text of one step. Workbench
+        decides what the caller may read. It is refused to an agent on the page and while presenting.
     - id: horizon.interface.read
       binding: verified
       routes: ["GET /desk/surfaces"]
@@ -1470,6 +1477,11 @@ live_enforcement:
       caller_path: human_session
       enforced_today: true
       enforced_by: "The paired desk session cookie, and only a run this desk started for a question is answered."
+      missing: []
+    - id: horizon.agent_work.read
+      caller_path: human_session
+      enforced_today: true
+      enforced_by: "The paired desk session cookie, and Workbench's own check of the caller. The read starts and changes nothing."
       missing: []
     - id: horizon.interface.read
       caller_path: human_session
