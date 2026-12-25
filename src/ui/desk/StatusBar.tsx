@@ -41,7 +41,8 @@ export function StatusBar({ status, onPresenting, remote = null }: StatusBarProp
       <ul className="status-line parts" aria-label="Health of each connected part">
         {parts.map((part) => (
           <li key={part.name} data-connected={part.connected ? "yes" : "no"}>
-            {part.words}
+            {/* A part that works needs only its name and a dot; one that does not says so in full. */}
+            {part.connected ? <><span className="sr-only">{part.words}</span><span aria-hidden="true">{part.words.split(":")[0]}</span></> : part.words}
           </li>
         ))}
       </ul>

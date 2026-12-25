@@ -52,10 +52,10 @@ describe("app frame route (#146 AC2: own response CSP)", () => {
 
 describe("desk wiring pinned in source (#146)", () => {
   const src = readFileSync(join(import.meta.dir, "../src/app.ts"), "utf8");
-  test("the desk page CSP differs from the pre-#146 policy only by frame-src 'self'", () => {
+  test("the desk page CSP differs from the pre-#146 policy only by frame-src 'self' and the typefaces in its own stylesheet", () => {
     const m = /const DESK_CSP = "([^"]+)";/.exec(src)!;
     const before = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
-    expect(m[1]!.replace(" frame-src 'self';", "")).toBe(before);
+    expect(m[1]!.replace(" frame-src 'self';", "").replace(" font-src data:;", "")).toBe(before);
     expect(m[1]).toContain("frame-src 'self';");
   });
   test("the frame route is wired, is not an open read, and nothing else serves apps", () => {
