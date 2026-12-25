@@ -748,6 +748,9 @@ export function Composer({
       ) : null}
       <form
         className="composer cv-composer"
+        // Away from notes and talk it rests as one line, and opens when it is used.
+        data-rest={empty && (ui.composing || !["today", "conversation"].includes(ui.view)) ? "" : undefined}
+        data-empty={empty || undefined}
         aria-label="Composer"
         onSubmit={(event) => {
           event.preventDefault();

@@ -332,9 +332,11 @@ export function buildDecide(input: DecideInput): DecideState {
     const hold = input.holds.get(card.id);
     return hold ? { ...card, held: { reason: hold.reason, at: hold.at } } : card;
   });
-  // Oldest first (a card with no known time goes last of the waiting ones), then the held cards.
+  // Oldest first (a card with no known time goes last of the waiting ones, the soonest to run out first), then the held cards.
+  const due = (c: DecisionCardData): string => /Answer before (\S+)/.exec(c.facts.join("\n"))?.[1] ?? "9999";
   const age = (c: DecisionCardData): string => c.requested_at ?? "9999";
-  const waiting = withHolds.filter((c) => c.held === null).sort((a, b) => (age(a) < age(b) ? -1 : age(a) > age(b) ? 1 : a.id < b.id ? -1 : 1));
+  const waiting = withHolds.filter((c) => c.held === null).sort((a, b) => (age(a) < age(b) ? -1 : age(a) > age(b) ? 1 : due(a) < due(b) ? -1 : due(a) > due(b) ? 1 : a.id < b.id ? -1 : 1));
+  
   const held = withHolds.filter((c) => c.held !== null).sort((a, b) => (a.held!.at < b.held!.at ? -1 : 1));
   const decided = input.inbox.state === "listed" ? input.inbox.inbox.decided.map((item) => decidedLine(item.operation_name, item.requester, item)) : [];
   return { notices, cards: [...waiting, ...held], ...(decided.length > 0 ? { decided } : {}) };

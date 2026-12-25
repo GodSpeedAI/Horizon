@@ -11,7 +11,7 @@ import { semanticsAt } from "@godspeedai/cognate-ui-astryx/composition";
 const semantics = semanticsAt("/desk/model");
 import { PanelCard } from "./Panels.tsx";
 import type { SandboxedAppProps } from "../apps/SandboxedApp.tsx";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { workView, type Action, type UiState } from "./attention.ts";
 import { usePersonalSurfaces } from "@godspeedai/cognate-ui-astryx/personal-surfaces";
 import { surfaceActions, surfaceLists, surfaceParts } from "../../surface-catalog.ts";
@@ -206,6 +206,19 @@ export function Desk(props: DeskProps): ReactNode {
   };
   const [tab,selectTab]=useState("Inspector");
   const [visible,show]=useState(true);
+  // Someone who comes back finds the canvas and the tab they left. Read after the first drawing, which the server made.
+  const back=useRef(false);
+  useEffect(()=>{
+    try{
+      const left=JSON.parse(localStorage.getItem("horizon.place")??"null") as {canvas?:unknown;tab?:unknown}|null;
+      if(left?.canvas===true && !data?.status.presenting) dispatch({type:"compose",on:true});
+      if(typeof left?.tab==="string" && ["Context","Changes","Inspector","Files","Config"].includes(left.tab)) selectTab(left.tab);
+    }catch{/* A first visit */}
+  },[]);
+  useEffect(()=>{
+    if(!back.current){back.current=true;return}
+    try{localStorage.setItem("horizon.place",JSON.stringify({canvas:compose,tab}))}catch{/* Session only */}
+  },[compose,tab]);
   const [expanded,expand]=useState(false);
   const [width,resize]=useState(()=>{try{const saved=Number(localStorage.getItem("horizon.pane.width"));if(saved>=290 && Number.isFinite(saved))return saved}catch{}return 392});
   useEffect(()=>{try{localStorage.setItem("horizon.pane.width",String(width))}catch{}},[width]);
@@ -256,8 +269,8 @@ export function Desk(props: DeskProps): ReactNode {
         <Nav ui={ui} data={data} composing={compose} dispatch={dispatch} />
         <main id="main" className="main" aria-label={VIEWS.find((v) => v.id === ui.view)?.label}>
           <div className="cw-switch">
-            <button aria-pressed={!compose} onClick={()=>composing(false)}>Desk</button>
-            <button disabled={data?.status.presenting} aria-pressed={compose} onClick={()=>composing(!compose)}>Canvas</button>
+            <span className="cw-tray"><button aria-pressed={!compose} onClick={()=>composing(false)}>Desk</button>
+            <button disabled={data?.status.presenting} aria-pressed={compose} onClick={()=>composing(!compose)}>Canvas</button></span>
             {!visible && <button onClick={()=>show(true)}>Show inspector</button>}
             <select aria-label="Appearance" defaultValue={typeof document==="undefined"?"system":document.documentElement.dataset.theme??"system"} onChange={e=>{
               document.documentElement.dataset.theme=e.target.value

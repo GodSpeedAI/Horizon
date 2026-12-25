@@ -53,7 +53,7 @@ export function DeskFiles({ request, active, scope, devicePane, deviceDirty, onH
       },
     [request],
   );
-  const fetchedRootsRef = useRef(false);
+  const fetchedRootsRef = useRef(false), [looked, known] = useState(false);
 
   useEffect(() => {
     if (!active || fetchedRootsRef.current) return;
@@ -64,6 +64,7 @@ export function DeskFiles({ request, active, scope, devicePane, deviceDirty, onH
         if (Array.isArray(body.roots)) {
           setServerRoots(body.roots);
           report("");
+          known(true);
         }
       })
       .catch(() => {
@@ -154,7 +155,7 @@ export function DeskFiles({ request, active, scope, devicePane, deviceDirty, onH
       openRequest={openRequest}
       onHighlight={onHighlight}
       onDiscuss={onDiscuss}
-      emptyState={<p>{problem || "No folder is attached to this desk yet. Attach one in setup, or open a file from this device."}</p>}
+      emptyState={<p>{problem || (!looked ? "Opening the attached folder…" : "No folder is attached to this desk yet. Attach one in setup, or open a file from this device.")}</p>}
     />
   );
 }

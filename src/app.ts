@@ -2246,7 +2246,9 @@ export async function createApplication(
     const proposedLessons = await listLessons(runtime.runtime.store, caller.tenant, "proposed");
     const all = buildDecide({ inbox, moves, caseApprovals, holds, humanSteps: human.steps, extraNotices: human.notices, lessons: proposedLessons });
     // What the route would refuse is said on the card, before anyone opens a preview or types a reason.
-    const built = { ...all, cards: all.cards.map((card) => (card.blocked === null && deskRefuses(card) ? { ...card, blocked: NOT_FROM_DESK_WORDS } : card)) };
+    const asker = loaded.config.workshop?.url;
+    const from = (card: DecisionCardData) => (asker && card.facts.includes("Asked by cognate-service") && card.preview.accept === null ? { elsewhere: { name: "Cognate", url: asker } } : {});
+    const built = { ...all, cards: all.cards.map((card) => ({ ...from(card), ...(card.blocked === null && deskRefuses(card) ? { ...card, blocked: NOT_FROM_DESK_WORDS } : card) })) };
     // Accepting a step is blocked while an answer the operator gave an agent about it has had no reply.
     const stepOf = new Map<string, string>();
     for (const card of built.cards) {

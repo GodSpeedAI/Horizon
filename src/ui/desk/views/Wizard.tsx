@@ -166,7 +166,7 @@ export function SetupWizard({ wizard }: { readonly wizard: WizardView }): ReactN
                   <input type="checkbox" name="tailscale" defaultChecked={wizard.tailscale === true} /> Reach this desk over Tailscale
                 </label>
                 <div className="row">
-                  <button type="submit">{wizard.identityMethod === null ? "Save" : "Save again"}</button>
+                  <button type="submit" className="primary">{wizard.identityMethod === null ? "Save" : "Save again"}</button>
                   {wizard.identityMethod === "loopback_passkey" ? (
                     <button type="button" className="primary" data-wizard-enrol-passkey disabled={enrolling} onClick={() => void enrolInline()}>
                       {enrolling ? "Enrolling…" : "Enrol passkey in this browser"}
@@ -214,7 +214,7 @@ export function SetupWizard({ wizard }: { readonly wizard: WizardView }): ReactN
                 <div className="row">
                   <input id="wizard-path" name="path" type="text" defaultValue={wizard.suggestedPath} required />
                   <input name="name" type="hidden" value="default" />
-                  <button type="submit">Attach folder</button>
+                  <button type="submit" className="primary">Attach folder</button>
                 </div>
                 <p className="muted">
                   A baseline <code>.sea/world.sea</code> is created if the folder has none yet. Active desk world: <code>{wizard.worldRef}</code>.

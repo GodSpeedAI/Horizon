@@ -166,6 +166,8 @@ export interface DecisionCardData {
   readonly held: { readonly reason: string; readonly at: string } | null;
   /** Why accepting or rejecting is off, when it is. Hold stays possible. */
   readonly blocked: string | null;
+  /** The app that asked and holds the choice, when it is not this one. Reached only from this computer. */
+  readonly elsewhere?: { readonly name: string; readonly url: string };
   /** Accepting needs a typed reason (final sign-off and the acceptance check). */
   readonly reason_for_accept: boolean;
   /** What the agent given this step is doing, when one was. */
