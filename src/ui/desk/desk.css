@@ -358,6 +358,7 @@ li[data-cursor="true"]::before { content:"Current item"; position:absolute; widt
 .assured thead th { color: var(--cg-text-muted); font-size: 12px; }
 .assured tbody th { font-weight: 550; }
 .assured small { display: block; color: var(--cg-text-muted); font-size: 12px; font-weight: 400; }
+.assured a { color: var(--cg-accent); }
 .assured ul { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--cg-border); }
 .assured li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: baseline; padding: 9px 0; border-bottom: 1px solid var(--cg-border); }
 .assured li b { font-weight: 550; }

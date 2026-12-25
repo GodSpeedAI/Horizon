@@ -36,12 +36,14 @@ export const coming = (packs: readonly AssuredPack[], now = new Date().toISOStri
 const PART = { goal: "Goal", rules: "Rules", work: "Work", evidence: "Evidence", kept: "Kept" } as const, LINK = { holds: ["holding", "Holds"], broken: ["broken", "Does not hold"], open: ["due", "Not shown yet"] } as const;
 /** Work followed from its goal to what was kept. The first gap says where the organization cannot yet answer for it. */
 export function Work({ work }: { readonly work: NonNullable<AssuranceState["work"]> }): ReactNode {
-  const rank = (c: WorkChain): number => ["broken", "open", "holds"].indexOf(c.state), all = [...work.chains].sort((a, b) => rank(a) - rank(b));
-  if (!all.length) return null;
+  const rank = (c: WorkChain): number => ["broken", "open", "holds"].indexOf(c.state), loose = (c: WorkChain): boolean => c.id.startsWith("terminal:") && c.state === "open" && c.links.some((l) => l.part === "goal" && l.state === "open");
+  const all = work.chains.filter((c) => !loose(c)).sort((a, b) => rank(a) - rank(b)), aside = work.chains.length - all.length;
+  if (!work.chains.length) return null;
   return <><h3>From goal to what was kept</h3>
-    <table className="assured-work"><thead><tr><th scope="col">Work</th>{Object.values(PART).map((p) => <th key={p} scope="col">{p}</th>)}</tr></thead><tbody>{all.map((c) => <tr key={c.id}>
+    {all.length > 0 && <table className="assured-work"><thead><tr><th scope="col">Work</th>{Object.values(PART).map((p) => <th key={p} scope="col">{p}</th>)}</tr></thead><tbody>{all.map((c) => <tr key={c.id}>
       <th scope="row"><a href={open(`chain:${c.id}`)} target="_blank" rel="noreferrer">{c.title}</a><small>{c.words}{c.by.length ? ` By ${[...new Set(c.by.map((b) => (b.how === "outside agent" ? `${b.name} (outside agent)` : b.how === "person" ? "a person" : b.name)))].join(", ")}.` : ""}</small></th>
-      {c.links.map((l) => <td key={l.part} title={l.words}><i className={`assured-dot is-${LINK[l.state][0]}`} aria-hidden="true" /><span>{PART[l.part]}: {LINK[l.state][1]}</span></td>)}</tr>)}</tbody></table>
+      {c.links.map((l) => <td key={l.part} title={l.words}><i className={`assured-dot is-${LINK[l.state][0]}`} aria-hidden="true" /><span>{PART[l.part]}: {LINK[l.state][1]}</span></td>)}</tr>)}</tbody></table>}
+    {aside > 0 && <p className="assured-quiet">{aside === 1 ? "One terminal has" : `${aside} terminals have`} commands that nobody tied to any work.</p>}
     {work.more > 0 && <p className="assured-quiet">{work.more} older in Workbench.</p>}</>;
 }
 
