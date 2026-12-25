@@ -70,6 +70,7 @@ operation_specific:
   remote.session.logout: params.remote_session_logout
   horizon.claim.read: params.horizon_claim_read
   horizon.ask.read: params.horizon_ask_read
+  horizon.assurance.read: params.horizon_assurance_read
   horizon.agent_work.read: params.horizon_agent_work_read
   horizon.interface.read: params.horizon_interface_read
   horizon.notebook.read: params.horizon_notebook_read
@@ -877,6 +878,10 @@ schemas:
     rule: >-
       `words` is the whole question, with the items it is about written into it. It is not empty.
       `request` is a UUID the desk gives the question, so asking it again finds the same run.
+  params.horizon_assurance_read:
+    fields: []
+    allows_empty: true
+    rule: "It takes no parameters. What the caller may read is Workbench's decision."
   params.horizon_agent_work_read:
     fields:
       - { name: id, type: string, optional: true }

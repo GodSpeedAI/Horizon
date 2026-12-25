@@ -14,6 +14,7 @@ import { GeneratedApps } from "../../apps/SandboxedApp.tsx";
 import type { ViewProps } from "./Today.tsx";
 import { ExportButton } from "../../workspace/export-button.tsx";
 import { AgentWork } from "../AgentWork.tsx";
+import { Assurance } from "../Assurance.tsx";
 
 export interface WorkViewProps extends ViewProps {
   readonly saveLabel: SaveLabel;
@@ -46,7 +47,7 @@ export function Work({ ui, data, dispatch, saveLabel, startCase, apps }: WorkVie
       <h1 id="work-h" tabIndex={-1}>Work</h1>
       <GeneratedApps apps={apps} />
       <p className="muted">What is running, how it went, and what it cost. Problems come first.</p>
-      {data?.status.presenting === false && <AgentWork />}
+      {data?.status.presenting === false && <><AgentWork /><Assurance /></>}
 
       <h2>Recent work</h2>
       {work.items.length === 0 ? (
