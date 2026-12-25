@@ -178,7 +178,7 @@ export interface UiState {
   readonly connection: ConnectionView | null;
   /** The work under the open conversation: closing it returns exactly here. Null while it is closed. */
   readonly beneath: Beneath | null;
-  /** Whether the Freeform & Flow canvas stands in place of the view. Going to any view leaves it. */
+  /** Whether the Canvas canvas stands in place of the view. Going to any view leaves it. */
   readonly composing: boolean;
   readonly layers: readonly Layer[];
   /** A logical focus target: "list", "composer", "nav", "layer:<kind>" or "item:<id>". The page applies it. */

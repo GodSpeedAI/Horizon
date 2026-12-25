@@ -5,11 +5,19 @@
  */
 import type { Because } from "../../domain/connection.ts";
 import { CompositionWorkspace, PaneHeader, ResizeHandle, useDeviceFiles, type ViewerRequest, type FileSelection } from "@godspeedai/cognate-ui-astryx/composition";
-import { DeskFiles } from "./DeskFiles.tsx";
+import { DeskFiles, saveDeskMarkdown } from "./DeskFiles.tsx";
+import { semanticsAt } from "@godspeedai/cognate-ui-astryx/composition";
+
+const semantics = semanticsAt("/desk/model");
 import { PanelCard } from "./Panels.tsx";
 import type { SandboxedAppProps } from "../apps/SandboxedApp.tsx";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { workView, type Action, type UiState } from "./attention.ts";
+import { usePersonalSurfaces } from "@godspeedai/cognate-ui-astryx/personal-surfaces";
+import { surfaceAnswered } from "@godspeedai/cognate-ui-astryx/surfaces";
+import { surfaceActions, surfaceLists, surfaceParts } from "../../surface-catalog.ts";
+import { surfaceStarters } from "./surface-starters.ts";
+import { askAgent, statusLine } from "./ask-agent.ts";
 import { confirmOffReason } from "./Preview.tsx";
 import type { RemoteIo } from "./RemotePanel.tsx";
 import type { SaveLabel } from "./LabelControl.tsx";
@@ -193,18 +201,91 @@ export function Desk(props: DeskProps): ReactNode {
     work: <Work {...viewProps} saveLabel={io.saveLabel} startCase={io.startCase} />,
   };
   const compose = ui.composing;
-  const composing = (on: boolean): void => dispatch({ type: "compose", on });
+  const composing = (on: boolean): void => {
+    dispatch({ type: "compose", on });
+    // The canvas is what was asked for, so the conversation steps aside. The composer opens it again.
+    if (on && ui.view === "conversation") dispatch({ type: "close-conversation" });
+  };
   const [tab,selectTab]=useState("Inspector");
   const [visible,show]=useState(true);
+  // Someone who comes back finds the canvas and the tab they left. Read after the first drawing, which the server made.
+  const back=useRef(false);
+  useEffect(()=>{
+    try{
+      const left=JSON.parse(localStorage.getItem("horizon.place")??"null") as {canvas?:unknown;tab?:unknown}|null;
+      if(left?.canvas===true && !data?.status.presenting) dispatch({type:"compose",on:true});
+      if(typeof left?.tab==="string" && ["Context","Changes","Inspector","Files","Config"].includes(left.tab)) selectTab(left.tab);
+    }catch{/* A first visit */}
+  },[]);
+  useEffect(()=>{
+    if(!back.current){back.current=true;return}
+    try{localStorage.setItem("horizon.place",JSON.stringify({canvas:compose,tab}))}catch{/* Session only */}
+  },[compose,tab]);
   const [expanded,expand]=useState(false);
   const [width,resize]=useState(()=>{try{const saved=Number(localStorage.getItem("horizon.pane.width"));if(saved>=290 && Number.isFinite(saved))return saved}catch{}return 392});
   useEffect(()=>{try{localStorage.setItem("horizon.pane.width",String(width))}catch{}},[width]);
   const [source,reveal]=useState<ViewerRequest>();
   const [excerpt,insert]=useState<FileSelection & {consume:()=>void}>();
   const go=(id:string)=>{show(true);selectTab(id)};
-  const files=useDeviceFiles(source,compose && !data?.status.presenting ? item=>insert({...item,consume:()=>insert(undefined)}):undefined,compose?words=>ask(words):undefined);
+  const files=useDeviceFiles(source,compose && !data?.status.presenting ? item=>insert({...item,consume:()=>insert(undefined)}):undefined,compose?words=>void askAboutItems(words):undefined);
   useEffect(()=>{if(ui.selection)go("Inspector")},[ui.selections]);
   const presenting=!!data?.status.presenting;
+  const runs: Record<keyof typeof surfaceActions, () => void> = {
+    today: () => dispatch({ type: "view", view: "today" }), conversation: () => dispatch({ type: "view", view: "conversation" }), explore: () => dispatch({ type: "view", view: "explore" }),
+    decide: () => dispatch({ type: "view", view: "decide" }), work: () => dispatch({ type: "view", view: "work" }), compose: () => composing(true),
+    context: () => go("Context"), files: () => go("Files"), inspector: () => go("Inspector"), keys: () => dispatch({ type: "open-layer", kind: "keys" }),
+  };
+  // While the desk is presenting, a surface shows none of the person's own material.
+  const mine: Record<keyof typeof surfaceLists, readonly { id: string; label: string; detail?: string; open?: () => void }[]> = !data || presenting ? { notes: [], cases: [], waiting: [], activity: [] } : {
+    notes: data.notes.map((n) => ({ id: n.note_id, label: n.body.slice(0, 92), open: () => { onLink("note", n.note_id); go("Inspector"); } })),
+    cases: data.cases.map((c) => ({ id: c.case_ref, label: c.purpose, detail: c.opened_at.slice(0, 10) })),
+    waiting: (data.panels?.open ?? []).map((p) => ({ id: p.id, label: p.title, open: () => dispatch({ type: "view", view: "conversation" }) })),
+    activity: data.activity.map((a) => ({ id: a.id, label: a.text })),
+  };
+  const [written, setWritten] = useState<readonly { source: string; text: string }[]>([]), [asking, setAsking] = useState("");
+  /** The workshop's agent writes it. No case is opened for how a desk looks. */
+  const askIds = useRef(new Map<string, string>());
+  const askOnce = (words: string, slow: () => void) => askAgent(words, askIds.current, slow);
+  /** What the agent said about things on the canvas, newest first, and whether it is still thinking. */
+  const [answers, setAnswers] = useState<readonly { source: string; text: string }[]>([]), [thinking, setThinking] = useState("");
+  const [thinkingLine] = useState(() => statusLine(setThinking));
+  const askAboutItems = async (words: string): Promise<void> => {
+    const say = thinkingLine("An agent is reading these items…");
+    const answer = await askOnce(words, () => say("Still waiting for the agent. You can go on working; the answer opens here.")), text = answer?.text;
+    if (text) setAnswers((all) => [{ source: crypto.randomUUID(), text }, ...all]);
+    say(text ? "" : answer?.message ?? "The answer did not arrive. Ask again.", !text);
+  };
+  const askForSurface = async (words: string): Promise<void> => {
+    setAskNote("");
+    setAsking("An agent is writing your surface. This usually takes less than a minute.");
+    const names = { parts: Object.keys(surfaceParts), actions: Object.keys(surfaceActions), lists: Object.keys(surfaceLists) };
+    const slow = () => setAsking("Still waiting for the agent. You can go on working and come back here.");
+    let answer = await askOnce(words, slow), read = answer?.text ? surfaceAnswered(answer.text, names) : undefined;
+    if (read?.again) {
+      setAsking("The first answer could not be used. The agent is putting it right.");
+      answer = await askOnce(`${words}\n\n${read.again} Your last answer was:\n${read.text.slice(0, 6000)}\n\nAnswer again with the whole surface.`, slow);
+      read = answer?.text ? surfaceAnswered(answer.text, names) : undefined;
+    }
+    setAsking("");
+    if (!read) return setAskNote(answer?.message ?? "The answer did not arrive. Ask again.");
+    if (read.again) return setAskNote("The agent did not write a surface this desk can use. Ask again in other words.");
+    const text = read.text;
+    setWritten((all) => [...all, { source: `ask-${all.length + 1}`, text }]);
+  };
+  const [askNote, setAskNote] = useState("");
+  const surfaces = usePersonalSurfaces({
+    endpoint: { url: "/desk/surfaces" },
+    host: {
+      parts: surfaceParts,
+      actions: Object.fromEntries(Object.entries(surfaceActions).map(([id, { label }]) => [id, { label, run: runs[id as keyof typeof runs] }])),
+      lists: Object.fromEntries(Object.entries(surfaceLists).map(([id, { label }]) => [id, { label, items: mine[id as keyof typeof mine] }])),
+    },
+    replies: useMemo(() => presenting ? [] : [...(data?.panels?.open ?? []).flatMap((panel) => panel.blocks.flatMap((block) => block.kind === "text" ? [{ source: panel.id + "/" + block.id, text: block.text }] : [])), ...written], [data?.panels?.open, presenting, written]),
+    onAsk: (words) => void askForSurface(words),
+    asking, told: askNote,
+    reading: ".convo",
+    starters: surfaceStarters,
+  });
   const tabs=["Context","Changes","Inspector",...(!presenting?["Files"]:[]),"Config"].map(id=>({id,label:id,
     icon:<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d={["M12 2a10 10 0 1 1-.01 0M12 10v7M12 6v2","M5 4v14m0-6c9 0 13 1 13-7M2 18h6v4H2zM15 2h6v4h-6z","M4 3h16v18H4zM8 8h8M8 12h8M8 16h5","M2 5h8l2 3h10v12H2z","M3 6h18M3 12h18M3 18h18M7 3v6M16 9v6M9 15v6"][["Context","Changes","Inspector","Files","Config"].indexOf(id)]}/></svg>}));
   const selected=presenting && tab==="Files"?"Inspector":tab;
@@ -222,16 +303,18 @@ export function Desk(props: DeskProps): ReactNode {
         <Nav ui={ui} data={data} composing={compose} dispatch={dispatch} />
         <main id="main" className="main" aria-label={VIEWS.find((v) => v.id === ui.view)?.label}>
           <div className="cw-switch">
-            <button aria-pressed={!compose} onClick={()=>composing(false)}>Desk</button>
-            <button disabled={data?.status.presenting} aria-pressed={compose} onClick={()=>composing(!compose)}>Freeform &amp; Flow</button>
+            <span className="cw-tray"><button aria-pressed={!compose} onClick={()=>composing(false)}>Desk</button>
+            <button disabled={data?.status.presenting} aria-pressed={compose} onClick={()=>composing(true)}>Canvas</button></span>
             {!visible && <button onClick={()=>show(true)}>Show inspector</button>}
             <select aria-label="Appearance" defaultValue={typeof document==="undefined"?"system":document.documentElement.dataset.theme??"system"} onChange={e=>{
               document.documentElement.dataset.theme=e.target.value
               try { localStorage.setItem("horizon.appearance",e.target.value) } catch { /* Session only */ }
             }}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
           </div>
-          {compose && data && !data.status.presenting ? <CompositionWorkspace openFile={(path,resource)=>{go("Files");reveal({path,resource})}} fileSelection={excerpt} reveal={passage=>{go("Files");reveal({passage})}} endpoint={{url:"/desk/notebooks",principal:data.status.owner}} scope={"desk:"+data.status.org} onDiscuss={words=>ask(words)}
-            proposals={(data.panels?.open??[]).flatMap(panel=>panel.blocks.flatMap(block=>block.kind==="text"?[{source:panel.id+"/"+block.id,text:block.text}]:[]))}
+          {!presenting && surfaces.bar}
+          {!presenting && surfaces.top}
+          {compose && data && !data.status.presenting ? <CompositionWorkspace openFile={(path,resource)=>{go("Files");reveal({path,resource})}} fileSelection={excerpt} reveal={passage=>{go("Files");reveal({passage})}} endpoint={{url:"/desk/notebooks",principal:data.status.owner}} semantics={semantics} artifacts={{url:"/desk/artifacts"}} checks={{url:"/desk/claims"}} saveMarkdown={saveDeskMarkdown} scope={"desk:"+data.status.org} onDiscuss={words=>void askAboutItems(words)}
+            asking={thinking} proposals={[...answers,...(data.panels?.open??[]).flatMap(panel=>panel.blocks.flatMap(block=>block.kind==="text"?[{source:panel.id+"/"+block.id,text:block.text}]:[]))]}
             sources={[...(data.panels?.open??[]).map(panel=>({id:"panel:"+panel.id,label:panel.title,view:<PanelCard panel={panel} io={io.panels} presenting={data.status.presenting}/>})),...data.notes.map(n=>({id:n.note_id,label:n.body.slice(0,48),view:<button onClick={()=>onLink("note",n.note_id)}>{n.body}</button>}))]}/> : ui.board !== null && io.board ? <CaseBoard key={`${ui.board} ${data?.status.presenting === true}`} caseRef={ui.board} io={io.board} details={ui.selection} connection={ui.connection} onConnection={(view) => dispatch({ type: "connection", view })} onDetails={(id) => dispatch({ type: "select", id })} onLeave={() => { keepPlace(null); dispatch({ type: "board", case_ref: null }); }} /> : view[workView(ui) as Exclude<ViewId, "conversation">]}
           <Elastic open={ui.view === "conversation"} back={ui.focus === "kept"} onClose={() => dispatch({ type: "close-conversation" })} conversation={<ConversationView ui={ui} dispatch={dispatch} panels={io.panels} conversation={io.conversation} onConfirm={(row) => ask(requestFor(row).words, requestFor(row).draftId)} onPreviewWords={(words) => ask(words)} />}>
             <Composer ui={ui} dispatch={dispatch} io={io} request={request} disclosureRequest={disclosureReq} disclosureAvailable={disclosureAvailable} onClearDisclosureRequest={() => setDisclosureReq(null)} />
@@ -250,12 +333,13 @@ export function Desk(props: DeskProps): ReactNode {
                   request={source}
                   devicePane={files.pane}
                   deviceDirty={files.dirty}
-                  onHighlight={compose && !data?.status.presenting ? (item) => insert({ ...item, consume: () => insert(undefined) }) : undefined}
-                  onDiscuss={compose ? (words) => ask(words) : undefined}
+                  onHighlight={!data?.status.presenting ? (item) => { if (!compose) composing(true); insert({ ...item, consume: () => insert(undefined) }); } : undefined}
+                  onDiscuss={compose ? (words) => void askAboutItems(words) : undefined}
                 />
               </div>
             )}
             {selected==="Context" && data && <div className="desk-info">
+              {!presenting && surfaces.side}
               <h3>{data.status.openCase?.purpose??"No open case"}</h3><p>{data.status.waiting} waiting · {data.notes.length} notes</p>
               {data.sources.map(line=><p key={line.name}><b>{line.name}</b> · {line.words}</p>)}
               {data.notes.map(n=><button key={n.note_id} onClick={()=>{onLink("note",n.note_id);go("Inspector")}}>{n.body.slice(0,92)}</button>)}
@@ -266,6 +350,7 @@ export function Desk(props: DeskProps): ReactNode {
               {!data.activity.length && (presenting||!files.changes.length) && <p>No recent activity.</p>}
               {history.length>0 && <RevisionList history={history} timeZone={data.timezone} onLink={onLink} source={io.source}/>}
             </div>}
+            {selected==="Config" && data && !presenting && <div className="desk-surfaces">{surfaces.manager}</div>}
             {selected==="Config" && data && <div className="desk-info"><h3>Desk configuration</h3><p>Setup · {data.status.setup??"None"}</p>
               <p>Time zone · {data.timezone}</p><p>Rulebook · {data.status.rules}</p>
               <button onClick={()=>io.setPresenting(!presenting)}>{presenting?"Stop presenting":"Start presenting"}</button>

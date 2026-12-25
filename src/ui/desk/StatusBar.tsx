@@ -26,6 +26,7 @@ export function StatusBar({ status, onPresenting, remote = null }: StatusBarProp
   return (
     <header className="status-bar" aria-label="Status" role="banner" data-presenting={status.presenting ? "on" : "off"}>
       <div className="status-line">
+        <span className="wordmark">Horizon</span>
         <strong data-field="org">{orgWords(status.org)}</strong>
         {status.setup !== null ? (
           <span className="badge" data-setup={status.setup}>
@@ -41,7 +42,8 @@ export function StatusBar({ status, onPresenting, remote = null }: StatusBarProp
       <ul className="status-line parts" aria-label="Health of each connected part">
         {parts.map((part) => (
           <li key={part.name} data-connected={part.connected ? "yes" : "no"}>
-            {part.words}
+            {/* A part that works needs only its name and a dot; one that does not says so in full. */}
+            {part.connected ? <><span className="sr-only">{part.words}</span><span aria-hidden="true">{part.words.split(":")[0]}</span></> : part.words}
           </li>
         ))}
       </ul>

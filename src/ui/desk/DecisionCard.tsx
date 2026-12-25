@@ -21,9 +21,15 @@ export interface CardProps {
   readonly release: (cardId: string) => void;
 }
 
+/** A record keeps its exact time. A person reads the same moment in their own words. */
+const plainTimes = (fact: string): string =>
+  fact.replace(/\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d)/g, (iso) => { const at = new Date(iso); return Number.isNaN(+at) ? iso : at.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }); });
+
 export function DecisionCard({ card, position, total, highlighted, nowMs, ui, dispatch, confirm, release }: CardProps): ReactNode {
   const open = ui.decision !== null && ui.decision.cardId === card.id ? ui.decision : null;
   const held = card.held !== null;
+  // The other app answers on this computer only.
+  const here = typeof location !== "undefined" && ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname);
   const humanStep = card.kind === "human_step";
   // A choice that is not available is not drawn. One line says why instead.
   const acceptOk = card.preview.accept !== null && card.blocked === null;
@@ -33,7 +39,8 @@ export function DecisionCard({ card, position, total, highlighted, nowMs, ui, di
   if (!acceptOk) whyNot.push(card.blocked ?? "Accepting is not available here.");
   if (!rejectOk && !humanStep) whyNot.push(card.blocked ?? "Rejecting is not available here.");
   if (humanStep && acceptOk) whyNot.push("Only a person can do this step, so the choices are to mark it done or to hold it.");
-  const reasons = whyNot.filter((x, i, all) => all.indexOf(x) === i);
+  // What blocks the whole card is said once, above the choices.
+  const reasons = whyNot.filter((x, i, all) => all.indexOf(x) === i && x !== card.blocked);
   return (
     <article className="decision-card" data-card-id={card.id} data-kind={card.kind} data-highlight={highlighted ? "true" : "false"} data-held={held ? "yes" : "no"} aria-labelledby={`${card.id}-h`} aria-current={highlighted ? "true" : undefined}>
       <p className="card-flag">
@@ -49,7 +56,7 @@ export function DecisionCard({ card, position, total, highlighted, nowMs, ui, di
       <h2 id={`${card.id}-h`}>{card.title}</h2>
       <ul className="facts">
         {card.facts.map((fact) => (
-          <li key={fact}>{fact}</li>
+          <li key={fact}>{plainTimes(fact)}</li>
         ))}
       </ul>
       {card.agent === undefined ? null : <AgentRun run={card.agent} />}
@@ -68,6 +75,7 @@ export function DecisionCard({ card, position, total, highlighted, nowMs, ui, di
             </p>
           ) : null}
           <div className="row choices">
+            {card.elsewhere && here ? <a className="button-link" href={card.elsewhere.url}>Open {card.elsewhere.name}</a> : null}
             <button type="button" onClick={() => dispatch({ type: "preview-open", cardId: card.id, choice: "hold" })} data-choice="hold" title="Hold: nothing changes, the step keeps waiting.">
               Hold… (H)
             </button>
@@ -83,7 +91,7 @@ export function DecisionCard({ card, position, total, highlighted, nowMs, ui, di
             ) : null}
           </div>
           {reasons.length > 0 ? <p className="muted" data-why-not>{reasons.join(" ")}</p> : null}
-          <p className="muted">If you hold: nothing changes and the step keeps waiting. To undo: release the hold. Nothing else is decided until you confirm in the preview.</p>
+          <p className="muted">{`Holding changes nothing: the step keeps waiting until you release it.${acceptOk || rejectOk ? " Nothing else is decided until you confirm in the preview." : ""}`}</p>
         </>
       )}
       {open !== null ? (

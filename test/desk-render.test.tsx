@@ -106,7 +106,7 @@ describe("desk components", () => {
     expect(html).toContain("Records are not connected");
     expect(html).toContain("No days yet. Write a note");
     expect(html).toContain("No tags yet");
-    expect(html).toContain("Nothing is selected. Press J or K");
+    expect(html).toContain("Nothing is open here yet. Choose an item in the list");
     for (const jargon of ["SFWP", "ledger", "digest", "tenant", "witness"]) expect(html.toLowerCase()).not.toContain(jargon.toLowerCase());
     expect(text(draw({ ...START, view: "decide", data: empty }))).toContain("Nothing needs you right now");
     expect(text(draw({ ...START, view: "explore", data: empty, results: { q: "", day: null, tag: null, notes: [], cases: [], days: [], tags: [], records: { name: "Records", connected: false, words: "", href: null } } }))).toContain("No notes match");

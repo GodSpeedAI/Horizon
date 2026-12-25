@@ -78,7 +78,7 @@ describe("the inbox as decision cards (Decide)", () => {
     expect(a.blocked).toBeNull();
     expect(b.preview.accept).toBeNull();
     expect(b.preview.reject).toBeNull();
-    expect(b.blocked).toContain("no Horizon commit waits on it");
+    expect(b.blocked).toContain("asked in another app");
   });
 
   test("the preview code changes when anything the preview shows changes", () => {

@@ -112,7 +112,7 @@ function escalationCard(item: InboxItem, move: WorkspaceMove | undefined): Decis
   return {
     id: `approval:${item.approval_id}`,
     kind: "escalation",
-    title: `Allow "${item.operation_name}" to go ahead?`,
+    title: item.operation_name === "invoke" && item.resource_id.startsWith("tool.") ? `Let the agent use its "${item.resource_id.slice(5)}" tool?` : `Allow "${item.operation_name}" to go ahead?`,
     facts: [`Asked by ${item.requester}`, `On ${item.resource_id}`, `Answer before ${item.expires_at}${item.past_expiry ? " (already past)" : ""}`],
     requested_at: move?.at ?? null,
     preview: preview(body),
@@ -332,9 +332,15 @@ export function buildDecide(input: DecideInput): DecideState {
     const hold = input.holds.get(card.id);
     return hold ? { ...card, held: { reason: hold.reason, at: hold.at } } : card;
   });
-  // Oldest first (a card with no known time goes last of the waiting ones), then the held cards.
+  // Oldest first (a card with no known time goes last of the waiting ones, the soonest to run out first), then the held cards.
+  // By the time itself: as text, a time with a fraction of a second sorts before the same second without one.
+  const due = (c: DecisionCardData): number => {
+    const time = Date.parse(/Answer before (\S+)/.exec(c.facts.join("\n"))?.[1] ?? "");
+    return Number.isNaN(time) ? Number.MAX_SAFE_INTEGER : time;
+  };
   const age = (c: DecisionCardData): string => c.requested_at ?? "9999";
-  const waiting = withHolds.filter((c) => c.held === null).sort((a, b) => (age(a) < age(b) ? -1 : age(a) > age(b) ? 1 : a.id < b.id ? -1 : 1));
+  const waiting = withHolds.filter((c) => c.held === null).sort((a, b) => (age(a) < age(b) ? -1 : age(a) > age(b) ? 1 : due(a) < due(b) ? -1 : due(a) > due(b) ? 1 : a.id < b.id ? -1 : 1));
+  
   const held = withHolds.filter((c) => c.held !== null).sort((a, b) => (a.held!.at < b.held!.at ? -1 : 1));
   const decided = input.inbox.state === "listed" ? input.inbox.inbox.decided.map((item) => decidedLine(item.operation_name, item.requester, item)) : [];
   return { notices, cards: [...waiting, ...held], ...(decided.length > 0 ? { decided } : {}) };

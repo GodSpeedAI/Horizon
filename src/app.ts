@@ -1,5 +1,11 @@
 import { serveNotebooks } from "@godspeedai/cognate-ui-astryx/notebooks";
-import { serveDeskFiles } from "./desk/workspace-files.ts";
+import { boundedJson, serveSurfaces } from "@godspeedai/cognate-ui-astryx/surfaces";
+import { askWorkshop, workshopAnswer, type WorkshopAnswer } from "./adapters/workshop-ask.ts";
+import { serveArtifacts } from "@godspeedai/cognate-ui-astryx/artifacts";
+import { serveModel } from "@godspeedai/cognate-domainforge";
+import { claimTools, serveClaims } from "@godspeedai/cognate-realitytrace";
+import { artifactCell } from "./adapters/sea-forge-artifacts.ts";
+import { LOCAL_ENVIRONMENT, configuredDeskRoots, serveDeskFiles } from "./desk/workspace-files.ts";
 import { reconcilePending } from "./capabilities/pending-reconcile.ts";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -625,6 +631,8 @@ export async function createApplication(
   const activeEnvironment = activeEnvironmentResolver(environmentsPath);
   const projectsPath = options.projectsPath ?? defaultProjectsPath();
   const activeProjectRoot = projectRootResolver(projectsPath);
+  // Without a registry the project is only this process's own folder, which nobody chose to show.
+  const deskRoots = () => configuredDeskRoots(fileExists(projectsPath) ? activeProjectRoot() : undefined);
   const fdePaths: FdeSourcePaths = options.fdeSources ?? fdePathsFromEnv(process.env);
   // Every RealityTrace read of this application goes through one runner, so `close` can stop them and refuse later ones.
   const recordRuns = makeSpawnRunner();
@@ -2239,7 +2247,9 @@ export async function createApplication(
     const proposedLessons = await listLessons(runtime.runtime.store, caller.tenant, "proposed");
     const all = buildDecide({ inbox, moves, caseApprovals, holds, humanSteps: human.steps, extraNotices: human.notices, lessons: proposedLessons });
     // What the route would refuse is said on the card, before anyone opens a preview or types a reason.
-    const built = { ...all, cards: all.cards.map((card) => (card.blocked === null && deskRefuses(card) ? { ...card, blocked: NOT_FROM_DESK_WORDS } : card)) };
+    const asker = loaded.config.workshop?.url;
+    const from = (card: DecisionCardData) => (asker && card.facts.includes("Asked by cognate-service") && card.preview.accept === null ? { elsewhere: { name: "Cognate", url: asker } } : {});
+    const built = { ...all, cards: all.cards.map((card) => ({ ...from(card), ...(card.blocked === null && deskRefuses(card) ? { ...card, blocked: NOT_FROM_DESK_WORDS } : card) })) };
     // Accepting a step is blocked while an answer the operator gave an agent about it has had no reply.
     const stepOf = new Map<string, string>();
     for (const card of built.cards) {
@@ -3097,8 +3107,26 @@ export async function createApplication(
   const DESK_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Horizon desk</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/desk/app.css"></head><body><div id="root"></div><noscript>The desk needs JavaScript to show live updates. Turn it on for this page.</noscript><script type="module" src="/desk/app.js"></script></body></html>`;
   const SETUP_GUIDE_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Horizon setup guide</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:46rem;margin:1rem auto;padding:0 1rem}code{overflow-wrap:anywhere}</style></head><body><p><a href="/desk">Back to the desk</a></p><h1>Setup guide</h1><h2>Start Horizon with the case keeper and record keeper</h2><p>Start the whole set with <code>bun run ignite</code> (see docs/IGNITION.md).</p><h2>Record what agent work costs</h2><ol><li>Install the agent tap with the record keeper: <code>te-agents install --with-realitytrace</code></li><li>Enroll each repository you want measured: <code>te-agents rt enroll &lt;repo&gt;</code></li><li>Point Horizon at the record keeper and the tap's store: set <code>HORIZON_ECONOMICS_REALITYTRACE_BIN</code> (and, if the tap does not use the default location, <code>HORIZON_ECONOMICS_DATA_HOME</code> and <code>HORIZON_ECONOMICS_STATE_HOME</code>), or add an <code>[economics]</code> table with <code>realitytrace_bin</code> to the Horizon config.</li></ol></body></html>`;
   const deskPage = (): Response => new Response(DESK_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": DESK_CSP, "x-content-type-options": "nosniff" } });
-  const DESK_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+  const DESK_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src data:; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
+  /** RealityTrace looks where the operator points, in the roots the Files tab already reads. Each operator keeps their own ledger. */
+  const claimPorts = (who: { readonly tenant: string; readonly actor: { readonly id: string } }) => ({
+    ...claimTools(),
+    home: join(dirname(resolve(openedStorePath)), "claims", createHash("sha256").update(JSON.stringify([who.tenant, who.actor.id])).digest("hex").slice(0, 32)),
+    read: async ({ path, rootId, environmentId }: { readonly path: string; readonly rootId?: string; readonly environmentId?: string }) => {
+      // Only this computer's files are here. A file named on another one must not be answered for by a local namesake.
+      if (environmentId !== undefined && environmentId !== LOCAL_ENVIRONMENT) throw new Error("this file is not on this computer");
+      const at = new URL("http://desk/desk/files/read");
+      at.searchParams.set("path", path);
+      if (rootId) at.searchParams.set("rootId", rootId);
+      const reply = await serveDeskFiles(new Request(at), at, deskRoots());
+      if (reply.status === 404) return null;
+      const file = reply.ok ? ((await reply.json()) as { text?: string; truncated?: boolean }) : null;
+      // Half a file cannot show that words are missing from it, and it is not a missing file either.
+      if (typeof file?.text !== "string" || file.truncated !== false) throw new Error("this file cannot be read whole");
+      return file.text;
+    },
+  });
   async function deskAsset(name: "app.js" | "app.css"): Promise<Response> {
     const path = joinPath(deskDist, name);
     if (!fileExists(path)) return new Response("The desk has not been built yet. Run: bun run build:desk", { status: 503, headers: { "content-type": "text/plain; charset=utf-8" } });
@@ -4864,11 +4892,16 @@ export async function createApplication(
           if (url.pathname === "/desk" && request.method === "GET") return deskPage();
           if (url.pathname === "/desk/app.js" && request.method === "GET") return deskAsset("app.js");
           if (url.pathname === "/desk/app.css" && request.method === "GET") return deskAsset("app.css");
+          // Presenting can be turned on while something private is being read, so it is looked at again before the reply leaves.
+          const unlessPresenting = async (reading: Promise<Response>): Promise<Response> => {
+            const reply = await reading;
+            return (await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) ? new Response(null, { status: 403 }) : reply;
+          };
           if (url.pathname === "/desk/notebooks" && request.method === "GET") {
             if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) {
               return new Response(null, { status: 403 });
             }
-            return serveNotebooks(request, runtime.runtime.store, { ...deskWho, scope: "desk:" + caller.tenant });
+            return unlessPresenting(serveNotebooks(request, runtime.runtime.store, { ...deskWho, scope: "desk:" + caller.tenant }));
           }
           if (url.pathname === "/desk/notebooks" && request.method === "POST") {
             if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) {
@@ -4876,11 +4909,75 @@ export async function createApplication(
             }
             return serveNotebooks(request, runtime.runtime.store, { ...deskWho, scope: "desk:" + caller.tenant });
           }
+          // A question to the workshop's agent. An agent on the page may not ask another in the person's name.
+          const mayAsk = async (): Promise<boolean> => page === null && !(await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id));
+          const answering = async (work: (access: Access) => Promise<WorkshopAnswer>): Promise<Response> => {
+            const headers = { "cache-control": "no-store", "x-content-type-options": "nosniff" };
+            try {
+              return Response.json(await work(options.workshop?.() ?? workshopAccess(loaded.config.workshop, caller, clock())), { headers });
+            } catch (error) {
+              console.warn("[ask]", error instanceof Error ? error.message : error);
+              return Response.json({ state: "stopped", message: "Workbench did not answer. Ask again in a moment." }, { status: 502, headers });
+            }
+          };
+          if (url.pathname === "/desk/ask" && request.method === "GET") {
+            if (!(await mayAsk())) return new Response(null, { status: 403 });
+            return unlessPresenting(answering((access) => workshopAnswer(access, url.searchParams.get("run") ?? "")));
+          }
+          if (url.pathname === "/desk/ask" && request.method === "POST") {
+            if (!(await mayAsk())) return new Response(null, { status: 403 });
+            if (request.headers.get("content-type") !== "application/json") return new Response(null, { status: 415 });
+            const sent = (await boundedJson(request, 64 * 1024)) as { words?: unknown; request?: unknown } | null | undefined;
+            const words = sent?.words, id = sent?.request;
+            if (typeof words !== "string" || !words.trim()) return Response.json({ state: "stopped", message: "Say what you want." }, { status: 400 });
+            if (typeof id !== "string" || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) return new Response(null, { status: 400 });
+            return answering((access) => askWorkshop(access, words, id));
+          }
+          if (url.pathname === "/desk/surfaces" && request.method === "GET") {
+            // An agent on the page may not read or change how the person's own interface looks.
+            if (page !== null) return new Response(null, { status: 403 });
+            return serveSurfaces(request, runtime.runtime.store, { tenant: caller.tenant, operator: caller.actor.id });
+          }
+          if (url.pathname === "/desk/surfaces" && request.method === "POST") {
+            if (page !== null) return new Response(null, { status: 403 });
+            return serveSurfaces(request, runtime.runtime.store, { tenant: caller.tenant, operator: caller.actor.id });
+          }
+          if (url.pathname === "/desk/model" && request.method === "POST") {
+            // DomainForge reads or projects the text it is sent. Nothing is stored and no file is opened.
+            if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
+            return serveModel(request);
+          }
+          if (url.pathname === "/desk/artifacts" && request.method === "GET") {
+            if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
+            return caseKeeper?.operator === undefined ? noArtifactLedger() : unlessPresenting(serveArtifacts(request, { ask: (body) => artifactCell(caseKeeper!)(body, false) }));
+          }
+          if (url.pathname === "/desk/artifacts" && request.method === "POST") {
+            if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
+            if (caseKeeper?.operator === undefined) return noArtifactLedger();
+            return unlessPresenting(serveArtifacts(request, {
+              ask: artifactCell(caseKeeper),
+              // Ownership and stage are a person's to change, so each change waits for the code on the terminal.
+              confirm: async (operationId, params) => {
+                const waiting = await confirmationGate(runtime.runtime.store, { tenant: caller.tenant, operator: caller.actor.id, operationId, params, now: clock() }, confirmationTerminal());
+                return waiting.ok ? null : awaitingDeskConfirmation(waiting, confirmationPlace());
+              },
+            }));
+          }
+          if (url.pathname === "/desk/claims" && request.method === "GET") {
+            if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
+            return unlessPresenting(serveClaims(request, claimPorts(caller)));
+          }
+          if (url.pathname === "/desk/claims" && request.method === "POST") {
+            if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
+            return unlessPresenting(serveClaims(request, claimPorts(caller)));
+          }
           if (url.pathname.startsWith("/desk/files/")) {
             if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) {
               return new Response(null, { status: 403 });
             }
-            return serveDeskFiles(request, url);
+            // A write's reply carries no file content, and refusing it would report a saved file as unsaved.
+            const reply = serveDeskFiles(request, url, deskRoots());
+            return request.method === "GET" ? unlessPresenting(reply) : reply;
           }
           if (url.pathname === "/desk/state.json" && request.method === "GET") {
             const state = await deskState(url.searchParams);
@@ -5382,6 +5479,9 @@ function confirmationWords(pending: string | null, place: ConfirmationPlace): st
 }
 
 /** A `return` field is a query string for our own compare page, never a URL: no open redirect. */
+const noArtifactLedger = (): Response =>
+  Response.json({ ok: false, code: "not_connected", message: "This desk is not connected to SEA-Forge as an operator, so work cannot be registered here." }, { status: 409, headers: { "cache-control": "no-store" } });
+
 /** The desk's JSON answer while a reserved change waits for the local terminal. Nothing was written. */
 function awaitingDeskConfirmation(waiting: Extract<ConsumeResult, { ok: false }>, place: ConfirmationPlace): Response {
   const pending = waiting.code === "awaiting_local_confirmation" ? waiting.pending_id : null;

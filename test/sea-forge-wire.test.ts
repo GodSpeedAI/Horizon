@@ -3,6 +3,7 @@
  * (94748dc: src/adapters/delegating-authority.ts and sea-forge-approvals.ts). Captured as the raw line
  * on a scripted Unix-socket server.
  */
+import { seaForgeCall } from "../src/adapters/sea-forge-wire.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -65,4 +66,21 @@ describe("wire bytes match the pre-migration format", () => {
     await client.listApprovals({ timeoutMs: 2_000 });
     expect(lines).toEqual([`${JSON.stringify({ verb: "authority_approvals", actor: SERVICE })}\n`]);
   });
+});
+
+test("a request larger than the socket's buffer arrives whole", async () => {
+  const { mkdtempSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const path = join(mkdtempSync(join(tmpdir(), "hz-wire-")), "s.sock");
+  const server = Bun.listen<{ size: number }>({
+    unix: path,
+    socket: {
+      open(socket) { socket.data = { size: 0 }; },
+      data(socket, chunk) { socket.data.size += chunk.length; if (chunk.at(-1) === 10) socket.write(`${JSON.stringify({ size: socket.data.size })}\n`); },
+    },
+  });
+  const request = { content: "é".repeat(500_000) };
+  expect(await seaForgeCall(path, request)).toEqual({ size: Buffer.byteLength(JSON.stringify(request)) + 1 });
+  server.stop(true);
 });

@@ -34,6 +34,9 @@ aliases:
   gauntlet.run.cancel: params.run_cancel
   case.task.decide: params.case_task_decide
   case.task.complete: params.case_task_complete
+  artifact.register: params.artifact_register
+  artifact.advance: params.artifact_advance
+  artifact.attest: params.artifact_attest
   decision.hold: params.decision_hold
   decision.release: params.decision_release
   horizon.settlement.observe: params.horizon_settlement_request
@@ -65,7 +68,12 @@ operation_specific:
   remote.session.challenge: params.remote_session_challenge
   remote.session.authenticate: params.remote_session_authenticate
   remote.session.logout: params.remote_session_logout
+  horizon.claim.read: params.horizon_claim_read
+  horizon.ask.read: params.horizon_ask_read
+  horizon.interface.read: params.horizon_interface_read
   horizon.notebook.read: params.horizon_notebook_read
+  horizon.artifact.read: params.horizon_artifact_read
+  horizon.model.read: params.horizon_model_read
   horizon.files.read: params.horizon_files_read
   horizon.economics.read: params.horizon_economics_read
   horizon.remote.status: params.horizon_remote_status
@@ -92,6 +100,9 @@ operation_specific:
   horizon.navigation.intent.commit: params.horizon_navigation_intent_commit
   horizon.surface.intent.commit: params.horizon_surface_intent_commit
   horizon.note.save: params.horizon_note_save
+  horizon.claim.check: params.horizon_claim_check
+  horizon.ask.send: params.horizon_ask_send
+  horizon.interface.save: params.horizon_interface_save
   horizon.notebook.save: params.horizon_notebook_save
   horizon.arrangement.place: params.horizon_arrangement_place
   horizon.connection.save: params.horizon_connection_save
@@ -200,6 +211,34 @@ schemas:
       copy, which require it. `content` is the text a create or a write stores, and both require it.
       `expectedVersion` is the revision the caller was shown: a write and the delete of a file
       require it, and change nothing when the file has another revision by then.
+  params.artifact_register:
+    fields:
+      - { name: name, wire: name, type: string }
+      - { name: version, wire: version, type: string }
+      - { name: rights_profile_ref, wire: rights, type: string }
+      - { name: derived_from, wire: derived_from, type: array, items: { type: string } }
+      - { name: evidence_id, wire: evidence_id, type: string, optional: true }
+      - { name: license, wire: license, type: string, optional: true }
+      - name: draft
+        type: object
+        optional: true
+        object_fields:
+          - { name: name, type: string }
+          - { name: type, type: string }
+          - { name: content, type: string }
+          - { name: sources, type: array, items: { type: string } }
+    rule: >-
+      Either `evidence_id` names a work product SEA-Forge already holds, or `draft` carries the
+      work. The confirmation is made from the draft's SHA-256, so no other content fits its code.
+  params.artifact_advance:
+    fields:
+      - { name: artifact_id, wire: artifact_id, type: string }
+      - { name: gate, wire: gate, type: string }
+    rule: "`gate` is the hash of the gate profile. The confirmation also covers the stages it moves between."
+  params.artifact_attest:
+    fields:
+      - { name: artifact_id, wire: artifact_id, type: string }
+
   params.workspace_label:
     fields:
       - { name: session_id, wire: session, type: string }
@@ -805,6 +844,38 @@ schemas:
       The authenticated diagnostics read takes no parameter. It reports the deployment profile, the
       operator reference, the semantic world, the research state and the transports to a paired
       caller, and writes nothing.
+  params.horizon_artifact_read:
+    fields:
+      - { name: digest, type: string, optional: true }
+    rule: "Without `digest` it answers the ledger's artifacts; with one, the content SEA-Forge holds under it."
+  params.horizon_model_read:
+    fields:
+      - { name: source, type: string }
+      - { name: format, type: string, optional: true }
+    rule: "`source` is DomainForge text. `format` asks for one of DomainForge's own projections of it."
+  params.horizon_claim_read:
+    fields:
+      - { name: id, type: string, optional: true }
+    rule: "`id` may repeat and names the findings wanted. Without it every finding of the caller is answered."
+  params.horizon_claim_check:
+    fields:
+      - { name: claim, type: string }
+      - { name: check, type: object }
+    rule: >-
+      `claim` is the statement in the caller's words. `check` is either `passage`, the words expected
+      in one file under a configured root, or `model`, the text DomainForge should read.
+  params.horizon_ask_read:
+    fields:
+      - { name: run, type: string }
+    rule: >-
+      `run` is the ID a question was given when it was sent from this desk.
+  params.horizon_ask_send:
+    fields:
+      - { name: words, type: string }
+    rule: >-
+      `words` is the whole question, with the items it is about written into it. It is not empty.
+  params.horizon_interface_read:
+    rule: "The surface read takes no parameter. It answers the caller's own surfaces and changes nothing."
   params.horizon_notebook_read:
     rule: "The notebook read takes no parameter. It answers the caller's own notebooks and changes nothing."
   params.horizon_files_read:
@@ -1050,6 +1121,16 @@ schemas:
     rule: >-
       Revalidates the exact selection, live permitted recipient, and confirmation digest before calling
       Workbench's isolated single-call disclosure endpoint and recording a word-free activity row.
+  params.horizon_interface_save:
+    fields:
+      - { name: name, type: string, optional: true }
+      - { name: raw, type: string, optional: true }
+      - { name: "on", type: boolean, optional: true }
+      - { name: origin, type: string, optional: true }
+      - { name: version, type: integer }
+    rule: >-
+      `raw` is the whole surface when one is kept; every other change names it. `version` is the
+      stored version the change was made from, and zero for a surface that is not stored yet.
   params.horizon_notebook_save:
     fields:
       - { name: name, type: string }

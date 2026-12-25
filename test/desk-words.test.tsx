@@ -180,11 +180,12 @@ describe("no product names and no internal terms on screen", () => {
     expect(text(html)).toContain("Sort the new bug reports");
   });
 
-  test("the Cases list clips a long title to one line and keeps the full title on hover", () => {
+  test("the Cases list clips a long title to two lines and keeps the full title on hover", () => {
     const purpose = "Review the plan and write the release note for the next version of the product";
     const html = draw({ ...START, data: base({ cases: [{ case_ref: "case:c9", purpose, opened_at: "2026-11-07T06:00:00Z", source: "case keeper", state: "Running" }] }) });
     expect(html).toContain(`title="${purpose}"`);
-    expect(readFileSync(new URL("../src/ui/desk/desk.css", import.meta.url), "utf8")).toMatch(/\[data-list="cases"\] button \{[^}]*text-overflow:ellipsis/);
+    expect(readFileSync(new URL("../src/ui/desk/desk.css", import.meta.url), "utf8")).toMatch(/\.two \{[^}]*-webkit-line-clamp:2/);
+    expect(html).toContain(`<span class="two">${purpose}</span>`);
   });
 
   test("a refusal shows plain words, with the raw words only behind Details", () => {

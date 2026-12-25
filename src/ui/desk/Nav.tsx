@@ -8,12 +8,14 @@ export function Nav({ ui, data, dispatch, composing }: { readonly composing?: bo
   const counts = { ...interruptionsOf(data).counts, conversation: conversationWaiting(ui.rows, data?.panels?.open ?? []) };
   // On a phone the Days, Cases and Tags lists fold away so the composer stays within reach.
   const [open, setOpen] = useState(false);
+  // The canvas is not drawn while presenting, so the view under it is the current one.
+  const canvas = ui.composing && !!data && !data.status.presenting;
   return (
     <nav className="nav" aria-label="Views and lists">
       <ul className="views">
         {VIEWS.map((view) => (
           <li key={view.id}>
-            <button type="button" aria-current={ui.view === view.id ? "page" : undefined} data-view={view.id} title={`${view.asks} (Ctrl+${view.key})`} onClick={() => dispatch({ type: "view", view: view.id })}>
+            <button type="button" aria-current={!canvas && ui.view === view.id ? "page" : undefined} data-view={view.id} title={`${view.asks} (Ctrl+${view.key})`} onClick={() => dispatch({ type: "view", view: view.id })}>
               {view.label}
               {counts[view.id] > 0 ? <span className="count" data-count={view.id}> ({counts[view.id]})</span> : null}
             </button>
@@ -59,7 +61,7 @@ export function Nav({ ui, data, dispatch, composing }: { readonly composing?: bo
           {data.cases.slice(0, 12).map((c) => (
             <li key={c.case_ref} {...(isLegacyCase(c) ? { "data-legacy": "true" } : {})}>
               <button type="button" title={c.purpose} onClick={() => dispatch({ type: "select", id: c.case_ref })}>
-                {c.purpose}
+                <span className="two">{c.purpose}</span>
                 {isLegacyCase(c) ? <span className="legacy-case"> — {LEGACY_CASE_WORDS}</span> : null}
               </button>
             </li>

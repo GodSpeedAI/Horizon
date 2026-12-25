@@ -12,14 +12,18 @@ interface Shape {
   readonly height: number;
   readonly pinned: boolean;
 }
+/** Until a person makes it shorter, the conversation takes the whole view: half a card showing above it helps nobody. */
+const WHOLE = 10_000;
 function keptShape(): Shape {
   try {
     const kept = JSON.parse(localStorage.getItem(KEY) ?? "null") as Partial<Shape> | null;
-    return { height: typeof kept?.height === "number" && kept.height >= LEAST ? kept.height : 420, pinned: kept?.pinned === true };
+    return { height: typeof kept?.height === "number" && kept.height >= LEAST ? kept.height : WHOLE, pinned: kept?.pinned === true };
   } catch {
-    return { height: 420, pinned: false };
+    return { height: WHOLE, pinned: false };
   }
 }
+
+const Mark = ({ d }: { readonly d: string }) => <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>;
 
 export function Elastic({ open, back: closed, onClose, conversation, children }: { readonly open: boolean; /** Closed to return to the work, not left for another place that takes the focus itself. */ readonly back: boolean; readonly onClose: () => void; readonly conversation: ReactNode; readonly children: ReactNode }): ReactNode {
   const [shape, setShape] = useState(keptShape);
@@ -90,11 +94,11 @@ export function Elastic({ open, back: closed, onClose, conversation, children }:
       {opened.current ? (
         <div id="conversation-sheet" className="sheet" data-open={open} data-pinned={shape.pinned && !max} data-max={max} aria-hidden={!open} inert={!open} style={{ "--sheet": `${height}px` } as CSSProperties}>
           <div className="sheet-tools" role="toolbar" aria-label="Conversation size">
-            <button type="button" aria-disabled={max || shape.height >= room} onClick={() => !max && change({ ...shape, height: Math.min(room, shape.height + STEP) })}>Taller</button>
-            <button type="button" aria-disabled={max || shape.height <= LEAST} onClick={() => !max && change({ ...shape, height: Math.max(LEAST, Math.min(shape.height, room) - STEP) })}>Shorter</button>
-            <button type="button" className="sheet-pin" aria-pressed={shape.pinned} disabled={max} onClick={() => change({ ...shape, pinned: !shape.pinned })}>Pin beside the work</button>
-            <button type="button" aria-pressed={max} onClick={() => setMax(!max)}>{max ? "Restore" : "Maximize"}</button>
-            <button type="button" data-close-conversation onClick={onClose}>Close the conversation</button>
+            <button type="button" aria-disabled={max || shape.height >= room} onClick={() => !max && change({ ...shape, height: Math.min(room, shape.height + STEP) })} title="Taller"><Mark d="M8 12.5v-9M4.5 7 8 3.5 11.5 7" /><span className="sr-only">Taller</span></button>
+            <button type="button" aria-disabled={max || shape.height <= LEAST} onClick={() => !max && change({ ...shape, height: Math.max(LEAST, Math.min(shape.height, room) - STEP) })} title="Shorter"><Mark d="M8 3.5v9M4.5 9 8 12.5 11.5 9" /><span className="sr-only">Shorter</span></button>
+            <button type="button" className="sheet-pin" aria-pressed={shape.pinned} disabled={max} onClick={() => change({ pinned: !shape.pinned, height: !shape.pinned && shape.height >= room ? 420 : shape.height })} title="Pin beside the work"><Mark d="M5.5 2.5h5l-.7 4.2 2.2 2.3H4l2.2-2.3-.7-4.2ZM8 9v4.5" /><span className="sr-only">Pin beside the work</span></button>
+            <button type="button" aria-pressed={max} onClick={() => setMax(!max)} title={max ? "Restore" : "Maximize"}><Mark d={max ? "M6.5 3v3.5H3M9.5 13V9.5H13" : "M9.5 3H13v3.5M6.5 13H3V9.5"} /><span className="sr-only">{max ? "Restore" : "Maximize"}</span></button>
+            <button type="button" data-close-conversation onClick={onClose} title="Close the conversation"><Mark d="m4 4 8 8M12 4l-8 8" /><span className="sr-only">Close the conversation</span></button>
           </div>
           {conversation}
         </div>

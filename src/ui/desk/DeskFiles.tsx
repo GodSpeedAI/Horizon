@@ -11,7 +11,18 @@ import {
   type ExplorerFsPort,
   type ExplorerRoot,
 } from "@godspeedai/cognate-ui-astryx/explorer";
-import type { FileSelection } from "@godspeedai/cognate-ui-astryx/composition";
+import { saveUnderFreeName, type FileSelection } from "@godspeedai/cognate-ui-astryx/composition";
+
+/** Write a new Markdown file into the first configured folder. Resolves to its name, or says why it could not. */
+export async function saveDeskMarkdown(name: string, text: string): Promise<string> {
+  const { roots } = await fetch("/desk/files/roots", { credentials: "same-origin" }).then((r) => readJsonOrThrow<{ roots: ExplorerRoot[] }>(r));
+  const root = roots?.[0];
+  if (!root) throw new Error("Add a folder under Files to save here. Copy as Markdown works without one.");
+  return saveUnderFreeName(name, (path) => fetch("/desk/files/op", {
+    method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ op: "createFile", rootId: root.id, path, content: text }),
+  }).then((r) => readJsonOrThrow(r)));
+}
 
 export interface DeskFilesProps {
   readonly request: import("@godspeedai/cognate-ui-astryx/composition").ViewerRequest | undefined;
@@ -42,7 +53,7 @@ export function DeskFiles({ request, active, scope, devicePane, deviceDirty, onH
       },
     [request],
   );
-  const fetchedRootsRef = useRef(false);
+  const fetchedRootsRef = useRef(false), [looked, known] = useState(false);
 
   useEffect(() => {
     if (!active || fetchedRootsRef.current) return;
@@ -53,6 +64,7 @@ export function DeskFiles({ request, active, scope, devicePane, deviceDirty, onH
         if (Array.isArray(body.roots)) {
           setServerRoots(body.roots);
           report("");
+          known(true);
         }
       })
       .catch(() => {
@@ -143,7 +155,7 @@ export function DeskFiles({ request, active, scope, devicePane, deviceDirty, onH
       openRequest={openRequest}
       onHighlight={onHighlight}
       onDiscuss={onDiscuss}
-      emptyState={<p>{problem || "No workspace configured. Use Device files to open a file from this device."}</p>}
+      emptyState={<p>{problem || (!looked ? "Opening the attached folder…" : "No folder is attached to this desk yet. Attach one in setup, or open a file from this device.")}</p>}
     />
   );
 }

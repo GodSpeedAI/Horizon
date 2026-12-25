@@ -147,13 +147,13 @@ export function InspectPanel({ inspection, operations, onAsk, libraryConnected =
             ))}
           </select>
         </label>
-        <label>
+        <label data-off={!libraryConnected || undefined}>
           Look up in the reference library (optional)
           <input type="text" name="query" defaultValue={inspection?.query ?? ""} disabled={!libraryConnected} aria-describedby="library-why" />
         </label>
         {libraryConnected ? null : (
           <p id="library-why" className="muted" data-library-off>
-            The reference library is Not connected, so nothing can be looked up. Questions are still answered from what is recorded.
+            The reference library is not connected. Questions are still answered from what is recorded.
           </p>
         )}
         <button type="submit" disabled={inspection?.busy === true}>{inspection?.busy ? "Asking…" : "Ask"}</button>

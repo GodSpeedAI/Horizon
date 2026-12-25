@@ -166,6 +166,8 @@ export interface DecisionCardData {
   readonly held: { readonly reason: string; readonly at: string } | null;
   /** Why accepting or rejecting is off, when it is. Hold stays possible. */
   readonly blocked: string | null;
+  /** The app that asked and holds the choice, when it is not this one. Reached only from this computer. */
+  readonly elsewhere?: { readonly name: string; readonly url: string };
   /** Accepting needs a typed reason (final sign-off and the acceptance check). */
   readonly reason_for_accept: boolean;
   /** What the agent given this step is doing, when one was. */
@@ -420,8 +422,11 @@ export function caseTitle(summary: string, createdAt: string): string {
   const looksLikePath = /[\\/]|\.(json|ya?ml|toml)\b/i.test(summary) || /^execute plan\b/i.test(summary);
   const text = summary.trim();
   if (text === "" || looksLikePath) return `Case started ${createdAt.slice(0, 10) || "(date not recorded)"}`;
-  return plainWords(text);
+  return plainWords(readable(text));
 }
+
+/** A title carries no digest and no list syntax; the record it came from keeps both. */
+const readable = (text: string): string => text.replace(/ ?\(?sha256:[0-9a-f]{64}\)?/g, "").replace(/\["([^"\]]*)"\]/g, "$1");
 
 /** "local:Yoga7i:testing" is a code; the bar shows the computer's name. Any other organization name is shown as it is. */
 export function orgWords(org: string): string {
@@ -437,9 +442,8 @@ export function rulebookWords(rules: string): string {
 
 /** How long a card has waited, in words. A card with no known time says so; it is never shown as new. */
 export function ageWords(since: string | null, nowMs: number): string {
-  if (since === null) return "waiting (start time not recorded)";
-  const ms = nowMs - Date.parse(since);
-  if (!Number.isFinite(ms)) return "waiting (start time not recorded)";
+  const ms = nowMs - Date.parse(since ?? "");
+  if (!Number.isFinite(ms)) return "waiting, start time not recorded";
   const minutes = Math.max(0, Math.floor(ms / 60_000));
   if (minutes < 1) return "waiting less than a minute";
   if (minutes < 60) return `waiting ${minutes} ${minutes === 1 ? "minute" : "minutes"}`;

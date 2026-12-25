@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { configuredDeskRoots } from "../src/desk/workspace-files.ts";
 import { startDeskApp, type DeskApp } from "./support/desk-app.ts";
 
 const before = { HORIZON_WORKSPACE_ROOT: process.env.HORIZON_WORKSPACE_ROOT, HORIZON_WORKSPACE_WRITABLE: process.env.HORIZON_WORKSPACE_WRITABLE };
@@ -138,4 +139,17 @@ describe("Horizon /desk/files operator-only workspace API", () => {
     const results = await Promise.all([save(roots[0]!.id, "src/shared.txt", "two"), save(roots[1]!.id, "shared.txt", "three")]);
     expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
   });
+});
+
+test("the folder attached in setup is shown to read, and a named folder takes its place", () => {
+  const before = process.env.HORIZON_WORKSPACE_ROOT;
+  try {
+    delete process.env.HORIZON_WORKSPACE_ROOT;
+    delete process.env.HORIZON_WORKSPACE_WRITABLE;
+    expect(configuredDeskRoots()).toEqual([]);
+    expect(configuredDeskRoots(`/srv/a${delimiter}b `).map((r) => r.path)).toEqual([`/srv/a${delimiter}b `]);
+    expect(configuredDeskRoots("/srv/work").map((r) => [r.path, r.writable])).toEqual([["/srv/work", false]]);
+    process.env.HORIZON_WORKSPACE_ROOT = "/srv/named";
+    expect(configuredDeskRoots("/srv/work").map((r) => r.path)).toEqual(["/srv/named"]);
+  } finally { if (before === undefined) delete process.env.HORIZON_WORKSPACE_ROOT; else process.env.HORIZON_WORKSPACE_ROOT = before; }
 });

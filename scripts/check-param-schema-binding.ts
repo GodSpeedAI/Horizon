@@ -61,6 +61,11 @@ const APP = "src/app.ts";
 const FILES = "src/desk/workspace-files.ts";
 // The notebook door is Cognate's: the desk hands it the request, so the fields are read from the pinned package.
 const NOTEBOOKS = "node_modules/@godspeedai/cognate-ui-astryx/src/notebooks.ts";
+const ARTIFACTS = "node_modules/@godspeedai/cognate-ui-astryx/src/artifacts.ts";
+const MODELS = "node_modules/@godspeedai/cognate-domainforge/src/model.ts";
+const SURFACES = "node_modules/@godspeedai/cognate-ui-astryx/src/personal-surface.ts";
+const CLAIMS = "node_modules/@godspeedai/cognate-realitytrace/src/claims.ts";
+const SERVE_ARTIFACTS = "export async function serveArtifacts";
 const PANELS = "src/ui/desk/panels-model.ts";
 const NOTE = "src/domain/note.ts";
 const ARRANGEMENT = "src/capabilities/arrangement.ts";
@@ -190,6 +195,18 @@ const BINDINGS: readonly Binding[] = [
     operation: "horizon.notebook.save",
     reads: [{ file: NOTEBOOKS, kind: "function", marker: "export async function serveNotebooks", derived: { name: "name", raw: "raw", version: "version" } }],
   },
+  { operation: "horizon.claim.read", reads: [{ file: CLAIMS, kind: "function", marker: "export async function serveClaims", derived: { id: "id" } }] },
+  { operation: "horizon.claim.check", reads: [{ file: CLAIMS, kind: "function", marker: "export async function serveClaims", derived: { claim: "claim", check: "check" } }] },
+  { operation: "horizon.ask.read", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/ask" && request.method === "GET"', values: ["url.searchParams"] }] },
+  { operation: "horizon.ask.send", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/ask" && request.method === "POST"', derived: { words: "words" } }] },
+  { operation: "horizon.interface.read", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/surfaces" && request.method === "GET"' }] },
+  { operation: "horizon.interface.save", reads: [{ file: SURFACES, kind: "function", marker: "export async function serveSurfaces", derived: { name: "name", raw: "raw", on: "on", origin: "origin", version: "version" } }] },
+  // The artifact and model doors are Cognate's too.
+  { operation: "horizon.artifact.read", reads: [{ file: ARTIFACTS, kind: "function", marker: SERVE_ARTIFACTS, derived: { digest: "digest" } }] },
+  { operation: "horizon.model.read", reads: [{ file: MODELS, kind: "function", marker: "export async function serveModel", derived: { source: "source", format: "format" } }] },
+  { operation: "artifact.register", reads: [{ file: ARTIFACTS, kind: "function", marker: SERVE_ARTIFACTS, derived: { name: "name", version: "version", rights_profile_ref: "rights", derived_from: "derived_from", evidence_id: "evidence_id", license: "license", draft: "draft" } }] },
+  { operation: "artifact.advance", reads: [{ file: ARTIFACTS, kind: "function", marker: SERVE_ARTIFACTS, derived: { artifact_id: "artifact_id", gate: "gate" } }] },
+  { operation: "artifact.attest", reads: [{ file: ARTIFACTS, kind: "function", marker: SERVE_ARTIFACTS, derived: { artifact_id: "artifact_id" } }] },
   // The Explorer's files: three reads and one change, in the subtree's own module.
   {
     operation: "horizon.files.read",
@@ -535,7 +552,7 @@ export function checkParamSchemaBinding(root: string = ROOT): BindingResult {
   };
   for (const file of new Set(BINDINGS.flatMap((binding) => binding.reads.map((read) => read.file)))) {
     // A pinned package is the installed one, whichever tree the contract is read from.
-    sources.set(file, readFileSync(path.join(file === NOTEBOOKS ? ROOT : root, file), "utf8"));
+    sources.set(file, readFileSync(path.join(file.startsWith("node_modules/") ? ROOT : root, file), "utf8"));
   }
   for (const binding of BINDINGS) {
     const operation = manifest.byId.get(binding.operation);

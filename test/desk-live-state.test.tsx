@@ -158,7 +158,7 @@ describe("the keyboard, the Inspector and the Work pickers", () => {
     const state = await app.state();
     const html = draw({ ...START, data: state });
     expect(html).toMatch(/<input[^>]*name="query"[^>]*\sdisabled=""|<input[^>]*\sdisabled=""[^>]*name="query"/);
-    expect(text(html)).toContain("The reference library is Not connected, so nothing can be looked up.");
+    expect(text(html)).toContain("The reference library is not connected. Questions are still answered from what is recorded.");
   });
 
   test("test repositories are hidden behind a switch and folders show as names; an empty day says where the last session is", async () => {

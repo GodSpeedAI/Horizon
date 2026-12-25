@@ -58,7 +58,7 @@ export function buildInbox(
     } else if (approval.requester === options.operatorRef) {
       decision = { kind: "not_decidable_here", reason: "you requested this; another actor must decide it" };
     } else if (!options.waitingApprovalIds.has(approval.approval_id)) {
-      decision = { kind: "not_decidable_here", reason: "no Horizon commit waits on it; decide it in SEA-Forge" };
+      decision = { kind: "not_decidable_here", reason: "it was asked in another app, and that app is waiting for the answer" };
     } else {
       decision = { kind: "decidable" };
     }
