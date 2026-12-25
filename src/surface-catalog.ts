@@ -14,5 +14,5 @@ export const surfaceActions = {
   context: { label: "Show Context" }, files: { label: "Show Files" }, inspector: { label: "Show the Inspector" }, keys: { label: "Show keyboard shortcuts" },
 };
 export const surfaceLists = {
-  notes: { label: "Today's notes" }, cases: { label: "Open cases" }, waiting: { label: "Agents' open panels" }, activity: { label: "Recent activity" },
+  notes: { label: "Notes on the day shown" }, cases: { label: "Open cases" }, waiting: { label: "Agents' open panels" }, activity: { label: "Recent activity" },
 };

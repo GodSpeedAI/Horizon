@@ -119,16 +119,15 @@ async function assertRealContained(rootPath: string, absPath: string, allowMissi
   }
 }
 
+export const LOCAL_ENVIRONMENT = "horizon-local";
+
 /** The folders the operator named for this desk, or else the project they attached during setup. */
 export function configuredDeskRoots(attached?: string): readonly DeskWorkspaceRoot[] {
-  const raw = process.env.HORIZON_WORKSPACE_ROOT?.trim() || attached;
-  if (!raw) return [];
+  const named = process.env.HORIZON_WORKSPACE_ROOT?.trim();
+  // Only the named list is split. The attached project is one folder, whatever characters its name has.
+  const paths = named ? named.split(nodePath.delimiter).map((p) => p.trim()).filter(Boolean) : attached ? [attached] : [];
   const writable = process.env.HORIZON_WORKSPACE_WRITABLE === "1";
-  return raw
-    .split(nodePath.delimiter)
-    .map((p) => p.trim())
-    .filter(Boolean)
-    .map((p) => {
+  return paths.map((p) => {
       const resolved = nodePath.resolve(p);
       return {
         id: "workspace-" + digest(resolved).slice(0, 24),
@@ -209,7 +208,7 @@ export async function serveDeskFiles(
           roots: roots.map((r) => ({
             id: r.id,
             name: r.name,
-            environmentId: "horizon-local",
+            environmentId: LOCAL_ENVIRONMENT,
             rootPath: r.path,
             readOnly: !r.writable,
             capabilities: {

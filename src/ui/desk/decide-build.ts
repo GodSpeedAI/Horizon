@@ -333,7 +333,11 @@ export function buildDecide(input: DecideInput): DecideState {
     return hold ? { ...card, held: { reason: hold.reason, at: hold.at } } : card;
   });
   // Oldest first (a card with no known time goes last of the waiting ones, the soonest to run out first), then the held cards.
-  const due = (c: DecisionCardData): string => /Answer before (\S+)/.exec(c.facts.join("\n"))?.[1] ?? "9999";
+  // By the time itself: as text, a time with a fraction of a second sorts before the same second without one.
+  const due = (c: DecisionCardData): number => {
+    const time = Date.parse(/Answer before (\S+)/.exec(c.facts.join("\n"))?.[1] ?? "");
+    return Number.isNaN(time) ? Number.MAX_SAFE_INTEGER : time;
+  };
   const age = (c: DecisionCardData): string => c.requested_at ?? "9999";
   const waiting = withHolds.filter((c) => c.held === null).sort((a, b) => (age(a) < age(b) ? -1 : age(a) > age(b) ? 1 : due(a) < due(b) ? -1 : due(a) > due(b) ? 1 : a.id < b.id ? -1 : 1));
   

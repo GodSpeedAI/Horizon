@@ -17,6 +17,7 @@ import { usePersonalSurfaces } from "@godspeedai/cognate-ui-astryx/personal-surf
 import { surfaceAnswered } from "@godspeedai/cognate-ui-astryx/surfaces";
 import { surfaceActions, surfaceLists, surfaceParts } from "../../surface-catalog.ts";
 import { surfaceStarters } from "./surface-starters.ts";
+import { askAgent, statusLine } from "./ask-agent.ts";
 import { confirmOffReason } from "./Preview.tsx";
 import type { RemoteIo } from "./RemotePanel.tsx";
 import type { SaveLabel } from "./LabelControl.tsx";
@@ -243,24 +244,16 @@ export function Desk(props: DeskProps): ReactNode {
   };
   const [written, setWritten] = useState<readonly { source: string; text: string }[]>([]), [asking, setAsking] = useState("");
   /** The workshop's agent writes it. No case is opened for how a desk looks. */
-  const askOnce = async (words: string, slow: () => void): Promise<{ state: string; run?: string; text?: string; message?: string } | null> => {
-    const read = (r: Response) => r.json();
-    let answer = await fetch("/desk/ask", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ words }) }).then(read).catch(() => null);
-    for (let n = 0; answer?.state === "writing" && n < 150; n++) {
-      if (n === 20) slow();
-      await new Promise((go) => setTimeout(go, 1500));
-      answer = await fetch(`/desk/ask?run=${encodeURIComponent(answer.run ?? "")}`, { credentials: "same-origin" }).then(read).catch(() => null);
-    }
-    return answer;
-  };
+  const askIds = useRef(new Map<string, string>());
+  const askOnce = (words: string, slow: () => void) => askAgent(words, askIds.current, slow);
   /** What the agent said about things on the canvas, newest first, and whether it is still thinking. */
   const [answers, setAnswers] = useState<readonly { source: string; text: string }[]>([]), [thinking, setThinking] = useState("");
+  const [thinkingLine] = useState(() => statusLine(setThinking));
   const askAboutItems = async (words: string): Promise<void> => {
-    setThinking("An agent is reading these items…");
-    const answer = await askOnce(words, () => setThinking("Still waiting for the agent. You can go on working; the answer opens here.")), text = answer?.text;
+    const say = thinkingLine("An agent is reading these items…");
+    const answer = await askOnce(words, () => say("Still waiting for the agent. You can go on working; the answer opens here.")), text = answer?.text;
     if (text) setAnswers((all) => [{ source: crypto.randomUUID(), text }, ...all]);
-    setThinking(text ? "" : answer?.message ?? "The answer did not arrive. Ask again.");
-    if (!text) setTimeout(() => setThinking(""), 6000);
+    say(text ? "" : answer?.message ?? "The answer did not arrive. Ask again.", !text);
   };
   const askForSurface = async (words: string): Promise<void> => {
     setAskNote("");
@@ -318,8 +311,8 @@ export function Desk(props: DeskProps): ReactNode {
               try { localStorage.setItem("horizon.appearance",e.target.value) } catch { /* Session only */ }
             }}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
           </div>
-          {surfaces.bar}
-          {surfaces.top}
+          {!presenting && surfaces.bar}
+          {!presenting && surfaces.top}
           {compose && data && !data.status.presenting ? <CompositionWorkspace openFile={(path,resource)=>{go("Files");reveal({path,resource})}} fileSelection={excerpt} reveal={passage=>{go("Files");reveal({passage})}} endpoint={{url:"/desk/notebooks",principal:data.status.owner}} semantics={semantics} artifacts={{url:"/desk/artifacts"}} checks={{url:"/desk/claims"}} saveMarkdown={saveDeskMarkdown} scope={"desk:"+data.status.org} onDiscuss={words=>void askAboutItems(words)}
             asking={thinking} proposals={[...answers,...(data.panels?.open??[]).flatMap(panel=>panel.blocks.flatMap(block=>block.kind==="text"?[{source:panel.id+"/"+block.id,text:block.text}]:[]))]}
             sources={[...(data.panels?.open??[]).map(panel=>({id:"panel:"+panel.id,label:panel.title,view:<PanelCard panel={panel} io={io.panels} presenting={data.status.presenting}/>})),...data.notes.map(n=>({id:n.note_id,label:n.body.slice(0,48),view:<button onClick={()=>onLink("note",n.note_id)}>{n.body}</button>}))]}/> : ui.board !== null && io.board ? <CaseBoard key={`${ui.board} ${data?.status.presenting === true}`} caseRef={ui.board} io={io.board} details={ui.selection} connection={ui.connection} onConnection={(view) => dispatch({ type: "connection", view })} onDetails={(id) => dispatch({ type: "select", id })} onLeave={() => { keepPlace(null); dispatch({ type: "board", case_ref: null }); }} /> : view[workView(ui) as Exclude<ViewId, "conversation">]}
@@ -346,7 +339,7 @@ export function Desk(props: DeskProps): ReactNode {
               </div>
             )}
             {selected==="Context" && data && <div className="desk-info">
-              {surfaces.side}
+              {!presenting && surfaces.side}
               <h3>{data.status.openCase?.purpose??"No open case"}</h3><p>{data.status.waiting} waiting · {data.notes.length} notes</p>
               {data.sources.map(line=><p key={line.name}><b>{line.name}</b> · {line.words}</p>)}
               {data.notes.map(n=><button key={n.note_id} onClick={()=>{onLink("note",n.note_id);go("Inspector")}}>{n.body.slice(0,92)}</button>)}

@@ -145,7 +145,9 @@ test("the folder attached in setup is shown to read, and a named folder takes it
   const before = process.env.HORIZON_WORKSPACE_ROOT;
   try {
     delete process.env.HORIZON_WORKSPACE_ROOT;
+    delete process.env.HORIZON_WORKSPACE_WRITABLE;
     expect(configuredDeskRoots()).toEqual([]);
+    expect(configuredDeskRoots(`/srv/a${delimiter}b `).map((r) => r.path)).toEqual([`/srv/a${delimiter}b `]);
     expect(configuredDeskRoots("/srv/work").map((r) => [r.path, r.writable])).toEqual([["/srv/work", false]]);
     process.env.HORIZON_WORKSPACE_ROOT = "/srv/named";
     expect(configuredDeskRoots("/srv/work").map((r) => r.path)).toEqual(["/srv/named"]);

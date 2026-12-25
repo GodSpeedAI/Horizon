@@ -41,6 +41,7 @@ summary { cursor:pointer; } summary::marker { color:var(--muted); }
 .nav [data-list="cases"] button { display:block; height:auto; padding-block:6px; line-height:1.35; }
 .two { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere; }
 .nav [data-list="cases"] button:focus-visible { white-space:normal; overflow:visible; }
+.nav [data-list="cases"] button:focus-visible .two { display:block; overflow:visible; }
 .nav button[aria-current] { background:var(--cg-selected,var(--tint)); font-weight:600; }
 .count { color:var(--muted); font-weight:400; }
 .main { display:flex; flex-direction:column; min-width:0; min-height:0; }
@@ -331,7 +332,7 @@ li[data-cursor="true"]::before { content:"Current item"; position:absolute; widt
 .composer[data-empty] .cv-send { background:var(--cg-surface-sunken); border-color:transparent; color:var(--muted); }
 /* At rest the composer is one line. It opens when it is used, and nothing it says is lost: refusals and notices still show. */
 @media (min-width:60.01rem) {
-  .composer[data-rest]:not(:focus-within) :is(.cv-chips, .cv-foot, .cv-status[role="status"]) { display:none; }
+  .composer[data-rest]:not(:focus-within) :is(.cv-chips, .cv-foot, .cv-status[role="status"]:not([data-notice])) { display:none; }
   .composer[data-rest]:not(:focus-within) .cv-box { padding-block:5px; } .composer[data-rest]:not(:focus-within) .cv-textarea { min-height:0; height:38px !important; padding-block:8px; }
   .composer[data-rest]:not(:focus-within) .cv-send { width:32px; height:32px; min-height:32px; inset-block-end:7px; }
   .desk:has(.composer[data-rest]) .convo .cv-try { display:none; }

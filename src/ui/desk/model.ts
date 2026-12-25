@@ -442,9 +442,8 @@ export function rulebookWords(rules: string): string {
 
 /** How long a card has waited, in words. A card with no known time says so; it is never shown as new. */
 export function ageWords(since: string | null, nowMs: number): string {
-  if (since === null) return "waiting";
-  const ms = nowMs - Date.parse(since);
-  if (!Number.isFinite(ms)) return "waiting";
+  const ms = nowMs - Date.parse(since ?? "");
+  if (!Number.isFinite(ms)) return "waiting, start time not recorded";
   const minutes = Math.max(0, Math.floor(ms / 60_000));
   if (minutes < 1) return "waiting less than a minute";
   if (minutes < 60) return `waiting ${minutes} ${minutes === 1 ? "minute" : "minutes"}`;

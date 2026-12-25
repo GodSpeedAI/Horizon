@@ -5,7 +5,7 @@ import { serveArtifacts } from "@godspeedai/cognate-ui-astryx/artifacts";
 import { serveModel } from "@godspeedai/cognate-domainforge";
 import { claimTools, serveClaims } from "@godspeedai/cognate-realitytrace";
 import { artifactCell } from "./adapters/sea-forge-artifacts.ts";
-import { configuredDeskRoots, serveDeskFiles } from "./desk/workspace-files.ts";
+import { LOCAL_ENVIRONMENT, configuredDeskRoots, serveDeskFiles } from "./desk/workspace-files.ts";
 import { reconcilePending } from "./capabilities/pending-reconcile.ts";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -3113,7 +3113,9 @@ export async function createApplication(
   const claimPorts = (who: { readonly tenant: string; readonly actor: { readonly id: string } }) => ({
     ...claimTools(),
     home: join(dirname(resolve(openedStorePath)), "claims", createHash("sha256").update(JSON.stringify([who.tenant, who.actor.id])).digest("hex").slice(0, 32)),
-    read: async ({ path, rootId }: { readonly path: string; readonly rootId?: string }) => {
+    read: async ({ path, rootId, environmentId }: { readonly path: string; readonly rootId?: string; readonly environmentId?: string }) => {
+      // Only this computer's files are here. A file named on another one must not be answered for by a local namesake.
+      if (environmentId !== undefined && environmentId !== LOCAL_ENVIRONMENT) throw new Error("this file is not on this computer");
       const at = new URL("http://desk/desk/files/read");
       at.searchParams.set("path", path);
       if (rootId) at.searchParams.set("rootId", rootId);
@@ -4904,6 +4906,11 @@ export async function createApplication(
           }
           // A question to the workshop's agent. An agent on the page may not ask another in the person's name.
           const mayAsk = async (): Promise<boolean> => page === null && !(await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id));
+          // Presenting can be turned on while something private is being read, so it is looked at again before the reply leaves.
+          const unlessPresenting = async (reading: Promise<Response>): Promise<Response> => {
+            const reply = await reading;
+            return (await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) ? new Response(null, { status: 403 }) : reply;
+          };
           const answering = async (work: (access: Access) => Promise<WorkshopAnswer>): Promise<Response> => {
             const headers = { "cache-control": "no-store", "x-content-type-options": "nosniff" };
             try {
@@ -4915,15 +4922,16 @@ export async function createApplication(
           };
           if (url.pathname === "/desk/ask" && request.method === "GET") {
             if (!(await mayAsk())) return new Response(null, { status: 403 });
-            return answering((access) => workshopAnswer(access, url.searchParams.get("run") ?? ""));
+            return unlessPresenting(answering((access) => workshopAnswer(access, url.searchParams.get("run") ?? "")));
           }
           if (url.pathname === "/desk/ask" && request.method === "POST") {
             if (!(await mayAsk())) return new Response(null, { status: 403 });
             if (request.headers.get("content-type") !== "application/json") return new Response(null, { status: 415 });
-            const sent = (await boundedJson(request, 64 * 1024)) as { words?: unknown } | null | undefined;
-            const words = sent?.words;
+            const sent = (await boundedJson(request, 64 * 1024)) as { words?: unknown; request?: unknown } | null | undefined;
+            const words = sent?.words, id = sent?.request;
             if (typeof words !== "string" || !words.trim()) return Response.json({ state: "stopped", message: "Say what you want." }, { status: 400 });
-            return answering((access) => askWorkshop(access, words));
+            if (typeof id !== "string" || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) return new Response(null, { status: 400 });
+            return answering((access) => askWorkshop(access, words, id));
           }
           if (url.pathname === "/desk/surfaces" && request.method === "GET") {
             // An agent on the page may not read or change how the person's own interface looks.
@@ -4941,33 +4949,35 @@ export async function createApplication(
           }
           if (url.pathname === "/desk/artifacts" && request.method === "GET") {
             if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
-            return caseKeeper?.operator === undefined ? noArtifactLedger() : serveArtifacts(request, { ask: (body) => artifactCell(caseKeeper!)(body, false) });
+            return caseKeeper?.operator === undefined ? noArtifactLedger() : unlessPresenting(serveArtifacts(request, { ask: (body) => artifactCell(caseKeeper!)(body, false) }));
           }
           if (url.pathname === "/desk/artifacts" && request.method === "POST") {
             if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
             if (caseKeeper?.operator === undefined) return noArtifactLedger();
-            return serveArtifacts(request, {
+            return unlessPresenting(serveArtifacts(request, {
               ask: artifactCell(caseKeeper),
               // Ownership and stage are a person's to change, so each change waits for the code on the terminal.
               confirm: async (operationId, params) => {
                 const waiting = await confirmationGate(runtime.runtime.store, { tenant: caller.tenant, operator: caller.actor.id, operationId, params, now: clock() }, confirmationTerminal());
                 return waiting.ok ? null : awaitingDeskConfirmation(waiting, confirmationPlace());
               },
-            });
+            }));
           }
           if (url.pathname === "/desk/claims" && request.method === "GET") {
             if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
-            return serveClaims(request, claimPorts(caller));
+            return unlessPresenting(serveClaims(request, claimPorts(caller)));
           }
           if (url.pathname === "/desk/claims" && request.method === "POST") {
             if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
-            return serveClaims(request, claimPorts(caller));
+            return unlessPresenting(serveClaims(request, claimPorts(caller)));
           }
           if (url.pathname.startsWith("/desk/files/")) {
             if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) {
               return new Response(null, { status: 403 });
             }
-            return serveDeskFiles(request, url, deskRoots());
+            // A write's reply carries no file content, and refusing it would report a saved file as unsaved.
+            const reply = serveDeskFiles(request, url, deskRoots());
+            return request.method === "GET" ? unlessPresenting(reply) : reply;
           }
           if (url.pathname === "/desk/state.json" && request.method === "GET") {
             const state = await deskState(url.searchParams);

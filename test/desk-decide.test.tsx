@@ -6,7 +6,7 @@ import { START, deskReducer, type Action, type UiState } from "../src/ui/desk/at
 import { buildDecide } from "../src/ui/desk/decide-build.ts";
 import { Desk } from "../src/ui/desk/Desk.tsx";
 import { resolveKey } from "../src/ui/desk/keys.ts";
-import { type DecisionCardData } from "../src/ui/desk/model.ts";
+import { ageWords, type DecisionCardData } from "../src/ui/desk/model.ts";
 import { confirmOffReason } from "../src/ui/desk/Preview.tsx";
 import { fakeCaseKeeper, type FakeKeeper } from "./support/fake-case-keeper.ts";
 import { startDeskApp, type DeskApp } from "./support/desk-app.ts";
@@ -327,4 +327,14 @@ describe("lessons", () => {
     expect((await app.post("/desk/decide", { card_id: card.id, choice: "reject", preview_code: card.preview.code })).status).toBe(200);
     expect((await lessons()).find((l) => l.lesson_id === proposed.lesson_id)!.status).toBe("rejected");
   });
+});
+
+test("cards asked at the same moment are ordered by when they run out, whatever the time's fraction", () => {
+  const cards = cardsFrom([
+    taskRow("later", "sha256:a", { expires_at: "2026-11-09T10:00:00.500Z" }),
+    taskRow("sooner", "sha256:b", { expires_at: "2026-11-09T10:00:00Z" }),
+  ]);
+  expect(cards.map((c) => c.id.includes("sooner"))).toEqual([true, false]);
+  expect(ageWords(null, NOW)).toBe("waiting, start time not recorded");
+  expect(ageWords("not a time", NOW)).toBe("waiting, start time not recorded");
 });

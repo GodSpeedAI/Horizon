@@ -162,3 +162,11 @@ describe("#227 legacy replay with a recording keeper present", () => {
     expect(await caseRowsSnapshot(app)).toBe(before);
   });
 });
+
+test("the view stays marked when the canvas is not drawn because the desk is presenting", () => {
+  const marked = (presenting: boolean) => {
+    const data = deskState();
+    return renderToStaticMarkup(<Nav ui={{ ...START, composing: true }} data={{ ...data, status: { ...data.status, presenting } }} dispatch={() => undefined} />).includes('aria-current="page"');
+  };
+  expect([marked(true), marked(false)]).toEqual([true, false]);
+});

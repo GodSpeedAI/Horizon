@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { installArtifactGate } from "../scripts/artifact-gate.ts";
@@ -27,4 +27,28 @@ test("a policy it cannot extend is left alone, and naming the gate in a comment 
   expect(existsSync(join(cell, "environments"))).toBe(false);
   writeFileSync(policy, "# synthesize-domain-model@3\nrules:\n  - { name: a, verdict: allow }\n");
   expect(installArtifactGate(cell, process.execPath)).toHaveLength(3);
+});
+
+test("a rule for another role does not count, and a failed install leaves no half gate", () => {
+  const cell = mkdtempSync(join(tmpdir(), "hz-gate-")), policy = join(cell, "policy.yaml");
+  const gate = join(cell, "artifacts/gate-profiles/synthesize-domain-model@3.json"), environment = join(cell, "environments/domain_model@1.2.0.yaml");
+  writeFileSync(policy, "rules:\n  - { name: a, verdict: allow, actor_role: service, operation_kind: transition_artifact_stage, gate_profile_ref: synthesize-domain-model@3 }\n");
+  mkdirSync(join(gate, ".."), { recursive: true });
+  writeFileSync(gate, "{}");
+  expect(() => installArtifactGate(cell, process.execPath)).toThrow("immutable");
+  expect(existsSync(environment)).toBe(false);
+  rmSync(gate);
+  chmodSync(policy, 0o400);
+  expect(() => installArtifactGate(cell, process.execPath)).toThrow();
+  expect([existsSync(environment), existsSync(gate)]).toEqual([false, false]);
+  chmodSync(policy, 0o600);
+  expect(installArtifactGate(cell, process.execPath)).toHaveLength(3);
+  expect(readFileSync(policy, "utf8")).toContain("operator-submits-model-v3");
+});
+
+test("another rule under the gate's name is refused, not doubled", () => {
+  const cell = mkdtempSync(join(tmpdir(), "hz-gate-"));
+  writeFileSync(join(cell, "policy.yaml"), "rules:\n  - { name: operator-submits-model-v3, verdict: allow, actor_role: service }\n");
+  expect(() => installArtifactGate(cell, process.execPath)).toThrow("different rule named");
+  expect(existsSync(join(cell, "environments"))).toBe(false);
 });

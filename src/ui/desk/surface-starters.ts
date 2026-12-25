@@ -8,7 +8,7 @@ export const surfaceStarters: readonly PersonalSurface[] = [
     name: "Morning start", purpose: "What waits for you and what you wrote, above everything else", start: "today",
     panels: [
       { title: "Waiting for you", place: "top", blocks: [{ kind: "list", from: "waiting", limit: 4, empty: "No agent is waiting for you." }] },
-      { title: "Today", place: "top", blocks: [{ kind: "facts", rows: [{ label: "Notes", count: "notes" }, { label: "Open cases", count: "cases" }] }, { kind: "buttons", commands: [{ label: "Decide", keys: "Alt+Shift+D", do: "decide" }, { label: "Open the canvas", keys: "Alt+Shift+C", do: "compose" }] }] },
+      { title: "Day shown", place: "top", blocks: [{ kind: "facts", rows: [{ label: "Notes", count: "notes" }, { label: "Open cases", count: "cases" }] }, { kind: "buttons", commands: [{ label: "Decide", keys: "Alt+Shift+D", do: "decide" }, { label: "Open the canvas", keys: "Alt+Shift+C", do: "compose" }] }] },
     ],
   },
 ];
