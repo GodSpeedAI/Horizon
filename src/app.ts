@@ -4892,6 +4892,11 @@ export async function createApplication(
           if (url.pathname === "/desk" && request.method === "GET") return deskPage();
           if (url.pathname === "/desk/app.js" && request.method === "GET") return deskAsset("app.js");
           if (url.pathname === "/desk/app.css" && request.method === "GET") return deskAsset("app.css");
+          // Presenting can be turned on while something private is being read, so it is looked at again before the reply leaves.
+          const unlessPresenting = async (reading: Promise<Response>): Promise<Response> => {
+            const reply = await reading;
+            return (await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) ? new Response(null, { status: 403 }) : reply;
+          };
           if (url.pathname === "/desk/notebooks" && request.method === "GET") {
             if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) {
               return new Response(null, { status: 403 });
@@ -4906,11 +4911,6 @@ export async function createApplication(
           }
           // A question to the workshop's agent. An agent on the page may not ask another in the person's name.
           const mayAsk = async (): Promise<boolean> => page === null && !(await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id));
-          // Presenting can be turned on while something private is being read, so it is looked at again before the reply leaves.
-          const unlessPresenting = async (reading: Promise<Response>): Promise<Response> => {
-            const reply = await reading;
-            return (await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) ? new Response(null, { status: 403 }) : reply;
-          };
           const answering = async (work: (access: Access) => Promise<WorkshopAnswer>): Promise<Response> => {
             const headers = { "cache-control": "no-store", "x-content-type-options": "nosniff" };
             try {
