@@ -63,6 +63,7 @@ const FILES = "src/desk/workspace-files.ts";
 const NOTEBOOKS = "node_modules/@godspeedai/cognate-ui-astryx/src/notebooks.ts";
 const ARTIFACTS = "node_modules/@godspeedai/cognate-ui-astryx/src/artifacts.ts";
 const MODELS = "node_modules/@godspeedai/cognate-domainforge/src/model.ts";
+const AGENT_WORK = "src/adapters/workshop-trajectory.ts";
 const SURFACES = "node_modules/@godspeedai/cognate-ui-astryx/src/personal-surface.ts";
 const CLAIMS = "node_modules/@godspeedai/cognate-realitytrace/src/claims.ts";
 const SERVE_ARTIFACTS = "export async function serveArtifacts";
@@ -198,7 +199,9 @@ const BINDINGS: readonly Binding[] = [
   { operation: "horizon.claim.read", reads: [{ file: CLAIMS, kind: "function", marker: "export async function serveClaims", derived: { id: "id" } }] },
   { operation: "horizon.claim.check", reads: [{ file: CLAIMS, kind: "function", marker: "export async function serveClaims", derived: { claim: "claim", check: "check" } }] },
   { operation: "horizon.ask.read", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/ask" && request.method === "GET"', values: ["url.searchParams"] }] },
-  { operation: "horizon.ask.send", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/ask" && request.method === "POST"', derived: { words: "words" } }] },
+  { operation: "horizon.ask.send", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/ask" && request.method === "POST"', derived: { words: "words", request: "request" } }] },
+  { operation: "horizon.assurance.read", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/assurance"' }] },
+  { operation: "horizon.agent_work.read", reads: [{ file: AGENT_WORK, kind: "function", marker: "export async function agentWork", derived: { id: "id", run: "run", event: "event" } }] },
   { operation: "horizon.interface.read", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/surfaces" && request.method === "GET"' }] },
   { operation: "horizon.interface.save", reads: [{ file: SURFACES, kind: "function", marker: "export async function serveSurfaces", derived: { name: "name", raw: "raw", on: "on", origin: "origin", version: "version" } }] },
   // The artifact and model doors are Cognate's too.

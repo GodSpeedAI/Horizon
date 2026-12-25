@@ -1,6 +1,8 @@
 import { serveNotebooks } from "@godspeedai/cognate-ui-astryx/notebooks";
 import { boundedJson, serveSurfaces } from "@godspeedai/cognate-ui-astryx/surfaces";
 import { askWorkshop, workshopAnswer, type WorkshopAnswer } from "./adapters/workshop-ask.ts";
+import { assurance, type AssuranceAnswer } from "./adapters/workshop-assurance.ts";
+import { agentWork, type AgentWorkAnswer } from "./adapters/workshop-trajectory.ts";
 import { serveArtifacts } from "@godspeedai/cognate-ui-astryx/artifacts";
 import { serveModel } from "@godspeedai/cognate-domainforge";
 import { claimTools, serveClaims } from "@godspeedai/cognate-realitytrace";
@@ -4911,7 +4913,7 @@ export async function createApplication(
           }
           // A question to the workshop's agent. An agent on the page may not ask another in the person's name.
           const mayAsk = async (): Promise<boolean> => page === null && !(await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id));
-          const answering = async (work: (access: Access) => Promise<WorkshopAnswer>): Promise<Response> => {
+          const answering = async (work: (access: Access) => Promise<WorkshopAnswer | AgentWorkAnswer | AssuranceAnswer>): Promise<Response> => {
             const headers = { "cache-control": "no-store", "x-content-type-options": "nosniff" };
             try {
               return Response.json(await work(options.workshop?.() ?? workshopAccess(loaded.config.workshop, caller, clock())), { headers });
@@ -4932,6 +4934,16 @@ export async function createApplication(
             if (typeof words !== "string" || !words.trim()) return Response.json({ state: "stopped", message: "Say what you want." }, { status: 400 });
             if (typeof id !== "string" || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) return new Response(null, { status: 400 });
             return answering((access) => askWorkshop(access, words, id));
+          }
+          if (url.pathname === "/desk/assurance" && request.method === "GET") {
+            // The reasons for a refusal can name private work, so this is refused like the other private reads.
+            if (!(await mayAsk())) return new Response(null, { status: 403 });
+            return unlessPresenting(answering(assurance));
+          }
+          if (url.pathname === "/desk/agent-work" && request.method === "GET") {
+            // What an agent read and wrote can be private, so it is refused like the other private reads.
+            if (!(await mayAsk())) return new Response(null, { status: 403 });
+            return unlessPresenting(answering((access) => agentWork(access, url.searchParams)));
           }
           if (url.pathname === "/desk/surfaces" && request.method === "GET") {
             // An agent on the page may not read or change how the person's own interface looks.

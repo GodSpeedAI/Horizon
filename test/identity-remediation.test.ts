@@ -60,6 +60,7 @@ const BINDING_FILES = [
   "src/capabilities/connections.ts",
   "src/capabilities/disclosure.ts",
   "src/desk/workspace-files.ts",
+  "src/adapters/workshop-trajectory.ts",
 ] as const;
 
 const CONSISTENCY_FILES = [
