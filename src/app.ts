@@ -4896,7 +4896,7 @@ export async function createApplication(
             if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) {
               return new Response(null, { status: 403 });
             }
-            return serveNotebooks(request, runtime.runtime.store, { ...deskWho, scope: "desk:" + caller.tenant });
+            return unlessPresenting(serveNotebooks(request, runtime.runtime.store, { ...deskWho, scope: "desk:" + caller.tenant }));
           }
           if (url.pathname === "/desk/notebooks" && request.method === "POST") {
             if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) {
