@@ -53,14 +53,37 @@ def tail(text, n=1200):
     return (text or "")[-n:]
 
 
+def end_tree(proc):
+    """End a program and everything it started."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+    proc.kill()
+    proc.wait(timeout=30)
+
+
 def run(cmd, timeout=600, **kw):
-    try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, errors="replace", **kw)
-        return p.returncode, (p.stdout or "") + (p.stderr or "")
-    except subprocess.TimeoutExpired:
-        return 124, f"timeout after {timeout}s"
-    except OSError as e:
-        return 127, str(e)
+    # Output goes to a file, not a pipe: a pipe stays open while anything the program started still runs, and on
+    # Windows reading it then outlasts the timeout, so one leftover process held the whole job until its own limit.
+    with tempfile.TemporaryFile() as out:
+        try:
+            proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, start_new_session=os.name != "nt", **kw)
+        except OSError as e:
+            return 127, str(e)
+        try:
+            code, note = proc.wait(timeout=timeout), ""
+        except subprocess.TimeoutExpired:
+            code, note = 124, f"\ntimeout after {timeout}s"
+            try:
+                end_tree(proc)
+            except (OSError, subprocess.TimeoutExpired) as e:
+                note += f"; could not end it: {e}"
+        out.seek(0)
+        return code, out.read().decode(errors="replace") + note
 
 
 def sha256(path):
