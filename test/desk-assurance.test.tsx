@@ -34,6 +34,7 @@ test("the desk shows Workbench's own answer, says what it is not, and passes on 
   const partly = await assurance({ kind: "ready", client: { invoke: async (name: string) => { if (name === "trajectory.chains") throw new Error("busy"); return said as never; } } } as unknown as Access);
   if (partly.state !== "read") throw new Error("not read");
   expect(partly.assurance.work).toBeUndefined(); expect(renderToStaticMarkup(<AssuranceBoard a={partly.assurance} />)).toContain("could not be followed just now");
+  expect(renderToStaticMarkup(<AssuranceBoard a={{ ...partly.assurance, installed: [] }} />)).toContain("could not be followed just now");
   expect(await assurance({ kind: "not_connected", why: "not_set_up", words: "Not set up." })).toEqual({ state: "stopped", message: "Not set up." });
 });
 
