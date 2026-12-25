@@ -243,10 +243,11 @@ export function Desk(props: DeskProps): ReactNode {
   };
   const [written, setWritten] = useState<readonly { source: string; text: string }[]>([]), [asking, setAsking] = useState("");
   /** The workshop's agent writes it. No case is opened for how a desk looks. */
-  const askOnce = async (words: string): Promise<{ state: string; run?: string; text?: string; message?: string } | null> => {
+  const askOnce = async (words: string, slow: () => void): Promise<{ state: string; run?: string; text?: string; message?: string } | null> => {
     const read = (r: Response) => r.json();
     let answer = await fetch("/desk/ask", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ words }) }).then(read).catch(() => null);
     for (let n = 0; answer?.state === "writing" && n < 150; n++) {
+      if (n === 20) slow();
       await new Promise((go) => setTimeout(go, 1500));
       answer = await fetch(`/desk/ask?run=${encodeURIComponent(answer.run ?? "")}`, { credentials: "same-origin" }).then(read).catch(() => null);
     }
@@ -256,7 +257,7 @@ export function Desk(props: DeskProps): ReactNode {
   const [answers, setAnswers] = useState<readonly { source: string; text: string }[]>([]), [thinking, setThinking] = useState("");
   const askAboutItems = async (words: string): Promise<void> => {
     setThinking("An agent is reading these items…");
-    const answer = await askOnce(words), text = answer?.text;
+    const answer = await askOnce(words, () => setThinking("Still waiting for the agent. You can go on working; the answer opens here.")), text = answer?.text;
     if (text) setAnswers((all) => [{ source: crypto.randomUUID(), text }, ...all]);
     setThinking(text ? "" : answer?.message ?? "The answer did not arrive. Ask again.");
     if (!text) setTimeout(() => setThinking(""), 6000);
@@ -265,10 +266,11 @@ export function Desk(props: DeskProps): ReactNode {
     setAskNote("");
     setAsking("An agent is writing your surface. This usually takes less than a minute.");
     const names = { parts: Object.keys(surfaceParts), actions: Object.keys(surfaceActions), lists: Object.keys(surfaceLists) };
-    let answer = await askOnce(words), read = answer?.text ? surfaceAnswered(answer.text, names) : undefined;
+    const slow = () => setAsking("Still waiting for the agent. You can go on working and come back here.");
+    let answer = await askOnce(words, slow), read = answer?.text ? surfaceAnswered(answer.text, names) : undefined;
     if (read?.again) {
       setAsking("The first answer could not be used. The agent is putting it right.");
-      answer = await askOnce(`${words}\n\n${read.again} Your last answer was:\n${read.text.slice(0, 6000)}\n\nAnswer again with the whole surface.`);
+      answer = await askOnce(`${words}\n\n${read.again} Your last answer was:\n${read.text.slice(0, 6000)}\n\nAnswer again with the whole surface.`, slow);
       read = answer?.text ? surfaceAnswered(answer.text, names) : undefined;
     }
     setAsking("");
