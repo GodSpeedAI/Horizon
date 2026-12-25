@@ -59,7 +59,7 @@ export function Nav({ ui, data, dispatch, composing }: { readonly composing?: bo
           {data.cases.slice(0, 12).map((c) => (
             <li key={c.case_ref} {...(isLegacyCase(c) ? { "data-legacy": "true" } : {})}>
               <button type="button" title={c.purpose} onClick={() => dispatch({ type: "select", id: c.case_ref })}>
-                {c.purpose}
+                <span className="two">{c.purpose}</span>
                 {isLegacyCase(c) ? <span className="legacy-case"> — {LEGACY_CASE_WORDS}</span> : null}
               </button>
             </li>

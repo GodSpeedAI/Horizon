@@ -422,8 +422,11 @@ export function caseTitle(summary: string, createdAt: string): string {
   const looksLikePath = /[\\/]|\.(json|ya?ml|toml)\b/i.test(summary) || /^execute plan\b/i.test(summary);
   const text = summary.trim();
   if (text === "" || looksLikePath) return `Case started ${createdAt.slice(0, 10) || "(date not recorded)"}`;
-  return plainWords(text);
+  return plainWords(readable(text));
 }
+
+/** A title carries no digest and no list syntax; the record it came from keeps both. */
+const readable = (text: string): string => text.replace(/ ?\(?sha256:[0-9a-f]{64}\)?/g, "").replace(/\["([^"\]]*)"\]/g, "$1");
 
 /** "local:Yoga7i:testing" is a code; the bar shows the computer's name. Any other organization name is shown as it is. */
 export function orgWords(org: string): string {
@@ -439,9 +442,9 @@ export function rulebookWords(rules: string): string {
 
 /** How long a card has waited, in words. A card with no known time says so; it is never shown as new. */
 export function ageWords(since: string | null, nowMs: number): string {
-  if (since === null) return "waiting (start time not recorded)";
+  if (since === null) return "waiting";
   const ms = nowMs - Date.parse(since);
-  if (!Number.isFinite(ms)) return "waiting (start time not recorded)";
+  if (!Number.isFinite(ms)) return "waiting";
   const minutes = Math.max(0, Math.floor(ms / 60_000));
   if (minutes < 1) return "waiting less than a minute";
   if (minutes < 60) return `waiting ${minutes} ${minutes === 1 ? "minute" : "minutes"}`;

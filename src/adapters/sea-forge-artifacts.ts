@@ -4,5 +4,6 @@ import { seaForgeCall } from "./sea-forge-wire.ts";
 
 export function artifactCell(keeper: Pick<CaseKeeper, "socketPath" | "service" | "operator">): (request: Record<string, unknown>, write: boolean) => Promise<Record<string, unknown>> {
   // A stage change runs its gate's evaluators before it answers, so a change waits longer than a read.
-  return (request, write) => seaForgeCall(keeper.socketPath, { ...request, actor: keeper.service, ...(write ? { on_behalf_of: keeper.operator } : {}) }, write ? 120_000 : 10_000);
+  // Who asks is said here and nowhere else: a read is never made in the operator's name.
+  return (request, write) => seaForgeCall(keeper.socketPath, { ...request, actor: keeper.service, on_behalf_of: write ? keeper.operator : undefined }, write ? 120_000 : 10_000);
 }

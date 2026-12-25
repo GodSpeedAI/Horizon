@@ -14,6 +14,7 @@ import type { SandboxedAppProps } from "../apps/SandboxedApp.tsx";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { workView, type Action, type UiState } from "./attention.ts";
 import { usePersonalSurfaces } from "@godspeedai/cognate-ui-astryx/personal-surfaces";
+import { surfaceAnswered } from "@godspeedai/cognate-ui-astryx/surfaces";
 import { surfaceActions, surfaceLists, surfaceParts } from "../../surface-catalog.ts";
 import { surfaceStarters } from "./surface-starters.ts";
 import { confirmOffReason } from "./Preview.tsx";
@@ -240,6 +241,34 @@ export function Desk(props: DeskProps): ReactNode {
     waiting: (data.panels?.open ?? []).map((p) => ({ id: p.id, label: p.title, open: () => dispatch({ type: "view", view: "conversation" }) })),
     activity: data.activity.map((a) => ({ id: a.id, label: a.text })),
   };
+  const [written, setWritten] = useState<readonly { source: string; text: string }[]>([]), [asking, setAsking] = useState("");
+  /** The workshop's agent writes it. No case is opened for how a desk looks. */
+  const askOnce = async (words: string): Promise<{ state: string; run?: string; text?: string; message?: string } | null> => {
+    const read = (r: Response) => r.json();
+    let answer = await fetch("/desk/surfaces/ask", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ words }) }).then(read).catch(() => null);
+    for (let n = 0; answer?.state === "writing" && n < 150; n++) {
+      await new Promise((go) => setTimeout(go, 1500));
+      answer = await fetch(`/desk/surfaces/ask?run=${encodeURIComponent(answer.run ?? "")}`, { credentials: "same-origin" }).then(read).catch(() => null);
+    }
+    return answer;
+  };
+  const askForSurface = async (words: string): Promise<void> => {
+    setAskNote("");
+    setAsking("An agent is writing your surface. This usually takes less than a minute.");
+    const names = { parts: Object.keys(surfaceParts), actions: Object.keys(surfaceActions), lists: Object.keys(surfaceLists) };
+    let answer = await askOnce(words), read = answer?.text ? surfaceAnswered(answer.text, names) : undefined;
+    if (read?.again) {
+      setAsking("The first answer could not be used. The agent is putting it right.");
+      answer = await askOnce(`${words}\n\n${read.again} Your last answer was:\n${read.text.slice(0, 6000)}\n\nAnswer again with the whole surface.`);
+      read = answer?.text ? surfaceAnswered(answer.text, names) : undefined;
+    }
+    setAsking("");
+    if (!read) return setAskNote(answer?.message ?? "The answer did not arrive. Ask again.");
+    if (read.again) return setAskNote("The agent did not write a surface this desk can use. Ask again in other words.");
+    const text = read.text;
+    setWritten((all) => [...all, { source: `ask-${all.length + 1}`, text }]);
+  };
+  const [askNote, setAskNote] = useState("");
   const surfaces = usePersonalSurfaces({
     endpoint: { url: "/desk/surfaces" },
     host: {
@@ -247,8 +276,9 @@ export function Desk(props: DeskProps): ReactNode {
       actions: Object.fromEntries(Object.entries(surfaceActions).map(([id, { label }]) => [id, { label, run: runs[id as keyof typeof runs] }])),
       lists: Object.fromEntries(Object.entries(surfaceLists).map(([id, { label }]) => [id, { label, items: mine[id as keyof typeof mine] }])),
     },
-    replies: useMemo(() => presenting ? [] : (data?.panels?.open ?? []).flatMap((panel) => panel.blocks.flatMap((block) => block.kind === "text" ? [{ source: panel.id + "/" + block.id, text: block.text }] : [])), [data?.panels?.open, presenting]),
-    onAsk: (words) => ask(words),
+    replies: useMemo(() => presenting ? [] : [...(data?.panels?.open ?? []).flatMap((panel) => panel.blocks.flatMap((block) => block.kind === "text" ? [{ source: panel.id + "/" + block.id, text: block.text }] : [])), ...written], [data?.panels?.open, presenting, written]),
+    onAsk: (words) => void askForSurface(words),
+    asking, told: askNote,
     reading: ".convo",
     starters: surfaceStarters,
   });
@@ -270,7 +300,7 @@ export function Desk(props: DeskProps): ReactNode {
         <main id="main" className="main" aria-label={VIEWS.find((v) => v.id === ui.view)?.label}>
           <div className="cw-switch">
             <span className="cw-tray"><button aria-pressed={!compose} onClick={()=>composing(false)}>Desk</button>
-            <button disabled={data?.status.presenting} aria-pressed={compose} onClick={()=>composing(!compose)}>Canvas</button></span>
+            <button disabled={data?.status.presenting} aria-pressed={compose} onClick={()=>composing(true)}>Canvas</button></span>
             {!visible && <button onClick={()=>show(true)}>Show inspector</button>}
             <select aria-label="Appearance" defaultValue={typeof document==="undefined"?"system":document.documentElement.dataset.theme??"system"} onChange={e=>{
               document.documentElement.dataset.theme=e.target.value

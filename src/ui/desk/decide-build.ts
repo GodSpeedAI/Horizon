@@ -112,7 +112,7 @@ function escalationCard(item: InboxItem, move: WorkspaceMove | undefined): Decis
   return {
     id: `approval:${item.approval_id}`,
     kind: "escalation",
-    title: `Allow "${item.operation_name}" to go ahead?`,
+    title: item.operation_name === "invoke" && item.resource_id.startsWith("tool.") ? `Let the agent use its "${item.resource_id.slice(5)}" tool?` : `Allow "${item.operation_name}" to go ahead?`,
     facts: [`Asked by ${item.requester}`, `On ${item.resource_id}`, `Answer before ${item.expires_at}${item.past_expiry ? " (already past)" : ""}`],
     requested_at: move?.at ?? null,
     preview: preview(body),

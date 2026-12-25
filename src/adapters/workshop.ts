@@ -161,6 +161,10 @@ export interface WorkshopCaller {
   /** Start work under a verified Case Assignment. Absent on a connection that cannot: the
    *  evaluated path then refuses at its start stage instead of falling back silently. */
   startAssignedRun?(request: AssignedRunStart): Promise<Json>;
+  /** Put words to the workshop's own agent, which has no tools for it and can only answer. Answers with the run to look at later. */
+  startAsk?(request: { readonly sessionId: string; readonly workspaceId: string; readonly message: string }): Promise<string>;
+  /** How a run stands, or null when there is none of that name for this caller. */
+  readRun?(runId: string): Promise<{ readonly correlationId: string; readonly status: string; readonly waiting: boolean; readonly text: string; readonly error: string | null } | null>;
   /** The rows of one of the workshop's read models. */
   readRows?(projection: string): Promise<unknown>;
 }
@@ -178,6 +182,16 @@ export function workshopCallerOf(connection: WorkshopConnection, caller?: Caller
   const client = connection.client as unknown as WorkshopCaller;
   return {
     invoke: (capability, input, options) => client.invoke(capability, input, options),
+    ...(caller === undefined ? {} : {
+      startAsk: async ({ sessionId, workspaceId, message }) => (await connection.service.startRun(caller, {
+        agent: "agent.coding", input: { sessionId, workspaceId, message, mode: "read-only", preset: "words" }, idempotencyKey: sessionId, correlationId: `session:${sessionId}`,
+      })).runId,
+      readRun: async (runId) => {
+        const run = await connection.service.getRun(caller, { runId }).catch((error: unknown) => { if ((error as { code?: string }).code === "not_found") return null; throw error; });
+        const text = (run?.output as { text?: unknown } | null | undefined)?.text;
+        return run && { correlationId: run.correlationId, status: run.status, waiting: run.waitingOn.length > 0, text: typeof text === "string" ? text : "", error: run.error };
+      },
+    }),
     ...(caller === undefined ? {} : { readRows: async (name: string) => (await connection.service.readProjection(caller, { name })).rows }),
     startAssignedRun: async (request) => {
       const run = await connection.service.startRun(request.caller, {

@@ -46,7 +46,7 @@ export function Work({ ui, dispatch, saveLabel, startCase, apps }: WorkViewProps
       <GeneratedApps apps={apps} />
       <p className="muted">What is running, how it went, and what it cost. Problems come first.</p>
 
-      <h2>Needs a look first</h2>
+      <h2>Recent work</h2>
       {work.items.length === 0 ? (
         <p className="empty" data-empty>
           {compare.notice ?? "No sessions or cases to show."} Next step: pick another day below, or write a note about what you are working on.
@@ -124,7 +124,7 @@ export function Work({ ui, dispatch, saveLabel, startCase, apps }: WorkViewProps
             <option value="contradicted">only contradicted</option>
           </select>
         </label>
-        <button type="submit">Show</button>
+        <button type="submit">Apply</button>
       </form>
       {compare.notice !== null ? (
         <p role="status" data-notice>

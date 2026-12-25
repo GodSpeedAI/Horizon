@@ -1,5 +1,6 @@
 import { serveNotebooks } from "@godspeedai/cognate-ui-astryx/notebooks";
-import { serveSurfaces } from "@godspeedai/cognate-ui-astryx/surfaces";
+import { boundedJson, serveSurfaces } from "@godspeedai/cognate-ui-astryx/surfaces";
+import { askForSurface, surfaceAnswer } from "./adapters/workshop-surface.ts";
 import { serveArtifacts } from "@godspeedai/cognate-ui-astryx/artifacts";
 import { serveModel } from "@godspeedai/cognate-domainforge";
 import { claimTools, serveClaims } from "@godspeedai/cognate-realitytrace";
@@ -3117,9 +3118,11 @@ export async function createApplication(
       at.searchParams.set("path", path);
       if (rootId) at.searchParams.set("rootId", rootId);
       const reply = await serveDeskFiles(new Request(at), at, deskRoots());
+      if (reply.status === 404) return null;
       const file = reply.ok ? ((await reply.json()) as { text?: string; truncated?: boolean }) : null;
-      // Half a file cannot show that words are missing from it.
-      return typeof file?.text === "string" && !file.truncated ? file.text : null;
+      // Half a file cannot show that words are missing from it, and it is not a missing file either.
+      if (typeof file?.text !== "string" || file.truncated !== false) throw new Error("this file cannot be read whole");
+      return file.text;
     },
   });
   async function deskAsset(name: "app.js" | "app.css"): Promise<Response> {
@@ -4899,6 +4902,20 @@ export async function createApplication(
             }
             return serveNotebooks(request, runtime.runtime.store, { ...deskWho, scope: "desk:" + caller.tenant });
           }
+          if (url.pathname === "/desk/surfaces/ask" && (request.method === "GET" || request.method === "POST")) {
+            if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
+            const access = options.workshop?.() ?? workshopAccess(loaded.config.workshop, caller, clock()), headers = { "cache-control": "no-store", "x-content-type-options": "nosniff" };
+            try {
+              if (request.method === "GET") return Response.json(await surfaceAnswer(access, url.searchParams.get("run") ?? ""), { headers });
+              if (request.headers.get("content-type") !== "application/json") return new Response(null, { status: 415, headers });
+              const sent = (await boundedJson(request, 64 * 1024)) as { words?: unknown } | null | undefined;
+              if (typeof sent?.words !== "string" || !sent.words.trim()) return Response.json({ state: "stopped", message: "Say what you want." }, { status: 400, headers });
+              return Response.json(await askForSurface(access, sent.words), { headers });
+            } catch (error) {
+              console.warn("[surface]", error instanceof Error ? error.message : error);
+              return Response.json({ state: "stopped", message: "Workbench did not answer. Ask again in a moment." }, { status: 502, headers });
+            }
+          }
           if (url.pathname === "/desk/surfaces" && request.method === "GET") {
             // An agent on the page may not read or change how the person's own interface looks.
             if (page !== null) return new Response(null, { status: 403 });
@@ -4915,7 +4932,7 @@ export async function createApplication(
           }
           if (url.pathname === "/desk/artifacts" && request.method === "GET") {
             if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
-            return caseKeeper?.operator === undefined ? noArtifactLedger() : serveArtifacts(request, { ask: artifactCell(caseKeeper) });
+            return caseKeeper?.operator === undefined ? noArtifactLedger() : serveArtifacts(request, { ask: (body) => artifactCell(caseKeeper!)(body, false) });
           }
           if (url.pathname === "/desk/artifacts" && request.method === "POST") {
             if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
