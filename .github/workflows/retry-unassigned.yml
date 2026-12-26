@@ -6,6 +6,13 @@ on:
   workflow_run:
     workflows: ["Desktop", "Release (desktop)"]
     types: [completed]
+  # A release that the release PR's workflow started asks for itself, see `retry` in release-desktop.yml.
+  workflow_dispatch:
+    inputs:
+      run:
+        description: The run to look at
+        required: true
+        type: string
 
 permissions: {}
 
@@ -14,4 +21,6 @@ jobs:
     permissions:
       actions: write
       checks: read
-    uses: GodSpeedAI/SEA-Forge/.github/workflows/retry-unassigned.yml@0fd7277aa49ffd94d12eff97c02cac9cb8aa13aa
+    uses: GodSpeedAI/SEA-Forge/.github/workflows/retry-unassigned.yml@0ea5b67c7b701031ee949afcd401f342959ddba7
+    with:
+      run: ${{ inputs.run }}

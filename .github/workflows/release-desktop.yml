@@ -221,3 +221,22 @@ jobs:
             echo "Never move or re-point the \`${TAG}\` tag. Re-run this workflow from the tag (idempotent: assets upload with --clobber, an existing release is reused)."
             echo "If a platform job failed, fix it on main and cut a NEW release; a tag whose commit cannot be qualified is not published."
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # GitHub tells no other workflow that this run has ended when a workflow's own token started it, as release-please.yml
+  # does. So it asks for itself: jobs that got no machine are started again, and nothing else is.
+  retry:
+    name: ask for jobs that got no machine
+    needs: [validate, desktop, publish]
+    if: >-
+      always() && github.actor == 'github-actions[bot]'
+      && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.run_id }}
+          MAIN: ${{ github.event.repository.default_branch }}
+        run: gh workflow run retry-unassigned.yml --repo "$GITHUB_REPOSITORY" --ref "$MAIN" -f run="$RUN"
