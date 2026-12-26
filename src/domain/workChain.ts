@@ -33,6 +33,10 @@ export function chainFaults(chain: SharedChain): string[] {
   const { stages, authorities, effects } = chain, faults: string[] = [];
   if (stages.length !== CHAIN.length || CHAIN.some((part, i) => stages[i]!.stage !== part || stages[i]!.meaning_owner !== OWNERS[part])) return ["Its five parts are not the ones it must have."];
 
+  // What came over the wire only claims this shape, and a reference that names nothing is none.
+  const named = (r: unknown): boolean => typeof r === "object" && r !== null && typeof (r as Ref).ref === "string" && (r as Ref).ref.trim() !== "";
+  if (!stages.every((s) => Array.isArray(s.refs) && s.refs.every(named))) return ["One of its references names no record."];
+
   let above = workDigest(chain.work_ref);
   for (const { digest: said, ...stage } of stages) {
     if (said !== stageDigest(above, stage)) faults.push(`The fingerprint of its ${stage.stage} does not match.`);
