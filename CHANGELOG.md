@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/GodSpeedAI/Horizon/compare/horizon-v0.6.1...horizon-v0.7.0) (2026-12-26)
+
+
+### Features
+
+* **desk:** describe, check, change and run an organization ([#151](https://github.com/GodSpeedAI/Horizon/issues/151)) ([5755b86](https://github.com/GodSpeedAI/Horizon/commit/5755b86f09764823c383c850213a8a6783f387b6))
+
 ## [0.6.1](https://github.com/GodSpeedAI/Horizon/compare/horizon-v0.6.0...horizon-v0.6.1) (2026-12-26)
 
 
