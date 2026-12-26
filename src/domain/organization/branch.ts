@@ -20,9 +20,15 @@ const safe = (text: string): string => { if (/["\\\n\r]/.test(text) || text.leng
 /** Every step of the file: where its block starts and ends. */
 function blocks(source: string): Map<string, { readonly start: number; readonly end: number; readonly text: string }> {
   const found = new Map<string, { start: number; end: number; text: string }>();
-  for (const m of source.matchAll(/^flow "[^"\n]*"\n(?:[ \t]+[^\n]*\n)*?[ \t]+from "[^"\n]*" to "[^"\n]*"(?:\n[ \t]+quantity [^\n]*)?/gm)) {
-    const id = /@interaction "([^"]+)"/.exec(m[0])?.[1];
-    if (id) found.set(id, { start: m.index, end: m.index + m[0].length, text: m[0] });
+  const lines = source.split("\n");
+  for (let at = 0, n = 0; n < lines.length; at += lines[n]!.length + 1, n += 1) {
+    if (!lines[n]!.startsWith('flow "')) continue;
+    let last = n + 1;
+    while (last < lines.length && /^[ \t]+\S/.test(lines[last]!) && !/^[ \t]+from "/.test(lines[last]!)) last += 1;
+    if (!/^[ \t]+from "[^"]*" to "[^"]*"/.test(lines[last] ?? "")) continue;
+    if (/^[ \t]+quantity /.test(lines[last + 1] ?? "")) last += 1;
+    const text = lines.slice(n, last + 1).join("\n"), id = /@interaction "([^"]+)"/.exec(text)?.[1];
+    if (id) found.set(id, { start: at, end: at + text.length, text });
   }
   return found;
 }

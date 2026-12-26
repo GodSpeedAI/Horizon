@@ -16,5 +16,6 @@ export function howLong(minutes: number): string {
 }
 export const amount = (value: number, unit: "minutes" | "count" | "share"): string => (!Number.isFinite(value) ? "–" : unit === "minutes" ? howLong(value) : unit === "share" ? `${(value * 100).toFixed(1)}%` : value.toFixed(Math.abs(value) < 10 ? 2 : 0));
 export const BASIS = { declared: "Your documents say so", inferred: "Read between the lines", unknown: "Nobody has established this" } as const;
-export const condition = (when: string): string => when.replace(/_/g, " ").replace(/!=/, "is not").replace(/<=/, "is at most").replace(/>=/, "is at least").replace(/=/, "is").replace(/</, "is below").replace(/>/, "is above");
+const SAID: Readonly<Record<string, string>> = { "!=": "is not", "<=": "is at most", ">=": "is at least", "=": "is", "<": "is below", ">": "is above" };
+export const condition = (when: string): string => when.replace(/_/g, " ").replace(/[!<>]=|[=<>]/g, (op) => SAID[op]!);
 export const sourceName = (source: string): string => (source.startsWith("RULING#") ? "Your ruling" : source.startsWith("PROPOSAL#") ? "A proposed change" : source.replace("#", ", clause "));

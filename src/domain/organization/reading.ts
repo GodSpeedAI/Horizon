@@ -4,6 +4,7 @@
  * stands in the clause it cites, and so whether a statement is declared, inferred or unknown.
  */
 import { groupBy, squash, type Clause } from "./clauses.ts";
+import { oneComparison } from "./manifest.ts";
 
 export type Basis = "declared" | "inferred" | "unknown";
 export type StepKind = "intake" | "work" | "review" | "decision" | "settlement";
@@ -82,8 +83,7 @@ export type Change =
   | { readonly do: "note" };
 
 const VAGUE = /\b(as appropriate|as needed|where necessary|when necessary|in a timely manner|timely|promptly|adequate(?:ly)?|reasonable|sufficient(?:ly)?|if possible|as soon as possible)\b/i;
-/** A step may ask one thing about a case. "A or B" would be compared as one word and never be met, so it is not let through. */
-const oneComparison = (when: string): boolean => /^\s*[A-Za-z]\w*\s*(!=|<=|>=|=|<|>)\s*[^=<>!]*[^=<>!\s]\s*$/.test(when) && !/\b(?:or|and)\b/i.test(when);
+/** The single comparisons in a condition that asks several things. */
 const partsOf = (when: string): readonly string[] => {
   const m = /^\s*([A-Za-z]\w*)\s*(!=|<=|>=|=|<|>)\s*(.+)$/.exec(when);
   return m ? m[3]!.split(/\s+(?:or|and)\s+|,\s*/i).map((v) => (/[=<>]/.test(v) ? v.trim() : `${m[1]} ${m[2]} ${v.trim()}`)).filter(oneComparison) : [];

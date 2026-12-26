@@ -56,7 +56,7 @@ export function readByRules(clauses: readonly Clause[]): RulesReading {
   const push = (c: Clause, who: string | null, does: string, when: string | null, extra: Partial<StepRead> = {}): void => {
     const limit = minutesIn(does), evidence = /\b(?:and records?|recording|with|using) (.+?)(?: within .+)?$/i.exec(does)?.[1] ?? null;
     const person = /\bin person\b|\bpersonally\b|\bshall not be delegated\b/i.test(does);
-    const duty = does.replace(/ (?:and|with|using) .+$/i, "").replace(LIMIT, "").replace(/\b(?:in person|personally)\b/gi, "").replace(/\s+(?:after|once|before) .+$/i, "").replace(/ {2,}/g, " ").trim();
+    const duty = does.split(/ (?:and|with|using|after|once|before) /i)[0]!.replace(LIMIT, "").split(/\b(?:in person|personally)\b/i).join(" ").replace(/ {2,}/g, " ").trim();
     const twin = steps.find((s) => sameDuty(s.does, duty));
     steps.push({ id: twin?.id ?? stepId(duty), role: who, does: twin?.does ?? duty, result: twin?.result ?? (pascal(words(duty).slice(1).join(" ")) || pascal(duty)), kind: kindOf(duty), after: [], reviews: null, when, requires_person: person, within_minutes: limit, evidence, assumed: null, cites: cite(c), ...extra });
   };

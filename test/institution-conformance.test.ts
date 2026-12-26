@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { holds, type EventMap, type Facts, type Institution } from "../src/domain/organization/manifest.ts";
 import { envelopesOf, observe, readEvents } from "../src/domain/organization/observe.ts";
 
-const PIN = "eb3950d807045cb36524f8092627856a4564c6f862406523ed0689f8d706cfce"; // The same value stands in every repository's test.
+const PIN = "9c6ee8b0c2ebfaa7e35358f7365b99d271d15391e5317475aaa9215a3d41aeb0"; // The same value stands in every repository's test.
 const file = (name: string): string => readFileSync(join(import.meta.dir, "fixtures/institution-conformance", name), "utf8");
 const sha = (text: string): string => createHash("sha256").update(text).digest("hex");
 interface Readings {

@@ -23,6 +23,9 @@ export interface EventMap {
 
 export type Facts = Readonly<Record<string, string | number | boolean>>;
 const decimal = (text: string): number | null => (/^[+-]?\d+(\.\d+)?$/.test(text) ? Number(text) : null);
+/** The one form a condition may take. The value is one word or a text in quotes; `risk = low and urgent` asks two things. */
+const CONDITION = /^\s*([A-Za-z]\w*)\s*(!=|<=|>=|=|<|>)\s*("[^"'=<>!]*[^"'=<>!\s][^"'=<>!]*"|'[^"'=<>!]*[^"'=<>!\s][^"'=<>!]*'|[^\s"'=<>!]+)\s*$/;
+export const oneComparison = (when: string): boolean => CONDITION.test(when);
 /**
  * Whether a step applies to a case, as DomainForge defines it (its institution projection, "What a condition means"). The
  * shared fixture under test/fixtures/institution-conformance holds every component to the same answers. A fact that is
@@ -30,9 +33,10 @@ const decimal = (text: string): number | null => (/^[+-]?\d+(\.\d+)?$/.test(text
  */
 export function holds(when: string | null, facts: Facts): boolean | "unknown" {
   if (when === null) return true;
-  const m = /^\s*([A-Za-z]\w*)\s*(!=|<=|>=|=|<|>)\s*([^=<>!]*[^=<>!\s])\s*$/.exec(when);
+  const m = CONDITION.exec(when);
   if (!m) return "unknown";
-  const have = Object.hasOwn(facts, m[1]!) ? String(facts[m[1]!]).trim() : "", want = m[3]!.replace(/^(["'])(.*)\1$/, "$2").trim(), a = decimal(have), b = decimal(want);
+  const fact = Object.hasOwn(facts, m[1]!) ? facts[m[1]!] : "", have = String(fact).trim(), want = m[3]!.replace(/^(["'])(.*)\1$/, "$2").trim();
+  const a = typeof fact === "number" ? fact : decimal(have), b = decimal(want);
   if (have === "") return "unknown";
   if (m[2] === "=" || m[2] === "!=") return (a !== null && b !== null ? a === b : have.toLowerCase() === want.toLowerCase()) === (m[2] === "=");
   if (a === null || b === null) return "unknown";

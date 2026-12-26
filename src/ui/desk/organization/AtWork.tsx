@@ -31,7 +31,7 @@ export function AtWork({ o, say, onOrganization }: { readonly o: OrganizationVie
     return true;
   };
   const open = work?.institutions.find((i) => i.institution.institutionId === chosen) ?? work?.institutions.find((i) => i.institution.status !== "retired") ?? null;
-  const moving = open?.cases.some((c) => c.status === "running" && !c.ready) ?? false;
+  const moving = open?.cases.some((c) => !c.ready && (c.status === "running" || c.steps.some((s) => s.status === "working"))) ?? false;
   useEffect(() => { if (!moving) return; const timer = setInterval(() => void load(), 5000); return () => clearInterval(timer); }, [moving, load]);
   if (lost) return <div className="org-first"><p>{lost}</p><button type="button" onClick={() => void load()}>Try again</button></div>;
   if (!work) return <p className="empty">Asking Workbench…</p>;

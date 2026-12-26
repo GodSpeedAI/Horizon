@@ -59,6 +59,8 @@ const BINDING_FILES = [
   "src/capabilities/arrangement.ts",
   "src/capabilities/connections.ts",
   "src/capabilities/disclosure.ts",
+  "src/capabilities/organization.ts",
+  "src/capabilities/organization-work.ts",
   "src/desk/workspace-files.ts",
   "src/adapters/workshop-trajectory.ts",
 ] as const;

@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Edit } from "../../../domain/organization/branch.ts";
-import type { Institution, Interaction } from "../../../domain/organization/manifest.ts";
+import { oneComparison, type Institution, type Interaction } from "../../../domain/organization/manifest.ts";
 import { MEASURES, type Compared, type Measure, type Scenario } from "../../../domain/organization/simulate.ts";
 import { ask, change, readWithAgent, type Listed, type OrganizationView } from "../organization/client.ts";
 import { AtWork } from "../organization/AtWork.tsx";
@@ -238,6 +238,7 @@ function Alternatives({ o, base, busy, act, step, setStep }: { readonly o: Organ
   );
 }
 
+const GUESS = "least usual most".split(" ");
 const DOES = [["performed_by", "is done by"], ["after", "waits for"], ["when", "only when"], ["within", "is allowed (minutes)"], ["remove", "is left out"]] as const;
 function Draw({ base, busy, act }: { readonly base: Institution; readonly busy: boolean; readonly act: Act }): ReactNode {
   const [title, setTitle] = useState(""), [why, setWhy] = useState(""), [edits, setEdits] = useState<readonly { readonly edit: Edit; readonly words: string }[]>([]);
@@ -248,7 +249,7 @@ function Draw({ base, busy, act }: { readonly base: Institution; readonly busy: 
     if (does === "remove") return { edit: { do: "remove", step }, words: say };
     if (does === "performed_by") return value ? { edit: { do: "set", step, field: "performed_by", value }, words: `${say} ${personName(value)}` } : null;
     if (does === "after") return { edit: { do: "after", step, after: value ? [value] : [] }, words: `${say} ${value ? readable(value).toLowerCase() : "nothing"}` };
-    if (does === "when") { const v = value.trim(); return !v ? { edit: { do: "set", step, field: "when", value: null }, words: `${readable(step)} always happens` } : /^\w+ *(=|!=|<|>|<=|>=) *[\w. -]+$/.test(v) ? { edit: { do: "set", step, field: "when", value: v }, words: `${say} ${condition(v)}` } : null; }
+    if (does === "when") { const v = value.trim(); return !v ? { edit: { do: "set", step, field: "when", value: null }, words: `${readable(step)} always happens` } : oneComparison(v) ? { edit: { do: "set", step, field: "when", value: v }, words: `${say} ${condition(v)}` } : null; }
     return Number(value) > 0 ? { edit: { do: "within", step, minutes: Number(value) }, words: `${say} ${value}` } : null;
   };
   const next = made();
@@ -278,7 +279,7 @@ function Draw({ base, busy, act }: { readonly base: Institution; readonly busy: 
 /** A step the organization does not have today. */
 function NewStep({ base, add }: { readonly base: Institution; readonly add: (x: { readonly edit: Edit; readonly words: string }) => void }): ReactNode {
   const none = { name: "", role: "", after: "", reviews: "", when: "", decides: false }, [n, set] = useState(none), id = n.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40), when = n.when.trim();
-  const good = id !== "" && n.role !== "" && (when === "" || /^\w+ *(=|!=|<|>|<=|>=) *[\w. -]+$/.test(when)), steps = base.interactions.map((i) => <option key={i.id} value={i.id}>{readable(i.id)}</option>);
+  const good = id !== "" && n.role !== "" && (when === "" || oneComparison(when)), steps = base.interactions.map((i) => <option key={i.id} value={i.id}>{readable(i.id)}</option>);
   return (
     <details><summary>Add a new step</summary><div className="org-edit">
       <input aria-label="New step" placeholder="Settle low risk" maxLength={60} value={n.name} onChange={(e) => set({ ...n, name: e.target.value })} />
@@ -308,7 +309,7 @@ function Trials({ o, base, busy, act }: { readonly o: OrganizationView; readonly
         <div className="org-numbers">
           <p>A new case about every {num("Minutes between cases", s.arrivals.kind === "random" ? s.arrivals.every_minutes : 240, (n) => n > 0 && put({ arrivals: { kind: "random", every_minutes: n } }), { min: 1 })} working minutes, for {num("Working days", kept.minutes / 480, (n) => n > 0 && put({ minutes: n * 480 }), { min: 1, max: 2000 })} working days, {num("Repeats", kept.runs, (n) => n >= 2 && n <= 200 && put({ runs: Math.round(n) }), { min: 2, max: 200 })} times over.</p>
           {Object.entries(kept.facts).map(([fact, values]) => { const [first, second] = Object.keys(values); return first && second && <p key={fact}>{readable(fact)} is {first.replace(/_/g, " ")} in {num(`Share where ${fact} is ${first}`, Math.round(values[first]! * 100), (n) => n <= 100 && put({ facts: { ...kept.facts, [fact]: { [first]: n / 100, [second]: 1 - n / 100 } } }), { max: 100 })} of 100 cases.</p>; })}
-          <table><thead><tr><th>Step</th><th>Least</th><th>Usual</th><th>Most</th><th>Goes wrong, of 100</th><th>Notices, of 100</th></tr></thead><tbody>{all.map((i) => { const n = kept.steps[i.id]!, set = (c: Partial<typeof n>): void => put({ steps: { ...kept.steps, [i.id]: { ...n, ...c } } }); return <tr key={i.id}><th scope="row">{readable(i.id)}</th>{([0, 1, 2] as const).map((k) => <td key={k}>{num(`${readable(i.id)}: ${["least", "usual", "most"][k]} minutes`, n.minutes[k], (v) => { const m: [number, number, number] = [...n.minutes]; m[k] = v; set({ minutes: m }); })}</td>)}<td>{!i.reviews && num(`${readable(i.id)}: goes wrong`, Math.round((n.wrong ?? 0) * 100), (v) => v <= 100 && set({ wrong: v / 100 }), { max: 100 })}</td><td>{i.reviews && num(`${readable(i.id)}: notices`, Math.round((n.notices ?? 0) * 100), (v) => v <= 100 && set({ notices: v / 100 }), { max: 100 })}</td></tr>; })}</tbody></table>
+          <table><thead><tr><th>Step</th><th>Least</th><th>Usual</th><th>Most</th><th>Goes wrong, of 100</th><th>Notices, of 100</th></tr></thead><tbody>{all.map((i) => { const n = kept.steps[i.id]!, set = (c: Partial<typeof n>): void => put({ steps: { ...kept.steps, [i.id]: { ...n, ...c } } }); return <tr key={i.id}><th scope="row">{readable(i.id)}</th>{n.minutes.map((now, k) => <td key={k}>{num(`${readable(i.id)}: ${GUESS[k]} minutes`, now, (v) => set({ minutes: Object.assign(n.minutes.slice(), { [k]: v }) as unknown as typeof n.minutes }))}</td>)}<td>{!i.reviews && num(`${readable(i.id)}: goes wrong`, Math.round((n.wrong ?? 0) * 100), (v) => v <= 100 && set({ wrong: v / 100 }), { max: 100 })}</td><td>{i.reviews && num(`${readable(i.id)}: notices`, Math.round((n.notices ?? 0) * 100), (v) => v <= 100 && set({ notices: v / 100 }), { max: 100 })}</td></tr>; })}</tbody></table>
           <table><thead><tr><th>Role</th><th>People</th></tr></thead><tbody>{Object.entries(kept.people).map(([role, n]) => <tr key={role}><th scope="row">{personName(role)}</th><td>{num(`People who are ${personName(role)}`, n, (v) => put({ people: { ...kept.people, [role]: Math.round(v) } }))}</td></tr>)}</tbody></table>
         </div>
       </details>

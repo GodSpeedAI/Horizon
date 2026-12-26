@@ -1,6 +1,6 @@
 # Organization
 
-The Organization view turns written procedures into a model you can approve, compare with what happened, change on paper and put to work. Open it from the desk's sidebar, or press 6.
+The Organization view turns written procedures into a model you can approve, compare with what happened, change on paper and put to work. Open it from the desk's sidebar, or press Ctrl+6.
 
 ## What it needs
 
