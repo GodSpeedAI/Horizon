@@ -1054,6 +1054,7 @@ schemas:
       - { name: branches, type: string_array, optional: true }
       - { name: system, type: string, optional: true }
       - { name: text, type: string, optional: true }
+      - { name: also, type: array, optional: true }
       - { name: scenario, type: object, optional: true }
     rule: >-
       `op` is one of create, reading, rule, approve, branch, adopt, drop, observe and try. Every change after
@@ -1079,6 +1080,7 @@ schemas:
       - { name: decision, type: string, optional: true }
       - { name: note, type: string, optional: true }
       - { name: expected_rev, type: integer, optional: true }
+      - { name: also, type: array, optional: true }
     rule: >-
       `op` is one of propose, activate, rebind, open, decide, advance, retire and records. All but propose name
       an institution made from the organization `id`. The body's exact form is `WorkInput`.
