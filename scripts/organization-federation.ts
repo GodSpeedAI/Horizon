@@ -137,7 +137,7 @@ try {
   const facts = (instructions: string) => ({ substrate: "program", participant: "facts.present", instructions }), expert = (participant: string, instructions = "Answer in at most six short sentences.") => ({ substrate: "expert", participant, instructions }), person = (participant = PERSON) => ({ substrate: "person", participant, instructions: "" });
   const approveModel = async (name: string): Promise<void> => {
     const text = readFileSync(join(CHARTERS, `${name}.md`), "utf8");
-    const o = (await taken(post("", { op: "create", title: `GodSpeed AI ${name}`, namespace: `godspeed-${name}`, origin: "designed", synthetic: false, documents: [{ id: name.toUpperCase(), title: `${name}.md`, text }] }), `create ${name}`)).organization!;
+    const o = (await taken(post("", { op: "create", title: `GodSpeed AI ${name}`, namespace: `godspeed-${name}`, origin: "existing", synthetic: false, documents: [{ id: name.toUpperCase(), title: `${name}.md`, text }] }), `create ${name}`)).organization!;
     must(o.draft.compiled.state === "compiled" && o.draft.state === "ready", `${name} is not ready: ${JSON.stringify(o.questions.filter((q) => q.blocks).map((q) => q.words))}`);
     const { world_ref } = o.draft.compiled.institution;
     org[name] = (await approving(() => post("", { id: o.id, expected_rev: o.rev, op: "approve", world_ref }), `approve ${name}`)).organization!;

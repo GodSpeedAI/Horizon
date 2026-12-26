@@ -92,7 +92,7 @@ export const WorkInput = z.discriminatedUnion("op", [
   z.object({ op: z.literal("resource"), ...inst, resource: resourceName, amount: whole(0, 1_000_000), why: text.max(300) }).strict(),
   z.object({ op: z.literal("improve"), ...inst, expected_rev: whole(0, 1_000_000_000) }).strict(),
   z.object({ op: z.literal("open"), ...inst, text: text.max(8000), facts, done_when: z.array(text.max(500)).max(12) }).strict(),
-  z.object({ op: z.literal("decide"), ...inst, case: ref, step: ref, decision: z.enum(["do", "skip", "holds", "fails", "done", "refused"]), note: z.string().trim().max(4000), digest: ref.optional() }).strict(),
+  z.object({ op: z.literal("decide"), ...inst, case: ref, step: ref, decision: z.enum(["do", "skip", "holds", "fails", "done", "refused"]), note: z.string().trim().max(4000), digest: ref }).strict(),
   z.object({ op: z.literal("advance"), ...inst, case: ref, facts }).strict(), z.object({ op: z.literal("retire"), ...inst }).strict(), z.object({ op: z.literal("records"), ...inst, expected_rev: z.number().int().min(0), /** What another system recorded about the same cases. */ also: z.array(z.object(LOG).strict()).max(4).optional() }).strict(),
 ]);
 
@@ -269,7 +269,7 @@ export async function changeWork(ports: OrganizationPorts, access: Access, input
     }
     case "rebind": await call(access, "institution.rebind", { ...which, role: body.binding.role, expectedRevision: body.expected_revision, binding: body.binding }, true); break;
     case "open": await call(access, "institution.open_case", { ...which, text: body.text, facts: body.facts, ...(body.done_when.length ? { doneWhen: body.done_when } : {}) }, true); break;
-    case "decide": await call(access, "institution.decide", { ...which, caseId: body.case, interaction: body.step, decision: body.decision, ...(body.note ? { note: body.note } : {}), ...(body.digest ? { expectedDigest: body.digest } : {}) }, true); break;
+    case "decide": await call(access, "institution.decide", { ...which, caseId: body.case, interaction: body.step, decision: body.decision, ...(body.note ? { note: body.note } : {}), expectedDigest: body.digest }, true); break;
     case "advance": await call(access, "institution.advance", { ...which, caseId: body.case, facts: body.facts }, true); break;
     case "retire": await call(access, "institution.retire", which, true); break;
     case "improve": {

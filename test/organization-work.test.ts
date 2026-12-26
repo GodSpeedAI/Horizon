@@ -63,7 +63,7 @@ describe("an approved organization at work", () => {
       expect((w.asked[0]!.input.manifest as Institution).world_ref).toBe(mine);
       expect(said.work.institutions.map((i) => i.institution.institutionId)).toEqual(["i-1"]);
       expect(w.asked.filter((a) => a.capability === "institution.read").map((a) => a.input.institutionId)).toEqual(["i-1"]);
-      for (const body of [{ op: "retire" }, { op: "activate", digest: "d1" }, { op: "open", text: "x", facts: {}, done_when: [] }, { op: "decide", case: "c", step: "draft-finding", decision: "done", note: "" }])
+      for (const body of [{ op: "retire" }, { op: "activate", digest: "d1" }, { op: "open", text: "x", facts: {}, done_when: [] }, { op: "decide", case: "c", step: "draft-finding", decision: "done", note: "", digest: "d1" }])
         await expect(changeWork(s.ports, w.access, { id: o.id, institution: "i-2", ...body })).rejects.toThrow(/no such working copy/);
       expect(wrote(w.asked)).toEqual(["institution.propose"]);
     } finally { s.clean(); }
