@@ -54,6 +54,7 @@ contract), `behavioral/` (behavioral IR + proof report), `donors.md` (provenance
 | Page | Purpose | Type |
 | --- | --- | --- |
 | [how-to.md](how-to.md) | Run, test, verify frozen artifacts, extend (block types, operations, capabilities, projections, debugger ops), regenerate artifacts | How-to |
+| [organization.md](organization.md) | The Organization view: documents to an approved model, records beside it, alternatives, putting it to work | How-to |
 
 ## Look something up
 

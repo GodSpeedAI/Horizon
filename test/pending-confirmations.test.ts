@@ -20,7 +20,6 @@ import {
   summon,
   type CodeOutput,
 } from "../src/capabilities/pending-confirmations.ts";
-import { runConfirm, type ConfirmIO } from "../src/capabilities/confirm-command.ts";
 
 // The test preload installs a sink that confirms for the suite. These tests prove the waiting state
 // itself, so they take the sink away for their run and put the preload's sink back afterwards.
@@ -102,20 +101,15 @@ describe("a reserved operation waits for a local confirmation", () => {
     expect(again.pending_id!).not.toBe(waiting.pending_id!);
   });
 
-  test("PE-56: the confirm command renders the exact operation and confirms through the terminal it is given", async () => {
+  // Typing it on the terminal of a running Horizon is proved in organization-e2e.test.ts, in a process of its own.
+  test("PE-56: the terminal names the exact operation, and the code shown with it confirms that one", async () => {
     const store = storeAt();
     const out = terminal();
     const waiting = await gate(store, { ...base, now: NOW }, out);
     if (waiting.ok) throw new Error("expected a waiting operation");
-    const shown: string[] = [];
-    const io: ConfirmIO = {
-      write: (line) => shown.push(line),
-      readLine: () => codeIn(out.lines),
-    };
-    const outcome = await runConfirm(store, waiting.pending_id!, io, NOW);
-    expect(outcome.ok).toBe(true);
-    expect(shown.join("\n")).toContain("workspace.label");
-    expect(shown.join("\n")).toContain("op_alice");
+    for (const said of ["workspace.label", "op_alice", "expires in two minutes"]) expect(out.lines.join("\n")).toContain(said);
+    expect(await describeDescriptor(store, waiting.pending_id!)).toMatchObject({ operator: "op_alice", operation_id: "workspace.label" });
+    expect(await confirm(store, { tenant: "t1", pendingId: waiting.pending_id!, typedCode: codeIn(out.lines), now: NOW })).toMatchObject({ ok: true, operation_id: "workspace.label" });
   });
 
   test("PE-57: a second request while one descriptor still waits reuses it rather than piling up descriptors", async () => {

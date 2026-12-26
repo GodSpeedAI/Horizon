@@ -4,8 +4,8 @@
  * A reserved route does not write when it is first asked. It writes an immutable pending descriptor
  * (what the operation is, by digest, and who asked), shows a one-time code on the controlling
  * terminal, and answers that the operation is waiting for local confirmation. The person confirms
- * on that terminal with `horizon confirm --pending <id>`, which renders the exact operation and
- * asks for the code. A confirmed descriptor is consumed exactly once by the same operation.
+ * by typing the code on that same terminal. The code's key never leaves this process, so nothing
+ * else can take it. A confirmed descriptor is consumed exactly once by the same operation.
  *
  * Decisions, recorded where they bind:
  * - The code is never stored. The descriptor keeps a keyed digest of it, keyed by a per-launch key
@@ -70,7 +70,7 @@ const newCode = (): string => String(randomInt(0, 10 ** CODE_DIGITS)).padStart(C
 /** Where the code goes. Without a terminal nothing is written and the request is refused. */
 export interface CodeOutput {
   readonly terminal: (line: string) => boolean;
-  /** How to confirm on this terminal. Without it: the `horizon confirm` command. */
+  /** How to confirm on this terminal. Without it nobody can: Horizon does not read this terminal. */
   readonly instruction?: (pendingId: string) => string;
   /** Told which operation's code the terminal just showed. */
   readonly shown?: (pendingId: string) => void;
@@ -170,8 +170,8 @@ export async function summon(
 ): Promise<SummonResult> {
   return summonAnnounced(store, input, (pendingId, code) => {
     if (codeSink === null) {
-      const how = output.instruction?.(pendingId) ?? `Confirm with: horizon confirm --pending ${pendingId}`;
-      const shown = output.terminal(`Waiting for you: ${input.what ?? input.operationId}. ${how}. Code: ${code}. It works once and expires in two minutes.`);
+      const how = output.instruction?.(pendingId) ?? "Horizon cannot read this terminal";
+      const shown = output.terminal(`Waiting for you: ${input.what ?? input.operationId}. ${how}. Code: ${code}. It works once, for ${input.operator}, and expires in two minutes.`);
       if (shown) output.shown?.(pendingId);
       return shown;
     }

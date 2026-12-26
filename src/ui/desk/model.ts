@@ -13,13 +13,14 @@ import type { WorkspaceBlocked, WorkspaceChoice, WorkspaceDebugger, WorkspaceMov
 export const NOT_CONNECTED = "Not connected";
 export const POLL_MS = 2000;
 
-export type ViewId = "today" | "conversation" | "explore" | "decide" | "work";
+export type ViewId = "today" | "conversation" | "explore" | "decide" | "work" | "organization";
 export const VIEWS: readonly { readonly id: ViewId; readonly label: string; readonly asks: string; readonly key: string }[] = [
   { id: "today", label: "Today", asks: "What am I doing?", key: "1" },
   { id: "conversation", label: "Conversation", asks: "What has been done, and what is waiting for me?", key: "5" },
   { id: "explore", label: "Explore", asks: "What is here?", key: "2" },
   { id: "decide", label: "Decide", asks: "What needs me?", key: "3" },
   { id: "work", label: "Work", asks: "What is running and how did it go?", key: "4" },
+  { id: "organization", label: "Organization", asks: "How do we work, and how could we?", key: "6" },
 ];
 
 export interface DeskPart {

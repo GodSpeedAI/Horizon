@@ -103,6 +103,10 @@ operation_specific:
   horizon.surface.intent.commit: params.horizon_surface_intent_commit
   horizon.note.save: params.horizon_note_save
   horizon.claim.check: params.horizon_claim_check
+  horizon.organization.read: params.horizon_organization_read
+  horizon.organization.save: params.horizon_organization_save
+  horizon.institution.read: params.horizon_institution_read
+  horizon.institution.save: params.horizon_institution_save
   horizon.ask.send: params.horizon_ask_send
   horizon.interface.save: params.horizon_interface_save
   horizon.notebook.save: params.horizon_notebook_save
@@ -1023,6 +1027,63 @@ schemas:
       `from_note` and `from_rev` name what a new note is written from, `from_reference` one source of it;
       an edit with any of them is refused. `new_id` is chosen by the form for a new note, so that asking
       again after a lost answer finds that note and writes no second one.
+  params.horizon_organization_read:
+    fields:
+      - { name: id, type: string, optional: true }
+      - { name: ask, type: string, optional: true }
+    rule: >-
+      Names one of the caller's own organizations, or none for the list. `ask` is `reading` for the words an
+      AI reader would be asked.
+  params.horizon_organization_save:
+    fields:
+      - { name: id, type: string, optional: true }
+      - { name: expected_rev, type: integer, optional: true }
+      - { name: title, type: string, optional: true }
+      - { name: namespace, type: string, optional: true }
+      - { name: origin, type: string, optional: true }
+      - { name: synthetic, type: boolean, optional: true }
+      - { name: documents, type: array, optional: true }
+      - { name: reader, type: string, optional: true }
+      - { name: reading, type: object, optional: true }
+      - { name: question, type: string, optional: true }
+      - { name: option, type: string, optional: true }
+      - { name: world_ref, type: string, optional: true }
+      - { name: why, type: string, optional: true }
+      - { name: edits, type: array, optional: true }
+      - { name: branch, type: string, optional: true }
+      - { name: branches, type: string_array, optional: true }
+      - { name: system, type: string, optional: true }
+      - { name: text, type: string, optional: true }
+      - { name: also, type: array, optional: true }
+      - { name: scenario, type: object, optional: true }
+    rule: >-
+      `op` is one of create, reading, rule, approve, branch, adopt, drop, observe and try. Every change after
+      create names the revision it was made from. The body's exact form is `OrganizationInput`.
+  params.horizon_institution_read:
+    fields:
+      - { name: id, type: string }
+    rule: >-
+      Names one of the caller's own approved organizations.
+  params.horizon_institution_save:
+    fields:
+      - { name: id, type: string }
+      - { name: institution, type: string, optional: true }
+      - { name: bindings, type: array, optional: true }
+      - { name: digest, type: string, optional: true }
+      - { name: expected_revision, type: integer, optional: true }
+      - { name: binding, type: object, optional: true }
+      - { name: text, type: string, optional: true }
+      - { name: facts, type: object, optional: true }
+      - { name: done_when, type: string_array, optional: true }
+      - { name: case, type: string, optional: true }
+      - { name: step, type: string, optional: true }
+      - { name: decision, type: string, optional: true }
+      - { name: note, type: string, optional: true }
+      - { name: expected_rev, type: integer, optional: true }
+      - { name: also, type: array, optional: true }
+    rule: >-
+      `op` is one of propose, activate, rebind, open, decide, advance, retire and records. All but propose name
+      an institution made from the organization `id`. The body's exact form is `WorkInput`.
   params.horizon_arrangement_read:
     fields:
       - { name: case_ref, type: string }

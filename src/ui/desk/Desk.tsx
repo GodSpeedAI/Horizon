@@ -39,6 +39,7 @@ import { Decide } from "./views/Decide.tsx";
 import { Work } from "./views/Work.tsx";
 import { Explore } from "./views/Explore.tsx";
 import { Today } from "./views/Today.tsx";
+import { Organization } from "./views/Organization.tsx";
 import type { LinkKind } from "../../domain/note.ts";
 
 export interface DecideInput {
@@ -199,6 +200,7 @@ export function Desk(props: DeskProps): ReactNode {
     explore: <Explore {...viewProps} />,
     decide: <Decide {...viewProps} confirm={confirm} release={release} {...(props.nowMs === undefined ? {} : { nowMs: props.nowMs })} />,
     work: <Work {...viewProps} saveLabel={io.saveLabel} startCase={io.startCase} />,
+    organization: <Organization presenting={data?.status.presenting === true} />,
   };
   const compose = ui.composing;
   const composing = (on: boolean): void => {

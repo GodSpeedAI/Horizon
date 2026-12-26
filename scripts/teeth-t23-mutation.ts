@@ -490,13 +490,13 @@ const MUTANTS: readonly Mutant[] = [
   },
   {
     // Stage 0B. The terminal does not name the operation it asks the person to confirm.
-    id: "M40 the confirm command stops naming the operation",
+    id: "M40 the terminal stops naming the operation",
     expectation: "PE-56",
-    file: "src/capabilities/confirm-command.ts",
+    file: "src/capabilities/pending-confirmations.ts",
     testFile: "test/pending-confirmations.test.ts",
-    title: "PE-56: the confirm command renders the exact operation",
-    find: "io.write(`Operation waiting for confirmation: ${descriptor.operation_id}`);",
-    replace: "io.write(\"Operation waiting for confirmation.\");",
+    title: "PE-56: the terminal names the exact operation",
+    find: "${input.what ?? input.operationId}. ",
+    replace: "an operation. ",
   },
   {
     // Stage 0B. A second request summons another descriptor instead of reusing the waiting one.

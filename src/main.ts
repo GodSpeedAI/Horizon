@@ -2,8 +2,9 @@ import { createApplication } from "./app.ts";
 import { mcpTools, renderText } from "./ui/surface2/render.ts";
 import { HORIZON_OPERATIONS, isConsequential, type HorizonOperation, type SurfaceRole } from "./ui/surface2/grammar.ts";
 import { openSequential, renderSequentialText, type SequentialIntent } from "./ui/sequential/controller.ts";
-import { ttyConfirmIO } from "./capabilities/confirm-command.ts";
+import type { Interface } from "node:readline";
 import { announceReady, exitWhenStdinCloses, prepareServe } from "./desktop.ts";
+import { openOwnTerminal } from "./ui/desk/own-terminal.ts";
 
 /**
  * Three transports, one surface. The CLI and MCP verbs below resolve their target through the
@@ -125,18 +126,6 @@ if (command === "frame") {
   process.stdout.write(`${JSON.stringify(outcome, null, 2)}\n`);
   await application.close();
   if (!outcome.ok) process.exit(1);
-} else if (command === "confirm") {
-  // Stage 0B: the local terminal names the waiting operation and asks for the code the Horizon terminal showed. It runs on /dev/tty only.
-  const pendingId = flag("pending");
-  if (pendingId === undefined) {
-    process.stderr.write("horizon confirm: name the waiting operation with --pending <id>\n");
-    await application.close();
-    process.exit(2);
-  }
-  const outcome = await application.confirmPending(pendingId, ttyConfirmIO());
-  process.stdout.write(`${outcome.message}\n`);
-  await application.close();
-  if (!outcome.ok) process.exit(1);
 } else if (command === "mcp") {
   // MCP tools are derived from the grammar's operation vocabulary, never hand-listed (PE-01).
   process.stdout.write(`${JSON.stringify(mcpTools(HORIZON_OPERATIONS, (operation: string) => isConsequential(operation as HorizonOperation)), null, 2)}\n`);
@@ -148,6 +137,7 @@ if (command === "frame") {
   console.log(`horizon: workspace ${new URL("workspace", server.url).href}`);
   console.log(`horizon: world ${application.world.worldRef}`);
   console.log(`horizon: cognate ${application.world.cognateWorldRef}`);
+  let own: Interface | null = null;
   const terminalSocket = process.env.HORIZON_TERMINAL_SOCKET?.trim();
   if (terminalSocket) {
     // Without it the desk still serves and pairing is refused, so a bad folder is reported and does not stop the service.
@@ -155,12 +145,19 @@ if (command === "frame") {
       console.error(`horizon: no terminal can be attached, so no browser can be paired: ${error instanceof Error ? error.message : String(error)}`);
     });
   }
+  // Started in a terminal: the codes shown there are typed there. The code's key never leaves this process, so no other command can take it.
+  else if (serving?.desktop !== true) {
+    own = openOwnTerminal(process.stdin);
+    if (own) application.confirmHere(own, console.log);
+  }
   console.log(`horizon: semantics ${application.world.objectCount} objects / ${application.world.relationCount} relations`);
 
   let closing = false;
   async function shutdown(): Promise<void> {
     if (closing) return;
     closing = true;
+    // An open reader of the terminal would keep the process alive.
+    own?.close();
     server.stop();
     await application.close();
     if (serving !== undefined) process.exit(0);
