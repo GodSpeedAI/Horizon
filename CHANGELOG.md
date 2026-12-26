@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.1](https://github.com/GodSpeedAI/Horizon/compare/horizon-v0.6.0...horizon-v0.6.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **deps:** cognate 0.32.1, work that was turned away no longer waits ([#148](https://github.com/GodSpeedAI/Horizon/issues/148)) ([59d6b93](https://github.com/GodSpeedAI/Horizon/commit/59d6b93fab77e600f441dae485c22178a5ae451a))
+
 ## [0.6.0](https://github.com/GodSpeedAI/Horizon/compare/horizon-v0.5.0...horizon-v0.6.0) (2026-12-26)
 
 
