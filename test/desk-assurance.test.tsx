@@ -1,4 +1,5 @@
 /** @jsxImportSource react */
+import { CHAIN, OWNERS, stageDigest, workDigest, type ChainState } from "../src/domain/workChain.ts";
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Access } from "../src/adapters/workshop.ts";
@@ -11,9 +12,38 @@ const pack = (id: string, standing: "due" | "broken" | "holding", more: Partial<
   requirements: [{ id: `${id}-1`, title: "x", coverage: "supported", controls: ["independent-check"], why: "y", from: "2027-12-02" }, { id: `${id}-2`, title: "x", coverage: "inapplicable", controls: ["independent-check"], why: "y", from: "2027-12-02" }], ...more });
 const said = { installed: [pack("eu", "due"), pack("nist", "broken")], asOf: "2026-12-25T12:00:00Z", clashes: [], proposals: [{ id: "p", effect: "Softens a rule", why: "It is in my way", by: "wb-agent:builder", at: "2026-12-25T10:00:00Z" }], decisions: [{ id: "d", at: "2026-12-25T11:00:00Z", outcome: "refused", words: "No", by: "wb-agent:builder", facts: ["private"] }], tools: [{ private: true }] };
 
-const link = (part: string, state: string) => ({ part, state, words: part, missing: ["private"], digest: "private" });
-const followed = { more: 0, chains: [{ id: "assignment:1", title: "Add a total", state: "broken", words: "1 step went ahead against a rule.", links: [link("goal", "holds"), link("rules", "broken"), link("work", "holds"), link("evidence", "open"), link("kept", "open")], by: [{ name: "Claude Code", how: "outside agent", steps: 2 }, { name: "You", how: "person", steps: 1 }] },
-  { id: "terminal:1", title: "Commands typed in app", state: "open", words: "x", links: [link("goal", "open"), link("rules", "holds")], by: [] }] };
+type Part = (typeof CHAIN)[number];
+/** A chain as Workbench sends it, with fingerprints that cover it. */
+const chain = (id: string, title: string, words: string, states: readonly ChainState[], by: readonly unknown[]) => {
+  let above = workDigest(id);
+  const links = CHAIN.map((part: Part, i) => {
+    const said = { state: states[i]!, words: part, missing: states[i] === "holds" ? [] : ["private"], refs: [{ ref: "private", held_by: "cognate" }] };
+    above = stageDigest(above, { stage: part, meaning_owner: OWNERS[part], ...said });
+    return { part, ...said, digest: above };
+  });
+  const stops = links.find((l) => l.state === "broken") ?? links.find((l) => l.state === "open");
+  return { id, title, words, state: stops?.state ?? "holds", ...(stops ? { stops: stops.part } : {}), links, by, authorities: [], effects: [] };
+};
+const followed = { more: 0, chains: [
+  chain("assignment:1", "Add a total", "1 step went ahead against a rule.", ["holds", "broken", "holds", "open", "open"], [{ name: "Claude Code", how: "outside agent", steps: 2 }, { name: "u", how: "person", steps: 1 }]),
+  chain("terminal:1", "Commands typed in app", "x", ["open", "holds", "holds", "open", "open"], []),
+] };
+
+test("a chain that its own records do not bear out does not hold, whatever it says", async () => {
+  const good = chain("assignment:2", "Paid", "All of it holds.", ["holds", "holds", "holds", "holds", "open"], []);
+  const shown = async (c: unknown) => {
+    const a = await assurance({ kind: "ready", client: { invoke: async (name: string) => (name === "trajectory.chains" ? { more: 0, chains: [c] } : said) as never } } as unknown as Access);
+    return a.state === "read" ? a.assurance.work!.chains[0]! : undefined;
+  };
+  expect(await shown(good)).toMatchObject({ state: "open", words: "All of it holds." });
+  const changed = [
+    { ...good, state: "holds", stops: undefined }, // it says more than its parts
+    { ...good, links: good.links.map((l) => (l.part === "rules" ? { ...l, words: "Nothing was refused." } : l)) }, // a part was changed
+    { ...good, effects: [{ effect_ref: "e", authority_ref: "gone", state: "committed", committed_at: "2026-12-25T10:00:00Z" }] },
+    { ...good, links: good.links.map(({ refs: _, ...l }) => l) }, // an older form
+  ];
+  for (const c of changed) { const x = await shown(c); expect(x?.state).toBe("broken"); expect(x?.words).toContain("does not match its own records"); }
+});
 
 test("one control owed to several packs is owed once, and a broken one comes first", () => {
   expect(owed(said.installed)).toEqual([expect.objectContaining({ id: "independent-check", standing: "broken", words: "A way around it was found", asked: [{ pack: "EU", ids: ["eu-1"] }, { pack: "NIST", ids: ["nist-1"] }] })]);
