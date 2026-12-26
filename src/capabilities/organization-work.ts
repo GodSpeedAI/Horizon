@@ -7,7 +7,7 @@ import type { Json } from "@godspeedai/cognate-events";
 import { z } from "zod";
 import { guarded, workshopFailure, type Access } from "../adapters/workshop.ts";
 import type { Institution } from "../domain/organization/manifest.ts";
-import { approvedInstitution, changeOrganization, readOrganization, type OrganizationPorts } from "./organization.ts";
+import { LOG, approvedInstitution, changeOrganization, readOrganization, type OrganizationPorts } from "./organization.ts";
 import { NoteRefused } from "./notes.ts";
 
 const WAIT_MS = 20_000;
@@ -19,7 +19,7 @@ export interface WorkingInstitution {
   readonly plan: { readonly blockers: readonly string[]; readonly canActivate: boolean };
   readonly cases: readonly WorkCase[];
 }
-export interface WorkView { readonly connected: boolean; readonly words: string; readonly institutions: readonly (WorkingInstitution & { readonly current: boolean })[] }
+export interface WorkView { readonly connected: boolean; readonly words: string; readonly institutions: readonly (WorkingInstitution & { readonly current: boolean; /** The approved model it was made from. */ readonly model: Institution | null })[] }
 
 const text = z.string().trim().min(1), ref = text.max(100), role = text.max(80);
 const holder = { substrate: z.enum(["person", "expert", "program", "unassigned"]), participant: z.string().trim().max(100), instructions: z.string().trim().max(4000), reason: z.string().trim().max(500) };
@@ -31,7 +31,7 @@ export const WorkInput = z.discriminatedUnion("op", [
   z.object({ op: z.literal("rebind"), ...inst, expected_revision: z.number().int().min(1), binding: z.object({ role, ...holder }).strict() }).strict(),
   z.object({ op: z.literal("open"), ...inst, text: text.max(8000), facts, done_when: z.array(text.max(500)).max(12) }).strict(),
   z.object({ op: z.literal("decide"), ...inst, case: ref, step: ref, decision: z.enum(["do", "skip", "holds", "fails", "done", "refused"]), note: z.string().trim().max(4000) }).strict(),
-  z.object({ op: z.literal("advance"), ...inst, case: ref, facts }).strict(), z.object({ op: z.literal("retire"), ...inst }).strict(), z.object({ op: z.literal("records"), ...inst, expected_rev: z.number().int().min(0) }).strict(),
+  z.object({ op: z.literal("advance"), ...inst, case: ref, facts }).strict(), z.object({ op: z.literal("retire"), ...inst }).strict(), z.object({ op: z.literal("records"), ...inst, expected_rev: z.number().int().min(0), /** What another system recorded about the same cases. */ also: z.array(z.object(LOG).strict()).max(4).optional() }).strict(),
 ]);
 
 /**
@@ -60,13 +60,14 @@ async function call<T>(access: Access, capability: string, input: Record<string,
 }
 
 export async function readWork(ports: OrganizationPorts, access: Access, organization: string): Promise<WorkView> {
-  const { worlds } = await approvedInstitution(ports, organization);
+  const { versions } = await approvedInstitution(ports, organization);
   if (access.kind !== "ready") return { connected: false, words: access.words, institutions: [] };
   const { institutions } = await call<{ readonly institutions: readonly { readonly institutionId: string; readonly worldRef: string }[] }>(access, "institution.list", {}, false);
-  const mine = institutions.filter((i) => worlds.includes(i.worldRef));
-  const all = await Promise.all(mine.map(async (i) => ({ ...(await call<WorkingInstitution>(access, "institution.read", { institutionId: i.institutionId }, false)), current: i.worldRef === worlds[0] })));
+  const made = (worldRef: string): Institution | null => versions.find((v) => v.world_ref === worldRef) ?? null;
+  const mine = institutions.filter((i) => made(i.worldRef) !== null);
+  const all = await Promise.all(mine.map(async (i) => ({ ...(await call<WorkingInstitution>(access, "institution.read", { institutionId: i.institutionId }, false)), current: i.worldRef === versions[0]!.world_ref, model: made(i.worldRef) })));
   // Workbench also returns the whole model; the desk has that already.
-  return { connected: true, words: "", institutions: all.map(({ institution, plan, cases, current }) => ({ institution, plan, cases, current })).toReversed() };
+  return { connected: true, words: "", institutions: all.map(({ institution, plan, cases, current, model }) => ({ institution, plan, cases, current, model })).toReversed() };
 }
 
 export async function changeWork(ports: OrganizationPorts, access: Access, input: unknown): Promise<Record<string, unknown>> {
@@ -95,19 +96,18 @@ export async function changeWork(ports: OrganizationPorts, access: Access, input
     case "advance": await call(access, "institution.advance", { ...which, caseId: body.case, facts: body.facts }, true); break;
     case "retire": await call(access, "institution.retire", which, true); break;
     case "records": {
-      const records = recordsOf(now, approved.institution);
+      const records = recordsOf(now);
       if (records === "") throw new NoteRefused("No step has been done yet, so there is nothing to set beside the model.");
-      return { organization: await changeOrganization(ports, { op: "observe", id: body.id, expected_rev: body.expected_rev, system: "workbench", text: records }) };
+      return { organization: await changeOrganization(ports, { op: "observe", id: body.id, expected_rev: body.expected_rev, system: "workbench", text: records, ...(body.also ? { also: body.also } : {}) }) };
     }
   }
   return { work: await readWork(ports, access, body.id), organization: await readOrganization(ports, body.id) };
 }
 
-const cell = (value: string): string => (/[",\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value);
-/** What the working institution did, in the same form as an export from any other system. */
-export function recordsOf(work: WorkingInstitution, institution: Institution): string {
-  const names = [...new Set(work.cases.flatMap((c) => Object.keys(c.facts)))].sort(), known = new Set(institution.interactions.map((i) => i.id));
-  const rows = work.cases.flatMap((c) => c.steps.filter((s) => (s.status === "done" || s.status === "failed") && s.endedAt && known.has(s.interaction)).map((s) =>
-    [`${c.caseId}/${s.interaction}`, c.caseId, s.interaction, s.participant, s.role, s.endedAt!, s.verdict === "fails" || s.status === "failed" ? "failed" : "done", s.assignmentId ?? (s.output ? `${c.caseId}/${s.interaction}` : ""), ...names.map((n) => String(c.facts[n] ?? ""))].map(cell).join(",")));
-  return rows.length === 0 ? "" : [["record_id", "case_id", "operation", "actor", "role", "at", "outcome", "evidence", ...names.map((n) => `fact.${n}`)].join(","), ...rows].join("\n");
+/** What the working institution did, one JSON object on each line, as an export from any other system may be. */
+export function recordsOf(work: WorkingInstitution): string {
+  return work.cases.flatMap((c) => c.steps.filter((s) => (s.status === "done" || s.status === "failed") && s.endedAt).map((s) => {
+    const id = `${c.caseId}/${s.interaction}`, evidence = s.assignmentId ?? (s.output ? id : null);
+    return JSON.stringify({ record_id: id, case_id: c.caseId, operation: s.interaction, actor: s.participant, role: s.role, at: s.endedAt, outcome: s.verdict === "fails" || s.status === "failed" ? "failed" : "done", ...(evidence ? { evidence } : {}), ...Object.fromEntries(Object.entries(c.facts).map(([name, value]) => [`fact.${name}`, value])) });
+  })).join("\n");
 }

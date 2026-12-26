@@ -73,6 +73,15 @@ describe.skipIf(missing.length > 0)("an organization, in a browser", () => {
     expect(await page.locator(".org-results").innerText()).toContain("Simulated, not observed.");
   });
 
+  test("after Ctrl+D on its terminal, the desk no longer asks for a code to be typed there", async () => {
+    proc.stdin.write("\x04"); proc.stdin.flush();
+    await Bun.sleep(500);
+    await page.getByRole("tab", { name: "Alternatives" }).click();
+    await page.getByRole("button", { name: "Publish without review" }).click();
+    await page.getByRole("button", { name: "Adopt this arrangement" }).click();
+    await page.locator(".org-said", { hasText: "cannot read what you type" }).waitFor();
+  });
+
   test("without Workbench the desk says so and offers nothing to start", async () => {
     await page.getByRole("tab", { name: "At work" }).click();
     const panel = page.getByRole("tabpanel", { name: "At work" });

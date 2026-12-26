@@ -7,7 +7,8 @@ import { join } from "node:path";
 import { createSqliteStore } from "./support/organization-store.ts";
 import type { Access } from "../src/adapters/workshop.ts";
 import { changeOrganization, type OrganizationPorts, type OrganizationView } from "../src/capabilities/organization.ts";
-import { changeWork, readWork, refusalIn } from "../src/capabilities/organization-work.ts";
+import { readEvents } from "../src/domain/organization/observe.ts";
+import { changeWork, readWork, recordsOf, refusalIn, type WorkingInstitution } from "../src/capabilities/organization-work.ts";
 import type { EventMap, Institution, Interaction } from "../src/domain/organization/manifest.ts";
 
 const CHARTER = readFileSync(join(import.meta.dir, "../examples/organizations/research/documents/CHARTER.md"), "utf8");
@@ -91,6 +92,28 @@ describe("an approved organization at work", () => {
       await expect(changeWork(s.ports, w.access, { op: "activate", id: o.id, institution: "i-1", digest: "d1" })).rejects.toThrow(/changed after this was set up/);
       expect(wrote(w.asked)).toEqual([]);
     } finally { s.clean(); }
+  });
+
+  test("each version is kept whole, and a working copy shows the model it was made from", async () => {
+    const s = await setup();
+    try {
+      let o = await s.make("Institute", "institute");
+      const first = o.approved!;
+      o = await changeOrganization(s.ports, { op: "branch", id: o.id, expected_rev: o.rev, title: "Person drafts", why: "", edits: [{ do: "after", step: "publish-finding", after: ["draft-finding"] }] });
+      o = await changeOrganization(s.ports, { op: "adopt", id: o.id, expected_rev: o.rev, branch: o.branches[0]!.id, world_ref: o.branches[0]!.institution.world_ref });
+      expect(o.earlier[0]).toEqual({ ...first, world_ref: first.institution.world_ref });
+      const w = workbench((a) => (a.capability === "institution.list" ? { institutions: [{ institutionId: "i-1", worldRef: first.institution.world_ref }] } : working("i-1", first.institution.world_ref)));
+      expect((await readWork(s.ports, w.access, o.id)).institutions[0]!.model).toEqual(first.institution);
+    } finally { s.clean(); }
+  });
+
+  test("records keep steps the model no longer has, and facts of several lines", () => {
+    const work = working("i-1", "w") as unknown as WorkingInstitution, done = work.cases[0]!.steps[0]!;
+    const text = recordsOf({ ...work, cases: [{ ...work.cases[0]!, facts: { note: "high\npriority" }, steps: [{ ...done, interaction: "retired-step" }] }] });
+    const read = readEvents(text, "workbench");
+    expect(read.refused).toEqual([]);
+    expect(read.events.map((e) => e.operation)).toEqual(["retired-step"]);
+    expect(read.facts.get("case-1")).toEqual({ note: "high\npriority" });
   });
 
   test("what was done comes back as records beside the model, and only what was done", async () => {

@@ -3,7 +3,7 @@
  * never the model. Whoever wrote it, two things are worked out again here and not believed: whether each quote really
  * stands in the clause it cites, and so whether a statement is declared, inferred or unknown.
  */
-import { groupBy, squash, type Clause } from "./clauses.ts";
+import { dutyKey, groupBy, squash, stem, words, type Clause } from "./clauses.ts";
 import { oneComparison } from "./manifest.ts";
 
 export type Basis = "declared" | "inferred" | "unknown";
@@ -43,15 +43,20 @@ export interface Grounded<T> { readonly value: T; readonly basis: Basis; readonl
 
 const fold = (text: string): string => squash(text).toLowerCase().replace(/[“”]/g, '"').replace(/[‘’]/g, "'");
 
-/** Declared: a real quote that also names what is claimed. Inferred: a real quote that does not. Unknown: no real quote. */
-export function ground<T extends Cited>(value: T, clauses: ReadonlyMap<string, Clause>, mustName: readonly (string | null)[]): Grounded<T> {
+/** Whether one quote says the duty: every word of it that carries meaning stands there, in some form, and the clause does not forbid it. */
+function says(duty: string, held: readonly Cite[], clauses: ReadonlyMap<string, Clause>): boolean {
+  const wanted = words(duty).map(stem);
+  return wanted.length > 0 && held.some((c) => { const there = new Set(words(c.quote).map(stem)); return wanted.every((w) => there.has(w)) && !/\b(shall not|must not|may not)\b/i.test(clauses.get(c.clause)!.text); });
+}
+/** Declared: a real quote that also names what is claimed, and says the duty when there is one. Inferred: a real quote that does not. Unknown: no real quote. */
+export function ground<T extends Cited>(value: T, clauses: ReadonlyMap<string, Clause>, mustName: readonly (string | null)[], duty: string | null = null): Grounded<T> {
   const held: Cite[] = [], refused: Cite[] = [];
   for (const cite of value.cites) {
     const clause = clauses.get(cite.clause), quote = fold(cite.quote);
     (clause && quote.length >= 3 && fold(clause.text).includes(quote) ? held : refused).push(cite);
   }
   const said = held.map((c) => fold(clauses.get(c.clause)!.text)).join("\n");
-  const names = mustName.filter((n): n is string => n !== null).every((n) => said.includes(fold(n)));
+  const names = mustName.filter((n): n is string => n !== null).every((n) => said.includes(fold(n))) && (duty === null || says(duty, held, clauses));
   return { value, held, refused, basis: held.length === 0 ? "unknown" : names ? "declared" : "inferred" };
 }
 
@@ -77,6 +82,7 @@ export type Change =
   | { readonly do: "assign"; readonly step: string; readonly role: string }
   | { readonly do: "limit"; readonly step: string; readonly minutes: number | null }
   | { readonly do: "when"; readonly step: string; readonly when: string | null }
+  | { readonly do: "say"; readonly step: string; readonly does: string }
   | { readonly do: "drop-step"; readonly step: string }
   | { readonly do: "accept"; readonly step: string }
   | { readonly do: "place-role"; readonly role: string; readonly unit: string }
@@ -88,6 +94,9 @@ const partsOf = (when: string): readonly string[] => {
   const m = /^\s*([A-Za-z]\w*)\s*(!=|<=|>=|=|<|>)\s*(.+)$/.exec(when);
   return m ? m[3]!.split(/\s+(?:or|and)\s+|,\s*/i).map((v) => (/[=<>]/.test(v) ? v.trim() : `${m[1]} ${m[2]} ${v.trim()}`)).filter(oneComparison) : [];
 };
+/** The entry whose own quote says its duty speaks for the step. */
+const spokenFor = (same: readonly StepRead[], clauses: ReadonlyMap<string, Clause>): StepRead | undefined => same.find((s) => ground(s, clauses, [], s.does).basis === "declared");
+const conditionKey = (when: string | null): string => (when === null ? "" : when.replace(/\s+/g, "").toLowerCase());
 const quoteAll = (clause: Clause): Cite => ({ clause: clause.id, quote: clause.text });
 export const span = (minutes: number): string =>
   minutes % 1440 === 0 ? `${minutes / 1440} day${minutes === 1440 ? "" : "s"}` : minutes % 60 === 0 ? `${minutes / 60} hour${minutes === 60 ? "" : "s"}` : `${minutes} minutes`;
@@ -109,11 +118,17 @@ export function questionsOf(reading: Reading, clauses: readonly Clause[]): reado
     const limits = [...new Set(same.flatMap((s) => (s.within_minutes === null ? [] : [s.within_minutes])))].sort((a, b) => a - b);
     if (limits.length > 1)
       add({ kind: "contradiction", about: `${id}.limit`, blocks: true, cites, words: `The documents give different time limits for “${same[0]!.does}”: ${limits.map(span).join(", and ")}.`, options: limits.map((m) => ({ label: `Within ${span(m)}`, change: { do: "limit", step: id, minutes: m } })) });
-    const unclear = same.find((s) => s.when !== null && !oneComparison(s.when));
-    if (unclear)
-      add({ kind: "condition", about: `${id}.when`, blocks: true, cites, words: `“${same[0]!.does}” applies when “${unclear.when}”. A step can ask one thing about a case, so say which it is.`, options: [...partsOf(unclear.when!).slice(0, 4).map((when): Option => ({ label: `Only when ${when}`, change: { do: "when", step: id, when } })), { label: "In every case", change: { do: "when", step: id, when: null } }] });
-    if (same.every((s) => ground(s, byId, [s.role]).basis === "unknown"))
-      add({ kind: "not-established", about: id, blocks: true, cites: [], words: `No document says “${same[0]!.does}”. The reader proposed it.`, options: [{ label: "Yes, we do this", change: { do: "accept", step: id } }, { label: "Leave it out", change: { do: "drop-step", step: id } }] });
+    const wordings = [...new Map(same.map((s) => [dutyKey(s.does), s.does])).values()];
+    if (wordings.length > 1)
+      add({ kind: "contradiction", about: `${id}.does`, blocks: true, cites, words: `One step is worded in different ways: “${wordings.join("”, and “")}”. Say which it is.`, options: wordings.slice(0, 5).map((does) => ({ label: does, change: { do: "say", step: id, does } })) });
+    const whens = [...new Map(same.map((s) => [conditionKey(s.when), s.when])).values()], unread = whens.some((w) => w !== null && !oneComparison(w));
+    if (whens.length > 1 || unread) {
+      const choices = [...new Set(whens.flatMap((w) => (w === null ? [] : oneComparison(w) ? [w] : partsOf(w))))].slice(0, 4);
+      const said = whens.map((w) => (w === null ? "in every case" : `when “${w}”`)).join(", and ");
+      add({ kind: "condition", about: `${id}.when`, blocks: true, cites, words: `“${same[0]!.does}” applies ${said}. A step can ask one thing about a case, so say which it is.`, options: [...choices.map((when): Option => ({ label: `Only when ${when}`, change: { do: "when", step: id, when } })), { label: "In every case", change: { do: "when", step: id, when: null } }, ...(choices.length ? [] : [{ label: "Leave the step out", change: { do: "drop-step" as const, step: id } }])] });
+    }
+    if (!spokenFor(same, byId))
+      add({ kind: "not-established", about: id, blocks: true, cites: cites.filter((c) => ground({ cites: [c] }, byId, []).held.length > 0), words: `No document says “${same[0]!.does}”. The reader proposed it.`, options: [{ label: "Yes, we do this", change: { do: "accept", step: id } }, { label: "Leave it out", change: { do: "drop-step", step: id } }] });
   }
   for (const s of reading.steps)
     if (s.assumed) add({ kind: "assumed", about: s.id, blocks: false, cites: cited(s.cites), words: s.assumed, options: [{ label: "That is right", change: { do: "accept", step: s.id } }, { label: "Leave the step out", change: { do: "drop-step", step: s.id } }] });
@@ -151,12 +166,13 @@ export function settle(reading: Reading, clauses: readonly Clause[], rulings: re
     // A clause that asks for the step without naming anybody does not contradict one that names somebody.
     const named = [...new Set(same.flatMap((s) => (s.role ? [s.role] : [])))];
     const role = assigned?.do === "assign" ? assigned.role : named.length === 1 ? named[0]! : null;
-    const grounded = same.map((s) => ({ ...ground(s, byId, [s.role]), names: s.role !== null })), telling = grounded.some((g) => g.names) ? grounded.filter((g) => g.names) : grounded, held = grounded.flatMap((g) => g.held.map((c) => c.clause));
+    const worded = ruled.findLast((r) => r.change.do === "say")?.change;
+    const grounded = same.map((s) => ({ ...ground(s, byId, [s.role], s.does), names: s.role !== null })), telling = grounded.some((g) => g.names) ? grounded.filter((g) => g.names) : grounded, held = grounded.flatMap((g) => g.held.map((c) => c.clause));
     const first = <K extends keyof StepRead>(key: K): StepRead[K] => (same.find((s) => s[key] !== null && s[key] !== false && !(Array.isArray(s[key]) && (s[key] as readonly unknown[]).length === 0)) ?? same[0]!)[key];
     const guessed = same.some((s) => s.assumed !== null);
     const basis: Basis = ruled.length > 0 ? "declared" : guessed && held.length > 0 ? "inferred" : telling.some((g) => g.basis === "declared") ? "declared" : grounded.some((g) => g.basis !== "unknown") ? "inferred" : "unknown";
     return {
-      ...same[0]!, role, basis,
+      ...same[0]!, role, basis, does: worded?.do === "say" ? worded.does : (spokenFor(same, byId) ?? same[0]!).does,
       after: [...new Set(same.flatMap((s) => s.after))].filter((a) => !dropped.has(a) && a !== id),
       reviews: first("reviews"), when: when?.do === "when" ? when.when : first("when"), requires_person: same.some((s) => s.requires_person), evidence: first("evidence"),
       within_minutes: limit?.do === "limit" ? limit.minutes : first("within_minutes"),

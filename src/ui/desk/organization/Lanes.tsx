@@ -23,10 +23,13 @@ export function lanesOf(institution: Institution) {
   const first = (role: string): number => Math.min(99, ...steps.filter((s) => s.performed_by === role).map((s) => depth.get(s.id)!));
   const units = [...new Set(institution.roles.map((r) => unitOf(r.name)))].map((unit) => ({ unit, roles: institution.roles.map((r) => r.name).filter((r) => unitOf(r) === unit).sort((a, b) => first(a) - first(b)) }))
     .sort((a, b) => Math.min(...a.roles.map(first)) - Math.min(...b.roles.map(first)));
+  // A step nobody is named for, or one naming a role that is not there, still has to be seen.
+  const known = new Set(institution.roles.map((r) => r.name)), roleOf = (s: Institution["interactions"][number]): string => (s.performed_by && known.has(s.performed_by) ? s.performed_by : "");
+  if (steps.some((s) => roleOf(s) === "")) units.push({ unit: "", roles: [""] });
   let y = 0;
   const place = new Map<string, { x: number; y: number }>(), lanes: { role: string; unit: string; y: number; height: number; firstOfUnit: boolean }[] = [];
   for (const { unit, roles } of units) roles.forEach((role, n) => {
-    const mine = steps.filter((s) => s.performed_by === role), used = new Map<number, number>();
+    const mine = steps.filter((s) => roleOf(s) === role), used = new Map<number, number>();
     for (const s of mine) { const d = depth.get(s.id)!, row = used.get(d) ?? 0; used.set(d, row + 1); place.set(s.id, { x: SIDE + d * COL, y: y + row * ROW }); }
     const height = Math.max(1, ...used.values()) * ROW;
     lanes.push({ role, unit, y, height, firstOfUnit: n === 0 });
@@ -43,7 +46,7 @@ export function Lanes({ institution, selected, onSelect, mark, label }: { readon
       <div style={{ width, height, position: "relative" }}>
         {lanes.map((l) => (
           <div key={l.role} className="org-lane" data-first={l.firstOfUnit} style={{ top: l.y, height: l.height }}>
-            <p>{l.firstOfUnit && <span>{personName(l.unit) || "No department"}</span>}<b>{personName(l.role)}</b></p>
+            <p>{l.role && l.firstOfUnit && <span>{personName(l.unit) || "No department"}</span>}<b>{personName(l.role) || "Nobody yet"}</b></p>
           </div>
         ))}
         <svg width={width} height={height} aria-hidden="true">

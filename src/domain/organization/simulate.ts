@@ -70,7 +70,18 @@ export function draw(...key: readonly (string | number)[]): number {
   return ((h ^ (h >>> 16)) >>> 0) / 0x100000000;
 }
 const triangular = ([a, b, c]: readonly [number, number, number], u: number): number => (c <= a ? a : u < (b - a) / (c - a) ? a + Math.sqrt(u * (c - a) * (b - a)) : c - Math.sqrt((1 - u) * (c - a) * (c - b)));
-const MAX_RETURNS = 5, MAX_EVENTS = 400_000;
+const MAX_RETURNS = 5, MAX_EVENTS = 400_000, MAX_CASES = 100_000, TOO_LARGE = "This scenario is too large. Use fewer cases or a shorter time.";
+/** When the next case comes: `quiet` minutes of ordinary traffic after `at`, used up faster for as long as a surge lasts. */
+function arrivalAfter(surge: Scenario["surge"], at: number, quiet: number): number {
+  if (!surge || at >= surge.to) return at + quiet;
+  if (at < surge.from) {
+    if (at + quiet <= surge.from) return at + quiet;
+    quiet -= surge.from - at;
+    at = surge.from;
+  }
+  const inside = (surge.to - at) * surge.times;
+  return quiet <= inside ? at + quiet / surge.times : surge.to + quiet - inside;
+}
 
 interface Case { readonly n: number; readonly at: number; readonly facts: Facts; readonly done: Set<string>; readonly tries: Map<string, number>; readonly ready: Map<string, number>; wrong: Set<string>; lastRole: string | null; handoffs: number; rework: number; work: number; waited: number; late: number; closed: number | null }
 interface Job { readonly case: Case; readonly step: Interaction; readonly since: number }
@@ -101,14 +112,15 @@ function once(institution: Institution, s: Scenario, run: number): RunOutcome {
   const plan = (at: number, go: () => void): void => { queue.push({ at, order: order++, go }); for (let i = queue.length - 1; i > 0 && less(i, (i - 1) >> 1); i = (i - 1) >> 1) swap(i, (i - 1) >> 1); };
   const next = () => { const top = queue[0]!, end = queue.pop()!; if (queue.length) { queue[0] = end; for (let i = 0; ; ) { let m = i; for (const c of [2 * i + 1, 2 * i + 2]) if (c < queue.length && less(c, m)) m = c; if (m === i) break; swap(i, m); i = m; } } return top; };
 
+  // How often a step of a case was taken back, so work begun before that cannot finish it.
+  const taken = new Map<Case, Map<string, number>>(), round = (c: Case, id: string): number => taken.get(c)?.get(id) ?? 0;
   const waiting = new Map<string, Job[]>(), free = new Map(Object.entries(s.people)), busy = new Map<string, number>(), cases: Case[] = [];
   const away = (role: string): number | null => s.away?.find((a) => a.role === role && a.from <= now && now < a.to)?.to ?? null;
   const applies = (c: Case, i: Interaction): boolean => holds(i.when, c.facts) !== false; // unknown is not a reason to skip
   const serve = (role: string): void => {
-    const line = waiting.get(role) ?? [];
     if (away(role) !== null) return;
-    while (line.length && free.get(role)! > 0) {
-      const job = line.shift()!, c = job.case, i = job.step, n = s.steps[i.id]!, attempt = (c.tries.get(i.id) ?? 0) + 1;
+    while (waiting.get(role)?.length && free.get(role)! > 0) {
+      const job = waiting.get(role)!.shift()!, c = job.case, i = job.step, n = s.steps[i.id]!, attempt = (c.tries.get(i.id) ?? 0) + 1;
       c.tries.set(i.id, attempt);
       free.set(role, free.get(role)! - 1);
       const takes = triangular(n.minutes, draw(seed, c.n, i.id, attempt, "minutes"));
@@ -116,7 +128,8 @@ function once(institution: Institution, s: Scenario, run: number): RunOutcome {
       if (c.lastRole !== null && c.lastRole !== role) c.handoffs++;
       c.lastRole = role;
       busy.set(role, (busy.get(role) ?? 0) + Math.min(takes, Math.max(0, s.minutes - now)));
-      plan(now + takes, () => { free.set(role, free.get(role)! + 1); finish(c, i, attempt, job.since); serve(role); });
+      const begun = round(c, i.id);
+      plan(now + takes, () => { free.set(role, free.get(role)! + 1); if (round(c, i.id) === begun) finish(c, i, attempt, job.since); serve(role); });
     }
   };
   const start = (c: Case): void => {
@@ -142,9 +155,12 @@ function once(institution: Institution, s: Scenario, run: number): RunOutcome {
       if (c.wrong.has(i.reviews) && attempt <= MAX_RETURNS && draw(seed, c.n, i.id, attempt, "notices") < (n.notices ?? 0)) {
         // Sent back: the reviewed step and everything that built on it is done again.
         c.rework++;
-        const again = new Set([i.reviews]);
-        for (let grew = true; grew; ) { grew = false; for (const o of steps) if (!again.has(o.id) && o.after.some((a) => again.has(a)) && (c.done.has(o.id) || o.id === i.id)) { again.add(o.id); grew = true; } }
-        for (const id of again) c.done.delete(id);
+        const again = new Set([i.reviews, i.id]);
+        for (let grew = true; grew; ) { grew = false; for (const o of steps) if (!again.has(o.id) && o.after.some((a) => again.has(a))) { again.add(o.id); grew = true; } }
+        const marks = taken.get(c) ?? new Map<string, number>();
+        taken.set(c, marks);
+        for (const id of again) { c.done.delete(id); c.ready.delete(id); marks.set(id, round(c, id) + 1); }
+        for (const [role, line] of waiting) waiting.set(role, line.filter((job) => job.case !== c || !again.has(job.step.id)));
         return start(c);
       }
     } else if (draw(seed, c.n, i.id, attempt, "wrong") < (n.wrong ?? 0)) c.wrong.add(i.id);
@@ -156,11 +172,16 @@ function once(institution: Institution, s: Scenario, run: number): RunOutcome {
   const factsOf = (n: number): Facts => Object.fromEntries(Object.entries(s.facts).map(([fact, values]) => { let u = draw(seed, n, "fact", fact); const all = Object.entries(values); return [fact, (all.find(([, p]) => (u -= p) < 0) ?? all.at(-1)!)[0]]; }));
   if (s.arrivals.kind === "history") s.arrivals.cases.forEach((c, n) => c.at < s.minutes && plan(c.at, () => arrive(n, c.facts)));
   else {
-    const every = s.arrivals.every_minutes, times = (at: number): number => (s.surge && at >= s.surge.from && at < s.surge.to ? s.surge.times : 1);
-    for (let n = 0, at = 0; ; n++) { at += (-Math.log(1 - draw(seed, n, "arrival")) * every) / times(at); if (at >= s.minutes || n > 100_000) break; plan(at, () => arrive(n, factsOf(n))); }
+    const every = s.arrivals.every_minutes;
+    for (let n = 0, at = 0; ; n++) {
+      at = arrivalAfter(s.surge, at, -Math.log(1 - draw(seed, n, "arrival")) * every);
+      if (at >= s.minutes) break;
+      if (n >= MAX_CASES) throw new ScenarioRefused(TOO_LARGE);
+      plan(at, () => arrive(n, factsOf(n)));
+    }
   }
   for (const a of s.away ?? []) plan(a.to, () => serve(a.role));
-  while (queue.length && queue[0]!.at <= s.minutes) { if (++events > MAX_EVENTS) throw new ScenarioRefused("This scenario is too large. Use fewer cases or a shorter time."); const e = next(); now = e.at; e.go(); }
+  while (queue.length && queue[0]!.at <= s.minutes) { if (++events > MAX_EVENTS) throw new ScenarioRefused(TOO_LARGE); const e = next(); now = e.at; e.go(); }
 
   const closed = cases.filter((c) => c.closed !== null), mean = (f: (c: Case) => number): number => (closed.length ? closed.reduce((a, c) => a + f(c), 0) / closed.length : Number.NaN);
   const times = closed.map((c) => c.closed! - c.at).sort((a, b) => a - b), conditional = steps.filter((i) => i.when !== null);

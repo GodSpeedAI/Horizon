@@ -26,6 +26,15 @@ const decimal = (text: string): number | null => (/^[+-]?\d+(\.\d+)?$/.test(text
 /** The one form a condition may take. The value is one word or a text in quotes; `risk = low and urgent` asks two things. */
 const CONDITION = /^\s*([A-Za-z]\w*)\s*(!=|<=|>=|=|<|>)\s*("[^"'=<>!]*[^"'=<>!\s][^"'=<>!]*"|'[^"'=<>!]*[^"'=<>!\s][^"'=<>!]*'|[^\s"'=<>!]+)\s*$/;
 export const oneComparison = (when: string): boolean => CONDITION.test(when);
+export interface Comparison { readonly fact: string; readonly op: string; readonly want: string; readonly number: number | null }
+export function comparison(when: string): Comparison | null {
+  const m = CONDITION.exec(when);
+  if (!m) return null;
+  const want = m[3]!.replace(/^(["'])(.*)\1$/, "$2").trim();
+  return { fact: m[1]!, op: m[2]!, want, number: decimal(want) };
+}
+/** What two equal values share: the number, or the words in lower case. */
+export const sameAs = (value: string): number | string => decimal(value) ?? value.toLowerCase();
 /**
  * Whether a step applies to a case, as DomainForge defines it (its institution projection, "What a condition means"). The
  * shared fixture under test/fixtures/institution-conformance holds every component to the same answers. A fact that is
@@ -33,14 +42,13 @@ export const oneComparison = (when: string): boolean => CONDITION.test(when);
  */
 export function holds(when: string | null, facts: Facts): boolean | "unknown" {
   if (when === null) return true;
-  const m = CONDITION.exec(when);
-  if (!m) return "unknown";
-  const fact = Object.hasOwn(facts, m[1]!) ? facts[m[1]!] : "", have = String(fact).trim(), want = m[3]!.replace(/^(["'])(.*)\1$/, "$2").trim();
-  const a = typeof fact === "number" ? fact : decimal(have), b = decimal(want);
+  const c = comparison(when);
+  if (!c) return "unknown";
+  const fact = Object.hasOwn(facts, c.fact) ? facts[c.fact] : "", have = String(fact).trim(), a = typeof fact === "number" ? fact : decimal(have), b = c.number;
   if (have === "") return "unknown";
-  if (m[2] === "=" || m[2] === "!=") return (a !== null && b !== null ? a === b : have.toLowerCase() === want.toLowerCase()) === (m[2] === "=");
+  if (c.op === "=" || c.op === "!=") return (a !== null && b !== null ? a === b : have.toLowerCase() === c.want.toLowerCase()) === (c.op === "=");
   if (a === null || b === null) return "unknown";
-  return m[2] === "<" ? a < b : m[2] === ">" ? a > b : m[2] === "<=" ? a <= b : a >= b;
+  return c.op === "<" ? a < b : c.op === ">" ? a > b : c.op === "<=" ? a <= b : a >= b;
 }
 
 export interface Difference { readonly about: string; readonly what: "added" | "removed" | "changed"; readonly words: string }

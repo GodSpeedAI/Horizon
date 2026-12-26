@@ -5,7 +5,7 @@ The Organization view turns written procedures into a model you can approve, com
 ## What it needs
 
 - DomainForge with the institution projection (0.24 or later). Set `HORIZON_DOMAINFORGE_BIN` if it is not on your path.
-- Workbench, only for **At work**.
+- Workbench, for **Have an agent read them** and for **At work**. Everything else works without it.
 
 ## The five places
 
@@ -13,7 +13,7 @@ The Organization view turns written procedures into a model you can approve, com
 
 **Model.** Who does what, in what order, and the clause behind each step. Approving it is confirmed with a code typed in the terminal where Horizon runs. Nothing else on this page can happen before that.
 
-**Records.** Load an export (CSV, or one JSON object on each line) with `record_id`, `case_id`, `operation`, `actor` and `at`; `role`, `outcome`, `evidence` and `fact.<name>` are optional. You see where practice differs from paper, and what the records cannot tell. A step without a record is "not recorded", never "not done". Records never change the model.
+**Records.** Load an export (CSV, or one JSON object on each line) with `record_id`, `case_id`, `operation`, `actor` and `at`; `role`, `outcome`, `evidence` and `fact.<name>` are optional. You see where practice differs from paper, and what the records cannot tell. A step without a record is "not recorded", never "not done". Records never change the model. Under **At work** you can add what another system recorded about the same cases; its `case_id` is the case's name in Workbench. Where two systems disagree about a fact, neither is believed.
 
 **Alternatives.** Change a step, or add one, and see what that opens up. **Run it** plays the same cases through each arrangement. The results are simulated; the numbers they rest on are listed above them, and each says whether it came from your records or is an assumption. Adopting an alternative needs the terminal again.
 
@@ -34,6 +34,25 @@ The Organization view turns written procedures into a model you can approve, com
 - `plant/`: an invented quality department, with documents that disagree and seeded records. The records are synthetic.
 - `research/`: an institute that does not exist yet, described from one capability. Tick **This organization does not exist yet**.
 - `godspeed/`: `records-from-github.ts` exports how a repository really delivers, to set beside the FDE procedure in GodSpeed's public SOP.
+
+## See one organization's whole life
+
+The Millbrook plant in `examples/organizations/plant` is the reference organization. One command takes it from its procedures to what its people did, with a real Horizon, Workbench, DomainForge and browser, and throwaway data:
+
+```sh
+bun run build:desk
+HORIZON_DOMAINFORGE_BIN=<domainforge 0.24 or later> bun run organization:lifecycle <Workbench checkout> --out <folder>
+```
+
+1. Three procedures are read. Where they disagree, approval is refused.
+2. A person settles the questions and approves the model with a code from the terminal.
+3. Alternatives are simulated on the same cases.
+4. People take the roles. One person in two roles that must stay apart is refused. Five cases are worked.
+5. What was done, in Workbench and in the plant's own log, is set beside the model. Thirteen departures are planted; the run fails if one is missed or one is made up.
+6. The organization answers with version 2. Version 1 and its cases stay as they were.
+7. With `--sea-forge <checkout>`, SEA-Forge's own code reports the same organization's work under an approved binding.
+
+The folder then holds `REPORT.md`, `result.json`, the approved model and a picture of each stage. The plant and its people are invented, a script plays them, and no AI model is called.
 
 ## What it does not do
 

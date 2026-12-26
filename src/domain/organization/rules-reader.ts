@@ -3,7 +3,7 @@
  * part within 4 hours.") and responsibility tables. It never guesses: a sentence it cannot read is left for a person or
  * an AI reader, and is counted, so nobody mistakes a short model for a complete one.
  */
-import type { Clause } from "./clauses.ts";
+import { dutyKey, squash, stem, words, type Clause } from "./clauses.ts";
 import type { MeasureRead, Reading, RoleRead, RuleRead, StepKind, StepRead, UnitRead } from "./reading.ts";
 
 const NORM = "(?:shall not|must not|may not|shall|must|will|may|is responsible for|are responsible for)";
@@ -16,13 +16,9 @@ const CLOCK = new RegExp(LIMIT.source.replaceAll(/\((?!\?)/g, "(?:"), "i");
 const NUMBERS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, eight: 8, ten: 10 };
 const UNIT_MINUTES: Record<string, number> = { minute: 1, hour: 60, day: 1440 };
 const REVIEWS = /^(review|verify|check|approve|confirm|validate|audit|evaluate)s?\b/i, DECIDES = /^(decide|determine|dispose|select|authori[sz]e|choose)s?\b/i, SETTLES = /^(publish|close|settle|release|sign off)s?\b/i, TAKES_IN = /^(register|report|receive|submit|open|raise|log|request)s?\b/i;
-const STOP = new Set(["the", "a", "an", "of", "for", "to", "and", "in", "on", "with", "by", "each", "every", "any", "all", "it", "its", "their", "that", "which", "from", "whether", "what", "against"]);
-
-const stem = (word: string): string => word.toLowerCase().replace(/(?:ies)$/, "y").replace(/(?:ments|ment|ings|ing|ed|s)$/, "").replace(/e$/, "");
-export const words = (text: string): string[] => text.split(/[^A-Za-z]+/).filter((w) => w && !STOP.has(w.toLowerCase()));
-/** The same duty in two documents gets the same name: the verb and its object, without small words. */
+/** A duty's short name: its verb and object. A second, different duty that would get the same name is numbered. */
 export const stepId = (does: string): string => words(does).slice(0, 3).map((w) => w.toLowerCase()).join("-").slice(0, 40).replace(/-+$/, "") || "step";
-const sameDuty = (a: string, b: string): boolean => { const [x, y] = [words(a).slice(0, 2).map(stem), words(b).slice(0, 2).map(stem)]; return x.length > 1 && x.length === y.length && x.every((w, i) => w === y[i]); };
+const unused = (base: string, taken: ReadonlySet<string>): string => { let id = base; for (let n = 2; taken.has(id); n++) id = `${base.slice(0, 39 - String(n).length)}-${n}`; return id; };
 const pascal = (text: string): string => words(text).slice(0, 4).map((w) => w[0]!.toUpperCase() + w.slice(1).toLowerCase()).join("");
 export const minutesIn = (text: string): number | null => { const m = LIMIT.exec(text); return m ? (Number(m[1]) || NUMBERS[m[1]!.toLowerCase()]!) * UNIT_MINUTES[m[2]!.toLowerCase()]! : null; };
 /** "the risk is high" and "the cost is above 5000" become one comparison; anything else stays unread. */
@@ -33,6 +29,9 @@ export function conditionIn(text: string | undefined): string | null {
   const op = { "": "=", not: "!=", above: ">", over: ">", "more than": ">", below: "<", under: "<", "less than": "<", "at least": ">=", "at most": "<=" }[(m[2] ?? "").trim().toLowerCase()];
   return op ? `${m[1]!.trim().toLowerCase().replace(/ +/g, "_")} ${op} ${m[3]!.toLowerCase()}` : null;
 }
+/** A condition as one comparison, or else the words as they stand, to be asked about. Never nothing: that would mean every case. */
+const conditionOf = (text: string | undefined): string | null => (text ? conditionIn(text) ?? squash(text) : null);
+const NO_CONDITION = /^(?:-+|—|–|n\/?a|none|always|any(?: case)?|all(?: cases)?)$/i, ONLY_A_LIMIT = new RegExp(`^(?:within )?(?:\\d+|one|two|three|four|five|eight|ten) (?:working |business )?(?:minute|hour|day)s?$`, "i");
 const kindOf = (does: string): StepKind => (REVIEWS.test(does) ? "review" : DECIDES.test(does) ? "decision" : SETTLES.test(does) ? "settlement" : TAKES_IN.test(does) ? "intake" : "work");
 const column = (clause: Clause, ...names: string[]): string | undefined => { for (const [key, value] of Object.entries(clause.cells ?? {})) if (names.some((n) => key === n || key.startsWith(`${n} `))) return value || undefined; return undefined; };
 
@@ -59,13 +58,17 @@ export function readByRules(clauses: readonly Clause[]): RulesReading {
     const limit = minutesIn(does), evidence = /\b(?:and records?|recording|with|using) (.+?)(?: within .+)?$/i.exec(does)?.[1] ?? null;
     const person = /\bin person\b|\bpersonally\b|\bshall not be delegated\b/i.test(does);
     const duty = does.split(/ (?:and|with|using|after|once|before) /i)[0]!.split(CLOCK).join("").split(/\b(?:in person|personally)\b/i).join(" ").replace(/ {2,}/g, " ").trim();
-    const twin = steps.find((s) => sameDuty(s.does, duty));
-    steps.push({ id: twin?.id ?? stepId(duty), role: who, does: twin?.does ?? duty, result: twin?.result ?? (pascal(words(duty).slice(1).join(" ")) || pascal(duty)), kind: kindOf(duty), after: [], reviews: null, when, requires_person: person, within_minutes: limit, evidence, assumed: null, cites: cite(c), ...extra });
+    const twin = steps.find((s) => dutyKey(s.does) === dutyKey(duty));
+    steps.push({ id: twin?.id ?? unused(stepId(duty), new Set(steps.map((s) => s.id))), role: who, does: twin?.does ?? duty, result: twin?.result ?? (pascal(words(duty).slice(1).join(" ")) || pascal(duty)), kind: kindOf(duty), after: [], reviews: null, when, requires_person: person, within_minutes: limit, evidence, assumed: null, cites: cite(c), ...extra });
   };
   for (const c of clauses) {
     if (c.cells) {
       const decision = column(c, "decision", "action", "activity", "approval"), who = column(c, "authority", "approver", "decided by", "responsible", "role");
-      if (decision && who) push(c, known(who) ?? who, decision[0]!.toLowerCase() + decision.slice(1), conditionIn(column(c, "condition", "when", "limit")), /\bperson\b/i.test(column(c, "held by") ?? "") ? { requires_person: true } : {});
+      if (decision && who) {
+        // A "limit" cell may hold a time allowed rather than a condition.
+        const cell = column(c, "condition", "when", "limit")?.trim(), said = cell && !NO_CONDITION.test(cell) ? cell : undefined, limit = said && ONLY_A_LIMIT.test(said) ? minutesIn(`within ${said.replace(/^within /i, "")}`) : null;
+        push(c, known(who) ?? who, decision[0]!.toLowerCase() + decision.slice(1), limit === null ? conditionOf(said) : null, { ...(/\bperson\b/i.test(column(c, "held by") ?? "") ? { requires_person: true } : {}), ...(limit === null ? {} : { within_minutes: limit }) });
+      }
       continue;
     }
     // "After the case is closed, the Clerk shall …": the opening says when, and is read with the order of the steps.
@@ -75,13 +78,13 @@ export function readByRules(clauses: readonly Clause[]): RulesReading {
       if (/not$/.test(m[3]!)) {
         const other = [...roles.keys()].find((r) => r !== who && c.text.toLowerCase().includes(r.toLowerCase()));
         rules.push({ id: `rule-${stepId(`${who} ${m[4]!}`)}`, says: c.text, separates: other ? [who, other] : null, cites: cite(c) });
-      } else push(c, who, m[4]!, conditionIn(m[1]));
+      } else push(c, who, m[4]!, conditionOf(m[1]));
       continue;
     }
     const passive = PASSIVE.exec(c.text), by = passive ? /\bby (?:the )?(.+?)(?: within .+)?$/.exec(passive[4]!)?.[1] : undefined;
     if (passive) {
       const verb = passive[3]!.replace(/(?:ied)$/, "y").replace(/([^aeiou])\1ed$/, "$1").replace(/(at|iz|is|os|ov|id|ur|as|ev|uc|er(?=red))ed$/, "$1e").replace(/ed$/, "");
-      push(c, by ? known(by) ?? by : null, `${verb} ${passive[2]!.replace(/^(?:the|any|every|all|an?) /i, "").replace(/^[A-Z](?=[a-z])/, (l) => l.toLowerCase())}${/ within .+$/.exec(passive[4]!)?.[0] ?? ""}`, conditionIn(passive[1]));
+      push(c, by ? known(by) ?? by : null, `${verb} ${passive[2]!.replace(/^(?:the|any|every|all|an?) /i, "").replace(/^[A-Z](?=[a-z])/, (l) => l.toLowerCase())}${/ within .+$/.exec(passive[4]!)?.[0] ?? ""}`, conditionOf(passive[1]));
       continue;
     }
     if (/\b(shall|must|will)\b/.test(c.text)) unread.push(c.id);

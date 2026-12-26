@@ -409,7 +409,7 @@ export interface HorizonApplication {
   researchContract(): ReturnType<typeof requireResearch>;
   startServer(port?: number, options?: StartServerOptions): HttpServer;
   /** Codes shown on the terminal Horizon was started in are typed there, one on a line. */
-  confirmHere(lines: { on(event: "line", heard: (line: string) => void): unknown }, show: (words: string) => void): void;
+  confirmHere(lines: { on(event: "line", heard: (line: string) => void): unknown; on(event: "close", heard: () => void): unknown }, show: (words: string) => void): void;
   /** For a Horizon that runs as a service: opens the socket a terminal attaches to (`horizon-terminal`), so codes have somewhere to go. */
   openOperatorTerminal(path: string): Promise<void>;
   /** Resolves when the saved records are migrated. Until then every change is refused with words saying so (design v3, step 4). */
@@ -4766,6 +4766,8 @@ export async function createApplication(
     researchContract: () => requireResearch(research),
     confirmHere: (lines, show) => {
       ownTerminal = true;
+      // Ctrl+D or shutdown: nothing typed here is heard any more, so no code is offered to be typed here.
+      lines.on("close", () => { ownTerminal = false; shownOnTerminal.clear(); });
       lines.on("line", (line) => {
         const typed = line.trim();
         if (typed !== "" && shownOnTerminal.size > 0) void confirmTyped(typed).then(show, () => show("That could not be confirmed. Press the button on the desk again."));
@@ -4958,6 +4960,7 @@ export async function createApplication(
             if (!(await mayAsk())) return new Response(null, { status: 403 });
             if (request.headers.get("content-type") !== "application/json") return new Response(null, { status: 415 });
             const sent = (await boundedJson(request, 64 * 1024)) as { words?: unknown; request?: unknown } | null | undefined;
+            if (sent === undefined) return Response.json({ state: "stopped", message: "That is too long to ask in one go." }, { status: 413 });
             const words = sent?.words, id = sent?.request;
             if (typeof words !== "string" || !words.trim()) return Response.json({ state: "stopped", message: "Say what you want." }, { status: 400 });
             if (typeof id !== "string" || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) return new Response(null, { status: 400 });
@@ -5007,33 +5010,37 @@ export async function createApplication(
             // An organization's documents are private to the person working on them.
             if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
             const wanted = url.searchParams.get("id"), headers = { "cache-control": "no-store" };
-            try {
-              if (wanted === null) return Response.json({ ok: true, organizations: await listOrganizations(organizationPorts()) }, { headers });
-              const organization = await readOrganization(organizationPorts(), wanted);
-              return Response.json(url.searchParams.get("ask") === "reading" ? { ok: true, words: readingRequest(organization) } : { ok: true, organization }, { headers });
-            } catch (error) {
-              if (error instanceof NoteRefused) return Response.json({ ok: false, message: error.message }, { status: 404, headers });
-              throw error;
-            }
+            return unlessPresenting((async () => {
+              try {
+                if (wanted === null) return Response.json({ ok: true, organizations: await listOrganizations(organizationPorts()) }, { headers });
+                const organization = await readOrganization(organizationPorts(), wanted);
+                return Response.json(url.searchParams.get("ask") === "reading" ? { ok: true, words: readingRequest(organization) } : { ok: true, organization }, { headers });
+              } catch (error) {
+                if (error instanceof NoteRefused) return Response.json({ ok: false, message: error.message }, { status: 404, headers });
+                throw error;
+              }
+            })());
           }
           if (url.pathname === "/desk/organization" && request.method === "POST") {
             if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
-            return deskJson(request, async (body) => ({ organization: await changeOrganization(organizationPorts(), body) }));
+            return unlessPresenting(deskJson(request, async (body) => ({ organization: await changeOrganization(organizationPorts(), body) })));
           }
           // The approved organization at work in Workbench: who holds which role, and the cases it carries.
           if (url.pathname === "/desk/organization/work" && request.method === "GET") {
             if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
             const headers = { "cache-control": "no-store" };
-            try {
-              return Response.json({ ok: true, ...(await readWork(organizationPorts(), organizationWorkshop(), url.searchParams.get("id") ?? "")) }, { headers });
-            } catch (error) {
-              if (error instanceof NoteRefused) return Response.json({ ok: false, message: error.message }, { status: 409, headers });
-              throw error;
-            }
+            return unlessPresenting((async () => {
+              try {
+                return Response.json({ ok: true, ...(await readWork(organizationPorts(), organizationWorkshop(), url.searchParams.get("id") ?? "")) }, { headers });
+              } catch (error) {
+                if (error instanceof NoteRefused) return Response.json({ ok: false, message: error.message }, { status: 409, headers });
+                throw error;
+              }
+            })());
           }
           if (url.pathname === "/desk/organization/work" && request.method === "POST") {
             if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
-            return deskJson(request, (body) => changeWork(organizationPorts(), organizationWorkshop(), body));
+            return unlessPresenting(deskJson(request, (body) => changeWork(organizationPorts(), organizationWorkshop(), body)));
           }
           if (url.pathname === "/desk/claims" && request.method === "GET") {
             if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });

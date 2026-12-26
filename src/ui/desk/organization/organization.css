@@ -44,3 +44,4 @@
 @media (max-width:60rem) { .org-two { grid-template-columns:1fr; } .org-card { position:static; } .org button { min-height:44px; } .org-lane p { width:128px; } }
 .org-newcase input, .org-edit input:not([type="checkbox"]) { min-height:34px; padding:0 .6rem; border:1px solid var(--cg-border-strong); border-radius:8px; background:var(--cg-surface-raised); font:inherit; }
 .org-holders td:last-child { padding-right:2px; }
+.org-copies { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; margin:0 0 .9rem; }

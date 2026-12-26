@@ -9,7 +9,7 @@ import type { Compiled, OrganizationCompiler } from "../adapters/domainforge-cli
 import { edited, EditRefused, type Edit } from "../domain/organization/branch.ts";
 import { clausesOf, sha256, type Clause, type SourceDocument } from "../domain/organization/clauses.ts";
 import { differences, type Difference, type EventMap, type Institution } from "../domain/organization/manifest.ts";
-import { envelopesOf, observe, readEvents, type ObservedView } from "../domain/organization/observe.ts";
+import { envelopesOf, observe, readEvents, together, type ObservedView } from "../domain/organization/observe.ts";
 import { ground, questionsOf, settle, STEP_KINDS, withRolesFromRules, type Question, type Reading, type Ruling } from "../domain/organization/reading.ts";
 import { readByRules } from "../domain/organization/rules-reader.ts";
 import { pascalOf, seaOf, translationMap } from "../domain/organization/sea.ts";
@@ -27,7 +27,9 @@ interface Trial { readonly id: string; readonly scenario: Scenario; readonly sce
 interface Stored {
   readonly id: string; readonly title: string; readonly namespace: string; readonly origin: "existing" | "designed"; readonly synthetic: boolean; readonly rev: number; readonly at: string;
   readonly documents: readonly SourceDocument[]; readonly reading: Reading; readonly reader: string; readonly unread: readonly string[]; readonly rulings: readonly Ruling[];
-  readonly approved: Approved | null; readonly earlier: readonly { readonly world_ref: string; readonly version: number; readonly at: string; readonly by: string; readonly from: string }[];
+  readonly approved: Approved | null;
+  /** Every version before this one, whole. */
+  readonly earlier: readonly (Approved & { readonly world_ref: string })[];
   readonly branches: readonly Branch[]; readonly trials: readonly Trial[]; readonly observed: (ObservedView & { readonly source_digest: string; readonly refused: readonly { readonly line: number; readonly why: string }[]; readonly without_meaning: number }) | null;
 }
 export interface OrganizationView extends Omit<Stored, "documents" | "branches" | "reading"> {
@@ -72,12 +74,14 @@ export const ReadingInput = z.object({
     return apart.length <= 1 ? [{ ...r, separates: apart[0] ?? null }] : apart.map((pair, n) => ({ ...r, id: `${r.id}-${n + 1}`, separates: pair }));
   })), measures: z.array(z.object({ name: role, says: z.string().max(400), cites }).strict()).max(40),
 }).strict();
+/** An export of one system. */
+export const LOG = { system: slug, text: z.string().min(1).max(900_000) };
 export const OrganizationInput = z.discriminatedUnion("op", [
   z.object({ op: z.literal("create"), title: word, namespace: slug, origin: z.enum(["existing", "designed"]), synthetic: z.boolean(), documents: z.array(z.object({ id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/), title: word, text: z.string().min(1).max(MAX_DOCUMENT) }).strict()).min(1).max(MAX_DOCUMENTS) }).strict(),
   z.object({ op: z.literal("reading"), ...at, reader: word, reading: ReadingInput }).strict(), z.object({ op: z.literal("rule"), ...at, question: z.string().max(200), option: z.string().max(200) }).strict(),
   z.object({ op: z.literal("approve"), ...at, world_ref: z.string().max(200) }).strict(), z.object({ op: z.literal("branch"), ...at, title: word, why: z.string().trim().max(600), edits: z.array(EditInput).min(1).max(40) }).strict(),
   z.object({ op: z.literal("adopt"), ...at, branch: id, world_ref: z.string().max(200) }).strict(), z.object({ op: z.literal("drop"), ...at, branch: id }).strict(),
-  z.object({ op: z.literal("observe"), ...at, system: slug, text: z.string().min(1).max(900_000) }).strict(), z.object({ op: z.literal("try"), ...at, scenario: ScenarioInput, branches: z.array(id).max(MAX_BRANCHES) }).strict(),
+  z.object({ op: z.literal("observe"), ...at, ...LOG, also: z.array(z.object(LOG).strict()).max(4).optional() }).strict(), z.object({ op: z.literal("try"), ...at, scenario: ScenarioInput, branches: z.array(id).max(MAX_BRANCHES) }).strict(),
 ]);
 const CHANGED = "This organization was changed on another screen. This is how it is now; look again before you go on.";
 const keyOf = (ports: OrganizationPorts, organization: string): string => JSON.stringify([ports.who.tenant, ports.who.operator, organization]);
@@ -120,10 +124,10 @@ export async function listOrganizations(ports: OrganizationPorts): Promise<reado
 }
 export const readOrganization = async (ports: OrganizationPorts, organization: string): Promise<OrganizationView> => view(ports, (await load(ports, organization)).value);
 /** What leaves this desk for whoever realizes the approved organization. */
-export async function approvedInstitution(ports: OrganizationPorts, organization: string): Promise<{ readonly title: string; readonly institution: Institution; readonly event_map: EventMap; readonly worlds: readonly string[] }> {
+export async function approvedInstitution(ports: OrganizationPorts, organization: string): Promise<{ readonly title: string; readonly institution: Institution; readonly event_map: EventMap; readonly versions: readonly Institution[] }> {
   const { value } = await load(ports, organization);
   if (!value.approved) throw new NoteRefused("Approve the organization first. Only an approved model can be put to work.");
-  return { title: value.title, institution: value.approved.institution, event_map: value.approved.event_map, worlds: [value.approved.institution.world_ref, ...value.earlier.map((e) => e.world_ref)] };
+  return { title: value.title, institution: value.approved.institution, event_map: value.approved.event_map, versions: [value.approved.institution, ...value.earlier.map((e) => e.institution).toReversed()] };
 }
 
 export async function changeOrganization(ports: OrganizationPorts, input: unknown): Promise<OrganizationView> {
@@ -143,7 +147,7 @@ export async function changeOrganization(ports: OrganizationPorts, input: unknow
   const confirmed = async (operation: string, params: Record<string, string>): Promise<void> => { const waiting = await ports.confirm(operation, params); if (waiting) throw new ConfirmationAwaited(waiting.message); };
   const approve = (made: Pick<Approved, "sea" | "institution" | "event_map">, from: string): Partial<Stored> => ({
     approved: { ...made, version: (o.approved?.version ?? 0) + 1, by, at: when, from },
-    earlier: o.approved ? [...o.earlier, { world_ref: o.approved.institution.world_ref, version: o.approved.version, at: o.approved.at, by: o.approved.by, from: o.approved.from }] : o.earlier,
+    earlier: o.approved ? [...o.earlier, { ...o.approved, world_ref: o.approved.institution.world_ref }] : o.earlier,
     // What was observed was set beside the earlier model, so it is not carried over to this one.
     observed: null,
   });
@@ -162,7 +166,8 @@ export async function changeOrganization(ports: OrganizationPorts, input: unknow
   if (body.op === "approve") {
     const draft = await draftOf(ports, o);
     if (draft.compiled.state !== "compiled") throw new NoteRefused(draft.compiled.state === "unavailable" ? draft.compiled.message : `DomainForge does not accept the model: ${draft.compiled.messages[0] ?? "no reason given"}`);
-    const left = [...draft.questions.filter((q) => q.blocks && !q.ruled).map((q) => q.words), ...draft.compiled.institution.gaps.filter((g) => g.blocks).map((g) => g.meaning)];
+    // A gap in the compiled model often is an open question seen from the other side, so gaps are told only when no question is left.
+    const asked = draft.questions.filter((q) => q.blocks && !q.ruled).map((q) => q.words), left = asked.length ? asked : draft.compiled.institution.gaps.filter((g) => g.blocks).map((g) => g.meaning);
     if (left.length) throw new NoteRefused(`Not yet: ${left[0]}${left.length > 1 ? ` And ${left.length - 1} more to settle.` : ""}`);
     if (draft.compiled.institution.world_ref !== body.world_ref) throw new NoteRefused("The model changed since you looked at it. Look again, then approve.");
     await confirmed("horizon.organization.approve", { organization: o.id, world_ref: body.world_ref });
@@ -190,9 +195,10 @@ export async function changeOrganization(ports: OrganizationPorts, input: unknow
     return keep({ ...approve({ sea: b.sea, institution: b.institution, event_map: b.event_map }, b.title), branches: o.branches.filter((x) => x.id !== b.id) });
   }
   if (body.op === "observe") {
-    const read = readEvents(body.text, body.system);
-    if (read.events.length === 0) throw new NoteRefused(`No line could be read${read.refused[0] ? `. Line ${read.refused[0].line}: ${read.refused[0].why}` : "."}`);
-    return keep({ observed: { ...observe(base.institution, base.event_map, read.events, read.facts), source_digest: sha256(body.text), refused: read.refused.slice(0, 50), without_meaning: envelopesOf(base.event_map, read.events).without_meaning } });
+    const logs = [{ system: body.system, text: body.text }, ...(body.also ?? [])], reads = logs.map((l) => readEvents(l.text, l.system)), refused = reads.flatMap((r) => r.refused), { events, facts } = together(reads);
+    const empty = reads.findIndex((r) => r.events.length === 0);
+    if (empty >= 0) throw new NoteRefused(`No line${logs.length > 1 ? ` of ${logs[empty]!.system}` : ""} could be read${reads[empty]!.refused[0] ? `. Line ${reads[empty]!.refused[0]!.line}: ${reads[empty]!.refused[0]!.why}` : "."}`);
+    return keep({ observed: { ...observe(base.institution, base.event_map, events, facts), source_digest: sha256(logs.length > 1 ? JSON.stringify(logs) : body.text), refused: refused.slice(0, 50), without_meaning: envelopesOf(base.event_map, events).without_meaning } });
   }
   const scenario = body.scenario as Scenario, chosen = body.branches.map((b) => { const found = o.branches.find((x) => x.id === b); if (!found) throw new NoteRefused("One of those alternatives is gone. Choose again."); return found; });
   try {

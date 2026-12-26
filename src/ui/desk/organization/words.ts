@@ -19,3 +19,6 @@ export const BASIS = { declared: "Your documents say so", inferred: "Read betwee
 const SAID: Readonly<Record<string, string>> = { "!=": "is not", "<=": "is at most", ">=": "is at least", "=": "is", "<": "is below", ">": "is above" };
 export const condition = (when: string): string => when.replace(/_/g, " ").replace(/[!<>]=|[=<>]/g, (op) => SAID[op]!);
 export const sourceName = (source: string): string => (source.startsWith("RULING#") ? "Your ruling" : source.startsWith("PROPOSAL#") ? "A proposed change" : source.replace("#", ", clause "));
+/** What can be said when a search of the drawing turned up nothing: only as much as was looked at. */
+export const nothingFound = (search: { readonly complete: boolean; readonly states: number; readonly situations: number } | null): string =>
+  !search ? "Nothing is missing from the drawing." : search.complete ? `No step is stuck or left unchecked, in any order and any of ${search.situations} ${search.situations === 1 ? "situation" : "situations"}.` : `No stuck or unchecked step turned up as far as the search got (${search.states} points tried). It could not try everything, so there may be one it did not reach.`;

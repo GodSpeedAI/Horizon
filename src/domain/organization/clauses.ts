@@ -28,6 +28,12 @@ export function groupBy<T, K>(items: Iterable<T>, key: (item: T) => K): Map<K, T
   return out;
 }
 export const squash = (text: string): string => text.replace(/\s+/g, " ").trim();
+const STOP = new Set(["the", "a", "an", "of", "for", "to", "and", "in", "on", "with", "by", "each", "every", "any", "all", "it", "its", "their", "that", "which", "from", "whether", "what", "against"]);
+export const words = (text: string): string[] => text.split(/[^A-Za-z]+/).filter((w) => w && !STOP.has(w.toLowerCase()));
+/** One plain form of a word: without a plural or a verb ending, so "approves" and "approved" meet "approve". */
+export const stem = (word: string): string => word.toLowerCase().replace(/(ss|x|ch|sh)es$/, "$1").replace(/(ies|ied)$/, "y").replace(/(?<=\w\w[^s])s$/, "").replace(/(?<=\w{3})(ments?|ing|ed)$/, "").replace(/([^aeiou0-9])\1$/, "$1").replace(/(?<=\w\w)e$/, "");
+/** A whole duty in one form: two duties are the same only when every word of them is, articles aside. */
+export const dutyKey = (does: string): string => does.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !/^(the|a|an)$/.test(w)).map(stem).join(" ");
 const plain = (text: string): string => squash(text.replace(/\*\*|__|`/g, ""));
 const cellsOf = (row: string): string[] => row.trim().replace(/^\||\|$/g, "").split("|").map(plain);
 

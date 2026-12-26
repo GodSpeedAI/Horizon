@@ -3,7 +3,9 @@ import type { Settled, SettledStep } from "./reading.ts";
 
 export interface SeaModel { readonly namespace: string; readonly version: string; readonly owner: string; readonly title: string; readonly settled: Settled }
 export const pascalOf = (name: string): string => name.split(/[^A-Za-z0-9]+/).filter(Boolean).map((w) => w[0]!.toUpperCase() + w.slice(1)).join("");
-const str = (text: string): string => `"${text.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\s+/g, " ").trim()}"`;
+/** Text from a document or a reader never ends a line of the model: every control character and line separator is a space. */
+const oneLine = (text: string): string => text.replace(/[\p{Cc}\s]+/gu, " ").trim();
+const str = (text: string): string => `"${oneLine(text).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 const list = (items: readonly string[]): string => `[${items.map(str).join(", ")}]`;
 const snake = (id: string): string => id.replace(/[^a-z0-9]+/gi, "_").replace(/^(\d)/, "s$1").toLowerCase();
 
@@ -17,7 +19,7 @@ export function stepLines(s: Pick<SettledStep, "id" | "role" | "kind" | "after" 
     ...(s.reviews ? [`@reviews ${str(s.reviews)}`] : []),
     ...(s.when ? [`@when ${str(s.when)}`] : []),
     ...(s.requires_person ? [`@requires "person"`] : []),
-    ...(s.within_minutes ? [`@within_minutes ${s.within_minutes}`] : []),
+    ...(s.within_minutes !== null ? [`@within_minutes ${s.within_minutes}`] : []),
     ...(s.evidence ? [`@evidence ${str(s.evidence)}`] : []),
     `@basis ${str(s.basis)}`,
     ...(s.sources.length ? [`@source ${list(s.sources)}`] : []),
@@ -30,7 +32,7 @@ export function seaOf(model: SeaModel): string {
   const unitOf = new Map(settled.roles.map((r) => [r.name, r.unit ? pascalOf(r.unit) : "Unplaced"]));
   const units = new Set([...settled.units.map(pascalOf), ...(settled.roles.some((r) => !r.unit) || settled.steps.some((s) => !s.role) ? ["Unplaced"] : [])]);
   const unit = (s: SettledStep | undefined): string => (s?.role ? unitOf.get(s.role) ?? "Unplaced" : "Unplaced");
-  out.push(`@namespace ${str(model.namespace)}`, `@version ${str(model.version)}`, `@owner ${str(model.owner)}`, "", `// ${model.title.replace(/\s+/g, " ")}`, "// Every step and rule names the clauses it was read from. Unplaced: no document says where a role belongs.", "");
+  out.push(`@namespace ${str(model.namespace)}`, `@version ${str(model.version)}`, `@owner ${str(model.owner)}`, "", `// ${oneLine(model.title)}`, "// Every step and rule names the clauses it was read from. Unplaced: no document says where a role belongs.", "");
   for (const u of units) out.push(`entity ${str(u)}`);
   out.push(`export entity "CaseRecord" {`, "    key case_id: string (min_length 1)", "}", "");
   for (const r of settled.roles) out.push(`role ${str(pascalOf(r.name))}`);
@@ -47,7 +49,7 @@ export function seaOf(model: SeaModel): string {
   settled.rules.forEach((rule, n) => {
     const pair = rule.separates, id = snake(rule.id) + (settled.rules.findIndex((r) => r.id === rule.id) === n ? "" : `_${n}`);
     const tags = [...rule.sources.map((s) => `source:${s}`), `basis:${rule.basis}`, ...(pair ? [`separates:${pascalOf(pair[0])}|${pascalOf(pair[1])}`] : [])];
-    if (!pair) { out.push("", `// Not enforceable as written: ${rule.says}`); return; }
+    if (!pair) { out.push("", `// Not enforceable as written: ${oneLine(rule.says)}`); return; }
     const [a, b] = [snake(pascalOf(pair[0])), snake(pascalOf(pair[1]))];
     out.push("", `policy ${id} per Constraint Prohibition priority 9`, `    @rationale ${str(rule.says)}`, `    @tags ${list(tags)}`, `    as: ${a}_ref != ${b}_ref`, "",
       `export entity "${pascalOf(id)}Check" {`, "    key check_id: string (min_length 1)", `    ${a}_ref: string (min_length 1)`, `    ${b}_ref: string (min_length 1)`, "}",

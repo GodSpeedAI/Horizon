@@ -2,9 +2,9 @@ import { createApplication } from "./app.ts";
 import { mcpTools, renderText } from "./ui/surface2/render.ts";
 import { HORIZON_OPERATIONS, isConsequential, type HorizonOperation, type SurfaceRole } from "./ui/surface2/grammar.ts";
 import { openSequential, renderSequentialText, type SequentialIntent } from "./ui/sequential/controller.ts";
-import { readFileSync } from "node:fs";
-import { createInterface } from "node:readline";
+import type { Interface } from "node:readline";
 import { announceReady, exitWhenStdinCloses, prepareServe } from "./desktop.ts";
+import { openOwnTerminal } from "./ui/desk/own-terminal.ts";
 
 /**
  * Three transports, one surface. The CLI and MCP verbs below resolve their target through the
@@ -16,17 +16,6 @@ const [command, ...rest] = process.argv.slice(2);
 // `serve` is the headless server verb (also the desktop sidecar's); it settles resource and data locations before the application opens.
 const serving = command === "serve" ? prepareServe(rest) : undefined;
 const application = await createApplication(command === "surface" ? { readOnly: true } : {});
-
-/** A job in the background is stopped by the system when it reads the terminal. Where this cannot be known, it is taken to be in front. */
-function inForeground(): boolean {
-  try {
-    // After the name: state, parent, group, session, terminal, and the group in front on that terminal.
-    const [, , group, , , front] = readFileSync("/proc/self/stat", "utf8").replace(/^.*\) /, "").split(" ");
-    return group === front;
-  } catch {
-    return true;
-  }
-}
 
 function flag(name: string): string | undefined {
   const index = rest.indexOf(`--${name}`);
@@ -148,6 +137,7 @@ if (command === "frame") {
   console.log(`horizon: workspace ${new URL("workspace", server.url).href}`);
   console.log(`horizon: world ${application.world.worldRef}`);
   console.log(`horizon: cognate ${application.world.cognateWorldRef}`);
+  let own: Interface | null = null;
   const terminalSocket = process.env.HORIZON_TERMINAL_SOCKET?.trim();
   if (terminalSocket) {
     // Without it the desk still serves and pairing is refused, so a bad folder is reported and does not stop the service.
@@ -156,13 +146,18 @@ if (command === "frame") {
     });
   }
   // Started in a terminal: the codes shown there are typed there. The code's key never leaves this process, so no other command can take it.
-  else if (serving?.desktop !== true && process.stdin.isTTY && inForeground()) application.confirmHere(createInterface({ input: process.stdin, terminal: false }), console.log);
+  else if (serving?.desktop !== true) {
+    own = openOwnTerminal(process.stdin);
+    if (own) application.confirmHere(own, console.log);
+  }
   console.log(`horizon: semantics ${application.world.objectCount} objects / ${application.world.relationCount} relations`);
 
   let closing = false;
   async function shutdown(): Promise<void> {
     if (closing) return;
     closing = true;
+    // An open reader of the terminal would keep the process alive.
+    own?.close();
     server.stop();
     await application.close();
     if (serving !== undefined) process.exit(0);

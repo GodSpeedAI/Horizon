@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "bun run src/main.ts",
     "ignite": "bun run scripts/ignite.ts",
+    "organization:lifecycle": "bun run scripts/organization-lifecycle.ts",
     "check": "bun run scripts/check.ts",
     "build:desk": "bun run scripts/build-desk.ts",
     "build:sidecar": "bun run scripts/build-sidecar.ts",

@@ -15,7 +15,7 @@ export type Edit =
 
 export class EditRefused extends Error { override readonly name = "EditRefused"; }
 const NAME = /^[A-Za-z][A-Za-z0-9 _-]{0,59}$/;
-const safe = (text: string): string => { if (/["\\\n\r]/.test(text) || text.length > 200) throw new EditRefused("Names cannot hold quotes or line breaks."); return text; };
+const safe = (text: string): string => { if (/["\\\p{Cc}\u2028\u2029]/u.test(text) || text.length > 200) throw new EditRefused("Names cannot hold quotes or line breaks."); return text; };
 
 /** Every step of the file: where its block starts and ends. */
 function blocks(source: string): Map<string, { readonly start: number; readonly end: number; readonly text: string }> {

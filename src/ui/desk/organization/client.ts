@@ -14,12 +14,15 @@ async function answer<T>(send: Promise<Response>): Promise<Answer<T>> {
 export const ask = <T,>(query = ""): Promise<Answer<T>> => answer(fetch(`/desk/organization${query}`, { cache: "no-store" }));
 export const change = (body: Record<string, unknown>, place = ""): Promise<Answer<{ organization: OrganizationView }>> => answer(fetch(`/desk/organization${place}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
 
+/** The most Horizon takes in one question to the workshop's agent. */
+const ASK_BYTES = 64 * 1024;
 /** A second reading by the workshop's agent. It has no tools; only its quotes count, and those are checked again on the server. */
 export async function readWithAgent(organization: string, still: () => boolean): Promise<Answer<{ reading: unknown }>> {
   const words = await ask<{ words: string }>(`?id=${encodeURIComponent(organization)}&ask=reading`);
   if (!words.ok) return words;
-  const request = crypto.randomUUID();
-  const send = () => fetch("/desk/ask", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ words: words.words, request }) });
+  const request = crypto.randomUUID(), body = JSON.stringify({ words: words.words, request });
+  if (new TextEncoder().encode(body).length > ASK_BYTES) return { ok: false, message: "These documents are too long for the agent to read in one go. The first reading was kept." };
+  const send = () => fetch("/desk/ask", { method: "POST", headers: { "content-type": "application/json" }, body });
   try {
     let now = (await (await send()).json()) as { state: string; run?: string; text?: string; message?: string };
     for (let n = 0; n < 120 && still(); n++) {

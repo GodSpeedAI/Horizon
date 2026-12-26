@@ -15,17 +15,20 @@ export type Compiled =
 export interface OrganizationCompiler { readonly compile: (sea: string, worldName: string) => Promise<Compiled> }
 
 const MISSING = "DomainForge is not installed here, or is too old to read organizations (0.24 or later is needed). Nothing was checked.";
+const SLOW = "DomainForge took too long. Nothing was checked.";
 
-export function domainforgeCompiler(binary = process.env.HORIZON_DOMAINFORGE_BIN || "domainforge"): OrganizationCompiler {
+export function domainforgeCompiler(binary = process.env.HORIZON_DOMAINFORGE_BIN || "domainforge", timeoutMs = 30_000): OrganizationCompiler {
   return {
     compile: async (sea, worldName) => {
       const dir = await mkdtemp(join(tmpdir(), "horizon-organization-"));
       try {
-        const model = join(dir, "organization.sea"), out = join(dir, "out"), limits = { cwd: dir, env: { PATH: process.env.PATH, HOME: dir }, timeoutMs: 30_000, maxBytes: 4_000_000 };
+        const model = join(dir, "organization.sea"), out = join(dir, "out"), limits = { cwd: dir, env: { PATH: process.env.PATH, HOME: dir }, timeoutMs, maxBytes: 4_000_000 };
         await writeFile(model, sea);
         const checked = await runChild([binary, "validate", model], limits);
-        if (checked.code !== 0) return checked.timedOut ? { state: "unavailable", message: "DomainForge took too long. Nothing was checked." } : { state: "refused", messages: lines(`${checked.stdout}\n${checked.stderr}`, dir) };
+        if (checked.timedOut) return { state: "unavailable", message: SLOW };
+        if (checked.code !== 0) return { state: "refused", messages: lines(`${checked.stdout}\n${checked.stderr}`, dir) };
         const made = await runChild([binary, "project", "--format", "institution", "--world-name", worldName, model, out], limits);
+        if (made.timedOut) return { state: "unavailable", message: SLOW };
         if (made.code !== 0) return /invalid value 'institution'/.test(made.stderr) ? { state: "unavailable", message: MISSING } : { state: "refused", messages: lines(made.stderr, dir) };
         const read = async (name: string): Promise<unknown> => JSON.parse(await readFile(join(out, name), "utf8"));
         const institution = (await read("institution.json")) as Institution, event_map = (await read("event-map.json")) as EventMap;

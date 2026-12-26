@@ -3,15 +3,17 @@
  * An organization on the desk: from the documents that describe it to a model a person approves, what the records show,
  * and other ways it could be arranged. Every statement opens the words or records it rests on.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Edit } from "../../../domain/organization/branch.ts";
 import { oneComparison, type Institution, type Interaction } from "../../../domain/organization/manifest.ts";
 import { MEASURES, type Compared, type Measure, type Scenario } from "../../../domain/organization/simulate.ts";
 import { ask, change, readWithAgent, type Listed, type OrganizationView } from "../organization/client.ts";
 import { AtWork } from "../organization/AtWork.tsx";
 import { Lanes } from "../organization/Lanes.tsx";
-import { firstScenario, withAssumptions } from "../organization/scenario.ts";
-import { amount, BASIS, condition, howLong, inWords, personName, readable, sourceName } from "../organization/words.ts";
+import { documentId, resultName, slugOf, stepId } from "../organization/names.ts";
+import { firstScenario, shared, withAssumptions } from "../organization/scenario.ts";
+import { turns } from "../organization/turns.ts";
+import { amount, BASIS, condition, howLong, inWords, nothingFound, personName, readable, sourceName } from "../organization/words.ts";
 
 const PLACES = [["documents", "Documents"], ["model", "Model"], ["records", "Records"], ["alternatives", "Alternatives"], ["work", "At work"]] as const;
 type Place = (typeof PLACES)[number][0];
@@ -21,7 +23,7 @@ type Act = (body: Record<string, unknown>, done?: string) => Promise<boolean>;
 export function Organization({ presenting }: Props): ReactNode {
   const [list, setList] = useState<readonly Listed[] | null>(null), [open, setOpen] = useState<OrganizationView | null>(null), [place, setPlace] = useState<Place>("documents");
   const [said, setSaid] = useState<{ readonly tone: "ok" | "bad" | "wait"; readonly words: string } | null>(null), [busy, setBusy] = useState(false), [making, setMaking] = useState(false), [step, setStep] = useState<string | null>(null);
-  const alive = useRef(true);
+  const alive = useRef(true), [looking] = useState(turns);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const refresh = useCallback(async () => {
     const a = await ask<{ organizations: readonly Listed[] }>();
@@ -30,15 +32,17 @@ export function Organization({ presenting }: Props): ReactNode {
   }, []);
   useEffect(() => { if (!presenting) void refresh(); }, [presenting, refresh]);
   const go = async (id: string): Promise<void> => {
-    setBusy(true); setSaid(null); setStep(null);
-    const a = await ask<{ organization: OrganizationView }>(`?id=${encodeURIComponent(id)}`);
+    looking.leave(); setBusy(true); setSaid(null); setStep(null);
+    const still = looking.here(), a = await ask<{ organization: OrganizationView }>(`?id=${encodeURIComponent(id)}`);
+    if (!still()) return;
     setBusy(false);
     if (a.ok) { setOpen(a.organization); setPlace(a.organization.approved ? "model" : "documents"); } else setSaid({ tone: "bad", words: a.message });
   };
   const act: Act = async (body, done) => {
     setBusy(true); setSaid(null);
-    const a = await change(open && body.op !== "create" ? { id: open.id, expected_rev: open.rev, ...body } : body);
-    if (!alive.current) return false;
+    const still = looking.here(), a = await change(open && body.op !== "create" ? { id: open.id, expected_rev: open.rev, ...body } : body);
+    // The person has moved to another organization: what was asked for this one is not shown over that one.
+    if (!alive.current || !still()) return false;
     setBusy(false);
     if (!a.ok) { setSaid({ tone: /^Confirm this on/.test(a.message) ? "wait" : "bad", words: a.message }); return false; }
     setOpen(a.organization);
@@ -55,19 +59,19 @@ export function Organization({ presenting }: Props): ReactNode {
     </Frame>
   );
   const base = open.approved?.institution ?? (open.draft.compiled.state === "compiled" ? open.draft.compiled.institution : null);
-  const left = open.questions.filter((q) => !q.ruled && q.blocks).length;
+  const left = open.questions.filter((q) => !q.ruled && q.blocks).length, stillHere = looking.here();
   return (
-    <Frame title={open.title} back={() => { setOpen(null); setSaid(null); void refresh(); }} note={[open.synthetic && "Made-up example", open.origin === "designed" && "Does not exist yet", open.approved ? `Version ${open.approved.version}, approved` : left ? `${left} to settle before you can approve it` : "Ready for you to approve"].filter(Boolean).join(" · ")}>
+    <Frame title={open.title} back={() => { looking.leave(); setOpen(null); setBusy(false); setSaid(null); void refresh(); }} note={[open.synthetic && "Made-up example", open.origin === "designed" && "Does not exist yet", open.approved ? `Version ${open.approved.version}, approved` : left ? `${left} to settle before you can approve it` : "Ready for you to approve"].filter(Boolean).join(" · ")}>
       <div className="org-places" role="tablist" aria-label="Parts of this organization">
         {PLACES.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={place === id} onClick={() => { setPlace(id); setSaid(null); }}>{label}{id === "documents" && left > 0 && <i>{left}</i>}</button>)}
       </div>
       <Said said={said} />
       <div role="tabpanel" aria-label={PLACES.find(([id]) => id === place)![1]} aria-busy={busy}>
-        {place === "documents" && <Documents o={open} busy={busy} act={act} say={setSaid} alive={() => alive.current} toModel={() => setPlace("model")} />}
+        {place === "documents" && <Documents o={open} busy={busy} act={act} say={setSaid} alive={() => alive.current && stillHere()} toModel={() => setPlace("model")} />}
         {place === "model" && (base ? <Model o={open} base={base} busy={busy} act={act} step={step} setStep={setStep} /> : <Unreadable o={open} />)}
         {place === "records" && (open.approved ? <Records o={open} base={open.approved.institution} busy={busy} act={act} step={step} setStep={setStep} /> : <First to="model" go={setPlace} words="Records are set beside a model you approved, so approve one first." />)}
         {place === "alternatives" && (open.approved ? <Alternatives o={open} base={open.approved.institution} busy={busy} act={act} step={step} setStep={setStep} /> : <First to="model" go={setPlace} words="An alternative is a change to a model you approved, so approve one first." />)}
-        {place === "work" && (open.approved ? <AtWork o={open} say={setSaid} onOrganization={setOpen} /> : <First to="model" go={setPlace} words="Only a model you approved can be put to work, so approve one first." />)}
+        {place === "work" && (open.approved ? <AtWork key={open.id} o={open} say={(s) => { if (stillHere()) setSaid(s); }} onOrganization={(x) => { if (stillHere()) setOpen(x); }} /> : <First to="model" go={setPlace} words="Only a model you approved can be put to work, so approve one first." />)}
       </div>
     </Frame>
   );
@@ -80,18 +84,17 @@ const Said = ({ said }: { readonly said: { readonly tone: string; readonly words
 const First = ({ to, go, words }: { readonly to: Place; readonly go: (p: Place) => void; readonly words: string }): ReactNode => <div className="org-first"><p>{words}</p><button type="button" className="primary" onClick={() => go(to)}>Go to the model</button></div>;
 const Unreadable = ({ o }: { readonly o: OrganizationView }): ReactNode => { const c = o.draft.compiled; return <div className="org-first"><h2>There is no model yet</h2>{c.state === "unavailable" ? <p>{c.message}</p> : c.state === "refused" ? <><p>What was read does not hold together as a model:</p><ul>{c.messages.map((m) => <li key={m}>{m}</li>)}</ul></> : null}</div>; };
 
-const nameOf = (file: string): string => file.replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "document";
 function Create({ busy, first, onCreate, onCancel }: { readonly busy: boolean; readonly first: boolean; readonly onCreate: (body: Record<string, unknown>) => Promise<void>; readonly onCancel: () => void }): ReactNode {
   const [title, setTitle] = useState(""), [docs, setDocs] = useState<readonly { readonly id: string; readonly title: string; readonly text: string }[]>([]), [designed, setDesigned] = useState(false), [text, setText] = useState(""), [over, setOver] = useState(false), [bad, setBad] = useState("");
   const add = async (files: FileList | null): Promise<void> => {
-    const read = await Promise.all([...(files ?? [])].map(async (f) => ({ id: nameOf(f.name), title: f.name, text: await f.text() })));
+    const read = await Promise.all([...(files ?? [])].map(async (f) => ({ id: documentId(f.name), title: f.name, text: await f.text() })));
     const unreadable = read.filter((d) => !d.text.trim() || d.text.includes("\u0000"));
     setBad(unreadable.length ? `${unreadable.map((d) => d.title).join(", ")} is not a text file. Save it as text or Markdown first.` : "");
     setDocs((now) => [...now.filter((d) => !read.some((r) => r.id === d.id)), ...read.filter((d) => !unreadable.includes(d))]);
   };
   const all = [...docs, ...(text.trim() ? [{ id: "Notes", title: "Your own words", text }] : [])];
   return (
-    <form className="org-create" onSubmit={(e) => { e.preventDefault(); void onCreate({ op: "create", title: title.trim(), namespace: title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^[^a-z]+|-+$/g, "").slice(0, 48) || "organization", origin: designed ? "designed" : "existing", synthetic: false, documents: all }); }}>
+    <form className="org-create" onSubmit={(e) => { e.preventDefault(); void onCreate({ op: "create", title: title.trim(), namespace: slugOf(title, "organization"), origin: designed ? "designed" : "existing", synthetic: false, documents: all }); }}>
       <h2>{first ? "How does your organization work?" : "Describe another organization"}</h2>
       <p>Bring the documents that say so: procedures, responsibility tables, job descriptions, policies. You get a drawing of who does what, and a list of everything the documents leave open or contradict.</p>
       <label>Name<input required maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Millbrook plant, quality" /></label>
@@ -183,8 +186,9 @@ function Model({ o, base, busy, act, step, setStep }: { readonly o: Organization
         <section aria-labelledby="org-hold">
           <h2 id="org-hold">Does it hold together?</h2>
           {o.structure && shown === base && <p className="org-quiet">{o.structure.complete ? "Every" : "Part of every"} order of work was tried in {o.structure.situations} {o.structure.situations === 1 ? "situation" : "situations"}. This checks the drawing, not your organization.</p>}
-          {told.length ? <ul className="org-told">{told.map((t) => <li key={t.words} data-blocks={t.blocks}>{inWords(t.words, steps, roles)}</li>)}</ul> : <p>No step is stuck, unowned or left unchecked.</p>}
-          {base.policies.length > 0 && <><h3>Rules</h3><ul className="org-told">{base.policies.map((p) => <li key={p.name}>{p.rationale ?? readable(p.name)}</li>)}</ul></>}
+          {told.length ? <ul className="org-told">{told.map((t) => <li key={t.words} data-blocks={t.blocks}>{inWords(t.words, steps, roles)}</li>)}</ul> : <p>{nothingFound(shown === base ? o.structure : null)}</p>}
+          {told.length > 0 && shown === base && o.structure && !o.structure.complete && <p className="org-quiet">The search could not try everything, so there may be more it did not reach.</p>}
+          {shown.policies.length > 0 && <><h3>Rules</h3><ul className="org-told">{shown.policies.map((p) => <li key={p.name}>{p.rationale ?? readable(p.name)}</li>)}</ul></>}
           {(!o.approved || newer) && draft && <div className="org-approve"><p>{waiting ? `Settle ${waiting} more ${waiting === 1 ? "question" : "questions"} in the documents first.` : o.draft.state !== "ready" ? "What is marked red above has to be settled first." : "When you approve, this becomes what your organization declares about itself. You can change it later, and each version is kept."}</p><button type="button" className="primary" disabled={busy || o.draft.state !== "ready"} onClick={() => void act({ op: "approve", world_ref: draft.world_ref }, "Approved. This is now the declared organization.")}>Approve this model</button></div>}
           <details><summary>The model as text</summary><pre>{shown === base && o.approved ? o.approved.sea : o.draft.sea}</pre></details>
         </section>
@@ -197,7 +201,7 @@ function Model({ o, base, busy, act, step, setStep }: { readonly o: Organization
 const STANDING = { departs: ["Differs from what is declared", "bad"], pattern: ["Worth knowing", "wait"], gap: ["The records cannot say", "none"] } as const;
 function Records({ o, base, busy, act, step, setStep }: { readonly o: OrganizationView; readonly base: Institution; readonly busy: boolean; readonly act: Act; readonly step: string | null; readonly setStep: (s: string) => void }): ReactNode {
   const seen = o.observed, stats = new Map(seen?.steps.map((s) => [s.id, s]));
-  const take = async (files: FileList | null): Promise<void> => { const f = files?.[0]; if (f) await act({ op: "observe", system: nameOf(f.name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^[^a-z]+/, "records-"), text: await f.text() }); };
+  const take = async (files: FileList | null): Promise<void> => { const f = files?.[0]; if (f) await act({ op: "observe", system: slugOf(f.name.replace(/\.[^.]+$/, ""), "records"), text: await f.text() }); };
   const pick = <label className="org-file"><input type="file" accept=".csv,.jsonl,.ndjson,text/*" disabled={busy} onChange={(e) => { void take(e.target.files); e.target.value = ""; }} />{seen ? "Use other records" : "Choose records"}</label>;
   if (!seen) return <div className="org-first"><h2>What really happens?</h2><p>Bring an export of past cases. One line for each thing that happened: which case, which step, who did it and when. You see where practice and paper part ways. Nothing in the model changes.</p>{pick}<details><summary>What the file needs</summary><p>A table with the columns “record id”, “case id”, “operation”, “actor” and “at” (with an underscore for each space). “role”, “outcome” and “evidence” help. A column that starts with “fact.” describes the case, such as “fact.risk”.</p></details></div>;
   const steps = base.interactions.map((i) => i.id), roles = base.roles.map((r) => r.name);
@@ -228,7 +232,8 @@ function Alternatives({ o, base, busy, act, step, setStep }: { readonly o: Organ
         <Lanes institution={branch?.institution ?? base} selected={step} onSelect={setStep} label={branch ? branch.title : "As approved"} {...(branch ? { mark: (id: string) => (changed.has(id) ? { tone: "new" as const, words: base.interactions.some((i) => i.id === id) ? "changed" : "new" } : null) } : {})} />
         {branch && <div className="org-two">
           <section aria-labelledby="org-diff"><h2 id="org-diff">What changes</h2>{branch.why && <p>{branch.why}</p>}<ul className="org-told">{branch.differences.map((d) => <li key={d.about + d.words}>{inWords(d.words, steps, roles)}</li>)}</ul></section>
-          <section aria-labelledby="org-risk"><h2 id="org-risk">What it opens up</h2>{branch.structure.findings.length ? <ul className="org-told">{branch.structure.findings.map((f) => <li key={f.code + f.step} data-blocks={f.code === "STUCK"}>{inWords(f.words, steps, roles)}{o.structure?.findings.some((x) => x.code === f.code && x.step === f.step) ? " This is so today, too." : ""}</li>)}</ul> : <p>No step is stuck or left unchecked, in any order and any of {branch.structure.situations} situations.</p>}
+          <section aria-labelledby="org-risk"><h2 id="org-risk">What it opens up</h2>{branch.structure.findings.length ? <ul className="org-told">{branch.structure.findings.map((f) => <li key={f.code + f.step} data-blocks={f.code === "STUCK"}>{inWords(f.words, steps, roles)}{o.structure?.findings.some((x) => x.code === f.code && x.step === f.step) ? " This is so today, too." : ""}</li>)}</ul> : <p>{nothingFound(branch.structure)}</p>}
+            {branch.structure.findings.length > 0 && !branch.structure.complete && <p className="org-quiet">The search could not try everything, so there may be more it did not reach.</p>}
             {branch.stale ? <p>The organization changed since this was drawn. Draw it again to compare fairly.</p> : null}
             <p className="org-actions"><button type="button" disabled={busy || branch.stale} onClick={() => void act({ op: "adopt", branch: branch.id, world_ref: branch.institution.world_ref }, "Adopted. This is now the declared organization.")}>Adopt this arrangement</button><button type="button" disabled={busy} onClick={() => { setOpen(null); void act({ op: "drop", branch: branch.id }); }}>Remove it</button></p></section>
         </div>}
@@ -278,7 +283,7 @@ function Draw({ base, busy, act }: { readonly base: Institution; readonly busy: 
 
 /** A step the organization does not have today. */
 function NewStep({ base, add }: { readonly base: Institution; readonly add: (x: { readonly edit: Edit; readonly words: string }) => void }): ReactNode {
-  const none = { name: "", role: "", after: "", reviews: "", when: "", decides: false }, [n, set] = useState(none), id = n.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40), when = n.when.trim();
+  const none = { name: "", role: "", after: "", reviews: "", when: "", decides: false }, [n, set] = useState(none), id = stepId(n.name), when = n.when.trim();
   const good = id !== "" && n.role !== "" && (when === "" || oneComparison(when)), steps = base.interactions.map((i) => <option key={i.id} value={i.id}>{readable(i.id)}</option>);
   return (
     <details><summary>Add a new step</summary><div className="org-edit">
@@ -288,7 +293,7 @@ function NewStep({ base, add }: { readonly base: Institution; readonly add: (x: 
       <select aria-label="New step checks" value={n.reviews} onChange={(e) => set({ ...n, reviews: e.target.value })}><option value="">Checks nothing</option>{steps}</select>
       <input aria-label="New step only when" placeholder="risk != high, or empty for always" value={n.when} onChange={(e) => set({ ...n, when: e.target.value })} />
       <label className="org-check"><input type="checkbox" checked={n.decides} onChange={(e) => set({ ...n, decides: e.target.checked })} />It decides something</label>
-      <button type="button" disabled={!good} onClick={() => { add({ edit: { do: "add", step: id, role: n.role, kind: n.reviews ? "review" : n.decides ? "decision" : "work", after: n.after ? [n.after] : [], reviews: n.reviews || null, when: when || null, result: `${n.name.trim().replace(/[^A-Za-z0-9 ]+/g, " ")} result` }, words: `New: ${readable(id)}, done by ${personName(n.role)}${n.after ? `, waits for ${readable(n.after).toLowerCase()}` : ""}${n.reviews ? `, checks ${readable(n.reviews).toLowerCase()}` : ""}${when ? `, only when ${condition(when)}` : ""}` }); set(none); }}>Add the step</button>
+      <button type="button" disabled={!good} onClick={() => { add({ edit: { do: "add", step: id, role: n.role, kind: n.reviews ? "review" : n.decides ? "decision" : "work", after: n.after ? [n.after] : [], reviews: n.reviews || null, when: when || null, result: resultName(n.name) }, words: `New: ${n.name.trim()}, done by ${personName(n.role)}${n.after ? `, waits for ${readable(n.after).toLowerCase()}` : ""}${n.reviews ? `, checks ${readable(n.reviews).toLowerCase()}` : ""}${when ? `, only when ${condition(when)}` : ""}` }); set(none); }}>Add the step</button>
     </div></details>
   );
 }
@@ -308,7 +313,7 @@ function Trials({ o, base, busy, act }: { readonly o: OrganizationView; readonly
       <details><summary>The numbers this rests on</summary>
         <div className="org-numbers">
           <p>A new case about every {num("Minutes between cases", s.arrivals.kind === "random" ? s.arrivals.every_minutes : 240, (n) => n > 0 && put({ arrivals: { kind: "random", every_minutes: n } }), { min: 1 })} working minutes, for {num("Working days", kept.minutes / 480, (n) => n > 0 && put({ minutes: n * 480 }), { min: 1, max: 2000 })} working days, {num("Repeats", kept.runs, (n) => n >= 2 && n <= 200 && put({ runs: Math.round(n) }), { min: 2, max: 200 })} times over.</p>
-          {Object.entries(kept.facts).map(([fact, values]) => { const [first, second] = Object.keys(values); return first && second && <p key={fact}>{readable(fact)} is {first.replace(/_/g, " ")} in {num(`Share where ${fact} is ${first}`, Math.round(values[first]! * 100), (n) => n <= 100 && put({ facts: { ...kept.facts, [fact]: { [first]: n / 100, [second]: 1 - n / 100 } } }), { max: 100 })} of 100 cases.</p>; })}
+          {Object.entries(kept.facts).map(([fact, values]) => <p key={fact}>{readable(fact)} is{Object.entries(values).map(([value, p], n) => <Fragment key={value}>{n > 0 && ","} {value.replace(/_/g, " ")} in {num(`Share where ${fact} is ${value}`, Math.round(p * 100), (now) => now <= 100 && put({ facts: { ...kept.facts, [fact]: shared(values, value, now / 100) } }), { max: 100 })} of 100 cases</Fragment>)}.</p>)}
           <table><thead><tr><th>Step</th><th>Least</th><th>Usual</th><th>Most</th><th>Goes wrong, of 100</th><th>Notices, of 100</th></tr></thead><tbody>{all.map((i) => { const n = kept.steps[i.id]!, set = (c: Partial<typeof n>): void => put({ steps: { ...kept.steps, [i.id]: { ...n, ...c } } }); return <tr key={i.id}><th scope="row">{readable(i.id)}</th>{n.minutes.map((now, k) => <td key={k}>{num(`${readable(i.id)}: ${GUESS[k]} minutes`, now, (v) => set({ minutes: Object.assign(n.minutes.slice(), { [k]: v }) as unknown as typeof n.minutes }))}</td>)}<td>{!i.reviews && num(`${readable(i.id)}: goes wrong`, Math.round((n.wrong ?? 0) * 100), (v) => v <= 100 && set({ wrong: v / 100 }), { max: 100 })}</td><td>{i.reviews && num(`${readable(i.id)}: notices`, Math.round((n.notices ?? 0) * 100), (v) => v <= 100 && set({ notices: v / 100 }), { max: 100 })}</td></tr>; })}</tbody></table>
           <table><thead><tr><th>Role</th><th>People</th></tr></thead><tbody>{Object.entries(kept.people).map(([role, n]) => <tr key={role}><th scope="row">{personName(role)}</th><td>{num(`People who are ${personName(role)}`, n, (v) => put({ people: { ...kept.people, [role]: Math.round(v) } }))}</td></tr>)}</tbody></table>
         </div>

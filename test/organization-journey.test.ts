@@ -4,7 +4,7 @@
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSqliteStore } from "./support/organization-store.ts";
@@ -134,4 +134,23 @@ test("without DomainForge nothing is called checked", async () => {
     expect(o.draft).toMatchObject({ state: "open", compiled: { state: "unavailable" } });
     await expect(changeOrganization({ ...s.ports, compiler: domainforgeCompiler("/nonexistent/domainforge") }, { op: "approve", id: o.id, expected_rev: o.rev, world_ref: "x" })).rejects.toThrow(/not installed/);
   } finally { s.clean(); }
+});
+
+test("a DomainForge that takes too long to read the model is unavailable, not a refusal", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "org-slow-")), slow = join(dir, "domainforge");
+  try {
+    writeFileSync(slow, "#!/bin/sh\n[ \"$1\" = validate ] && exit 0\nexec sleep 5\n"); chmodSync(slow, 0o755);
+    expect(await domainforgeCompiler(slow, 300).compile("", "x")).toMatchObject({ state: "unavailable", message: expect.stringContaining("too long") });
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+describe.skipIf(!HAS_PROJECTION)("a condition nobody could read", () => {
+  test("reaches the person as a question the desk can show", async () => {
+    const s = setup();
+    try {
+      const o = await changeOrganization(s.ports, { op: "create", title: "T", namespace: "t", origin: "designed", synthetic: true, documents: [{ id: "P", title: "P", text: "1.1 If the risk exceeds tolerance, the Clerk shall close the case." }] });
+      expect(o.questions.find((q) => q.kind === "condition")!.blocks).toBe(true);
+      expect(o.draft.compiled.state).toBe("compiled");
+    } finally { s.clean(); }
+  });
 });

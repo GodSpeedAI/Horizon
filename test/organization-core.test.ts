@@ -4,8 +4,9 @@ import { join } from "node:path";
 import { edited, EditRefused } from "../src/domain/organization/branch.ts";
 import { clausesOf, type Clause } from "../src/domain/organization/clauses.ts";
 import { differences, holds, type EventMap, type Institution, type Interaction } from "../src/domain/organization/manifest.ts";
-import { envelopesOf, observe, readEvents } from "../src/domain/organization/observe.ts";
+import { envelopesOf, observe, readEvents, together } from "../src/domain/organization/observe.ts";
 import { ground, questionsOf, settle, type Reading, type StepRead } from "../src/domain/organization/reading.ts";
+import { seaOf } from "../src/domain/organization/sea.ts";
 import { conditionIn, minutesIn, readByRules } from "../src/domain/organization/rules-reader.ts";
 import { compare, draw, simulate, ScenarioRefused, type Scenario } from "../src/domain/organization/simulate.ts";
 import { searchStructure } from "../src/domain/organization/structure.ts";
@@ -147,6 +148,24 @@ describe("observed records", () => {
   const map: EventMap = { schema_version: "domainforge-event-map/v1", namespace: "t", world_ref: o.world_ref, concepts: [], operations: o.interactions.map((i) => ({ operation: i.id, semantic_ref: i.semantic_ref, declaration_key: i.declaration_key, role: i.performed_by, source: i.source })) };
   const csv = (...rows: string[]): string => ["record_id,case_id,operation,actor,role,at,outcome,evidence,fact.risk", ...rows].join("\n");
   const see = (...rows: string[]) => { const r = readEvents(csv(...rows), "erp"); return observe(o, map, r.events, r.facts).findings.map((f) => [f.kind, f.about]); };
+  test("time and order run from the last recorded step when the one between was not needed", () => {
+    const lots = organization(step("decide", "Engineer"), step("approve", "Manager", ["decide"], { when: "risk = high" }), step("move", "Clerk", ["approve"], { within_minutes: 60 }));
+    const told = (decided: string, moved: string) => { const r = readEvents(csv(`1,c1,decide,e,Engineer,2026-01-01T${decided}:00Z,done,,low`, `2,c1,move,c,Clerk,2026-01-01T${moved}:00Z,done,,low`), "erp"); return observe(lots, { ...map, world_ref: lots.world_ref }, r.events, r.facts); };
+    expect(told("08:00", "11:00").findings.map((f) => `${f.kind} ${f.about}`)).toContain("late move");
+    expect(told("08:00", "08:30").findings.map((f) => `${f.kind} ${f.about}`)).not.toContain("late move");
+    expect(told("09:00", "08:30").findings.map((f) => `${f.kind} ${f.about}`)).toContain("out-of-order move");
+  });
+  test("two systems are read as one history, and what they disagree about is not known", () => {
+    const line = (id: string, operation: string, at: string, risk: string) => JSON.stringify({ record_id: id, case_id: "c1", operation, actor: "p", at: `2026-01-01T${at}:00Z`, "fact.risk": risk });
+    const desk = readEvents([line("1", "report", "08:00", "low"), line("2", "close", "12:00", "low")].join("\n"), "desk");
+    const about = (floor: string) => { const r = together([desk, readEvents(floor, "floor")]); return observe(o, map, r.events, r.facts); };
+    const agreed = about(line("1", "phone", "09:00", "Low")), disputed = about(line("1", "phone", "09:00", "high"));
+    expect(agreed.systems).toEqual(["desk", "floor"]);
+    expect(agreed.events).toBe(3); // The same number in two systems is two records.
+    expect(agreed.findings.map((f) => `${f.kind} ${f.about}`)).toContain("undocumented phone");
+    expect(agreed.findings.some((f) => f.kind === "cannot-tell")).toBe(false);
+    expect(disputed.findings.map((f) => `${f.kind} ${f.about}`)).toContain("cannot-tell approve");
+  });
   test("tells apart what departs, what cannot be told and what was never recorded", () => {
     const f = see("1,c1,report,p,Operator,2026-01-01T08:00:00Z,done,,high", "2,c1,decide,e,Engineer,2026-01-01T10:00:00Z,done,,high", "3,c1,phone,e,Engineer,2026-01-01T10:30:00Z,done,,high", "4,c1,close,m,Manager,2026-01-01T11:00:00Z,done,,high");
     for (const x of [["undocumented", "phone"], ["late", "decide"], ["not-recorded", "approve"]]) expect(f).toContainEqual(x);
@@ -183,4 +202,129 @@ describe("a condition no case could meet", () => {
     const settled = settle(reading, clauses, [{ question: q.id, option: "In every case", change: q.options[2]!.change, by: "ana", at: "2026-12-26T00:00:00Z" }]);
     expect(settled.steps[0]!.when).toBeNull();
   });
+});
+
+const doc = (text: string) => clausesOf({ id: "P", title: "P", text });
+const read = (text: string) => { const c = doc(text), { reading } = readByRules(c); return { clauses: c, reading, questions: questionsOf(reading, c), steps: settle(reading, c, []).steps }; };
+const plainStep = (cites: StepRead["cites"], more: Partial<StepRead> = {}): StepRead => ({ id: "register-case", role: "Clerk", does: "register the case", result: "Case", kind: "work", after: [], reviews: null, when: null, requires_person: false, within_minutes: null, evidence: null, assumed: null, cites, ...more });
+const readingOf = (...steps: StepRead[]): Reading => ({ units: [], roles: [{ name: "Clerk", unit: null, cites: [] }], rules: [], measures: [], steps });
+
+describe("what a reading says is carried or asked about", () => {
+  const clauses = doc("1.1 The Clerk shall register the case."), cite = [{ clause: clauses[0]!.id, quote: "The Clerk shall register the case." }];
+  test("a real quote naming the role does not declare another duty", () => {
+    const r = readingOf(plainStep(cite, { id: "audit-suppliers", does: "audit suppliers" }));
+    expect(settle(r, clauses, []).steps[0]!.basis).toBe("inferred");
+    expect(questionsOf(r, clauses).find((q) => q.id === "not-established:audit-suppliers")!.blocks).toBe(true);
+    const ok = readingOf(plainStep(cite, { does: "registers cases" }));
+    expect(settle(ok, clauses, []).steps[0]!.basis).toBe("declared");
+  });
+  test("one step worded two ways is put to a person", () => {
+    const two = doc("1.1 The Clerk shall register the case.\n1.2 The Clerk shall register the complaint.");
+    const r = readingOf(plainStep([{ clause: two[0]!.id, quote: two[0]!.text }]), plainStep([{ clause: two[1]!.id, quote: two[1]!.text }], { does: "register the complaint" }));
+    const q = questionsOf(r, two).find((x) => x.id === "contradiction:register-case.does")!;
+    expect([q.blocks, q.options.map((o) => o.label)]).toEqual([true, ["register the case", "register the complaint"]]);
+    expect(settle(r, two, [{ question: q.id, option: "register the complaint", change: q.options[1]!.change, by: "ana", at: "2026-12-26T00:00:00Z" }]).steps[0]!.does).toBe("register the complaint");
+  });
+  test("one duty under different conditions is asked, never taken from the first document", () => {
+    const both = read("1.1 If the risk is high, the Clerk shall register the case.\n1.2 If the risk is low, the Clerk shall register the case.");
+    const q = both.questions.find((x) => x.kind === "condition")!;
+    expect([q.blocks, q.options.map((o) => o.label)]).toEqual([true, ["Only when risk = high", "Only when risk = low", "In every case"]]);
+    const some = read("1.1 If the risk is high, the Clerk shall register the case.\n1.2 The Clerk shall register the case.");
+    expect(some.questions.find((x) => x.kind === "condition")!.blocks).toBe(true);
+  });
+  test("duties are the same only when the whole duty is", () => {
+    const r = read("1.1 The Clerk shall prepare purchase orders.\n1.2 The Clerk shall prepare purchase contracts.\n1.3 The Clerk shall prepare the purchase order.");
+    expect(r.steps.map((s) => s.does)).toEqual(["prepare purchase orders", "prepare purchase contracts"]);
+    expect(new Set(r.steps.map((s) => s.id)).size).toBe(2);
+    const long = read("1.1 The Clerk shall check every incoming steel part.\n1.2 The Clerk shall check every incoming steel coil.");
+    expect(long.steps.length).toBe(2);
+    expect(new Set(long.steps.map((s) => s.id)).size).toBe(2);
+  });
+  test("a condition that cannot be read is kept and asked about, never read as always", () => {
+    for (const text of [
+      "1.1 If the risk exceeds tolerance, the Clerk shall close the case.",
+      "1.1 If the risk exceeds tolerance, the case shall be closed by the Clerk.",
+      "| Decision | Authority | Condition |\n|---|---|---|\n| Close the case | Clerk | the risk exceeds tolerance |",
+    ]) {
+      const r = read(text);
+      expect(r.steps[0]!.when).toBe("the risk exceeds tolerance");
+      expect(r.questions.find((q) => q.kind === "condition")!.blocks).toBe(true);
+    }
+    const table = read("| Decision | Authority | Limit |\n|---|---|---|\n| Close the case | Clerk | within 2 days |\n| Open the case | Clerk | — |");
+    expect(table.steps.map((s) => [s.when, s.within_minutes])).toEqual([[null, 2880], [null, null]]);
+  });
+  test("a limit of no time at all is written, not dropped", () => {
+    const sea = seaOf({ namespace: "t", version: "0.1.0", owner: "o", title: "t", settled: settle(readingOf(plainStep(cite, { within_minutes: 0 })), clauses, []) });
+    expect(sea).toContain("@within_minutes 0");
+  });
+  test("no text of a reading can add a line to the model", () => {
+    const shape = (nl: string, extra: string): string[] => {
+      const x = (text: string) => text + (nl ? `${nl}policy evil` : extra);
+      const settled = settle({
+        units: [{ name: x("Ops"), cites: cite }], roles: [{ name: x("Clerk"), unit: x("Ops"), cites: cite }, { name: "Boss", unit: null, cites: cite }], measures: [],
+        steps: [plainStep([{ clause: clauses[0]!.id, quote: x("The Clerk") }], { does: x("register"), result: x("Case"), role: x("Clerk"), when: x("risk = high"), evidence: x("form"), assumed: x("so") })],
+        rules: [{ id: "a", says: x("guidance"), separates: null, cites: cite }, { id: "b", says: x("apart"), separates: [x("Clerk"), "Boss"], cites: cite }],
+      }, clauses, []);
+      return seaOf({ namespace: x("t"), version: x("1"), owner: x("o"), title: x("Title"), settled }).split(/[\n\r\u0085\u2028\u2029\v\f]/).map((l) => l.trim().split(/\s+/)[0]!);
+    };
+    for (const nl of ["\n", "\r", "\u2028", "\u2029", "\u0085"]) expect(shape(nl, "")).toEqual(shape("", " policy evil"));
+    expect(() => edited(`flow "R"\n    @interaction "r"\n    from "A" to "A"\n`, [{ do: "set", step: "r", field: "when", value: "a = b\u2028policy" }], "p")).toThrow(EditRefused);
+  });
+});
+
+describe("records in time order", () => {
+  const o = organization(step("make", "Maker"), step("check", "Checker", ["make"], { kind: "review", reviews: "make" }), step("close", "Maker", ["check"], { kind: "settlement" }));
+  const map: EventMap = { schema_version: "domainforge-event-map/v1", namespace: "t", world_ref: o.world_ref, concepts: [], operations: [] };
+  const see = (...rows: [string, string, number, string?][]) => {
+    const r = readEvents(rows.map(([operation, actor, minute, outcome], n) => JSON.stringify({ record_id: n, case_id: "c", operation, actor, at: new Date(Date.UTC(2026, 0, 1, 8, minute)).toISOString(), outcome })).join("\n"), "erp");
+    return observe(o, map, r.events, r.facts);
+  };
+  const kinds = (...rows: [string, string, number, string?][]) => see(...rows).findings.map((f) => f.kind);
+  test("a later failure is not undone by an earlier success", () => {
+    expect(kinds(["make", "a", 0], ["check", "b", 1], ["check", "b", 2, "failed"], ["close", "a", 3])).toContain("ignored");
+    expect(kinds(["make", "a", 0], ["check", "b", 1, "failed"], ["check", "b", 2], ["close", "a", 3])).not.toContain("ignored");
+  });
+  test("an earlier conflict of roles stays after others repeat the steps", () => {
+    const f = see(["make", "sam", 0], ["check", "sam", 1], ["make", "alex", 2], ["check", "bo", 3]).findings.find((x) => x.kind === "both-sides")!;
+    expect([...f.records].sort()).toEqual(["0", "1"]);
+  });
+  test("the median of two times lies between them", () => {
+    const r = readEvents([["c1", "make", 0], ["c1", "check", 10], ["c2", "make", 0], ["c2", "check", 30]].map(([c, operation, m], n) => JSON.stringify({ record_id: n, case_id: c, operation, actor: "a", at: new Date(Date.UTC(2026, 0, 1, 8, m as number)).toISOString() })).join("\n"), "erp");
+    expect(observe(o, map, r.events, r.facts).steps.find((s) => s.id === "check")!.median_minutes).toBe(20);
+  });
+  test("a line that is no record is refused and the others are kept", () => {
+    const good = JSON.stringify({ record_id: "1", case_id: "c", operation: "make", actor: "a", at: "2026-01-01T08:00:00Z" });
+    const r = readEvents([good, "null", "[1]", "7", "\"x\""].join("\n"), "erp");
+    expect([r.events.length, r.refused.map((x) => x.line)]).toEqual([1, [2, 3, 4, 5]]);
+  });
+});
+
+describe("the simulation and the search say what they did not cover", () => {
+  test("work already under way on a sent-back result is done again", () => {
+    const o = organization(step("a", "A"), step("check", "B", ["a"], { kind: "review", reviews: "a" }), step("use", "C", ["a"]), step("close", "D", ["check", "use"]));
+    const n = (m: number, more = {}) => ({ minutes: [m, m, m] as const, ...more });
+    const r = simulate(o, scenario(o, { runs: 1, arrivals: { kind: "history", cases: [{ at: 0, facts: {} }] }, steps: { a: n(10, { wrong: 1 }), check: n(10, { notices: 1 }), use: n(100), close: n(1) } }));
+    expect(r.runs[0]!.resolution_minutes).toBe(211);
+  });
+  test("a stream of cases too long to run is refused", () => {
+    const o = organization(step("a", "A"));
+    expect(() => simulate(o, scenario(o, { runs: 1, minutes: 150_000, arrivals: { kind: "random", every_minutes: 1 }, steps: { a: { minutes: [0, 0, 0] } } }))).toThrow(ScenarioRefused);
+  }, 30_000);
+  test("a surge that begins between two arrivals still brings its cases", () => {
+    const o = organization(step("a", "A"));
+    const r = simulate(o, scenario(o, { runs: 1, minutes: 500_000, arrivals: { kind: "random", every_minutes: 1_000_000 }, surge: { from: 1000, to: 400_000, times: 50 } }));
+    expect(r.runs[0]!.arrived).toBeGreaterThan(10);
+  });
+  const reviewed = (...when: string[]) => organization(step("decide", "A", [], { kind: "decision" }), ...when.map((w, n) => step(`check${n}`, "B", ["decide"], { kind: "review", reviews: "decide", when: w })));
+  const unchecked = (...when: string[]) => searchStructure(reviewed(...when)).findings.find((f) => f.code === "UNCHECKED_DECISION")?.facts;
+  test("tries a value the conditions do not name, and one between two limits", () => {
+    expect(unchecked("risk = \"Anything Else\"")).toEqual({ risk: "anything else 2" });
+    expect(unchecked("x <= 0", "x >= 0.5")).toEqual({ x: 0.25 });
+  });
+  test("stops at its budget and says so", () => {
+    const o = organization(...Array.from({ length: 30 }, (_, n) => step(`s${n}`, "A", [], { when: `f${n} = yes` })));
+    const r = searchStructure(o);
+    expect(r.complete).toBe(false);
+    expect(r.findings.filter((f) => f.code === "NEVER_HAPPENS")).toEqual([]);
+  }, 30_000);
 });
