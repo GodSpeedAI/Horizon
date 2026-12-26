@@ -194,7 +194,13 @@ try {
   stage(5, "What was done is set beside the model");
   const log = floor.map((r) => JSON.stringify(r)).join("\n");
   writeFileSync(join(OUT, "floor-log.jsonl"), `${log}\n`);
-  take(await post("/work", { op: "records", id: o.id, institution: id, expected_rev: o.rev, also: [{ system: "floor-log", text: log }] }), "records");
+  // Through the screen, as a person would: choose the file under the cases.
+  await look("At work", "4-at-work", async (p) => {
+    const answered = p.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/desk/organization/work"));
+    await p.getByLabel("Add what another system recorded about them").setInputFiles(join(OUT, "floor-log.jsonl"));
+    take(await (await answered).json() as Reply, "records");
+    await p.getByText("Set beside the model. Look under Records.").waitFor();
+  });
   const seen = o.observed!;
   same([...seen.systems].sort(), ["floor-log", "workbench"], "the systems read");
   /** Every departure that was planted, and nothing else: [kind, about, cases]. */
