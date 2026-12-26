@@ -37,7 +37,7 @@ export function isTyping(info: Pick<KeyInfo, "targetTag" | "editable">): boolean
   return info.editable || info.targetTag === "input" || info.targetTag === "textarea" || info.targetTag === "select";
 }
 
-const VIEW_KEYS: Readonly<Record<string, ViewId>> = { "1": "today", "2": "explore", "3": "decide", "4": "work", "5": "conversation" };
+const VIEW_KEYS: Readonly<Record<string, ViewId>> = { "1": "today", "2": "explore", "3": "decide", "4": "work", "5": "conversation", "6": "organization" };
 
 export function resolveKey(info: KeyInfo, context: KeyContext = { decisionCard: false }): KeyAction | null {
   const mod = info.ctrlKey || info.metaKey;

@@ -218,6 +218,21 @@ operations:
       note: >-
         What SEA-Forge's artifact ledger holds, or the bytes behind one digest. SEA-Forge answers
         and nothing is stored here. It is refused to an agent on the page and while presenting.
+    - id: horizon.organization.read
+      binding: verified
+      routes: ["GET /desk/organization"]
+      params_schema: params.horizon_organization_read
+      note: >-
+        The caller's own organizations, or one of them with its documents, questions, model and trials. It
+        writes nothing. It is refused to an agent on the page and while presenting.
+    - id: horizon.institution.read
+      binding: verified
+      routes: ["GET /desk/organization/work"]
+      params_schema: params.horizon_institution_read
+      note: >-
+        The institutions in Workbench that were made from a version of one of the caller's own approved
+        organizations, with their holders and cases. It writes nothing. It is refused to an agent on the
+        page and while presenting.
     - id: horizon.claim.read
       binding: verified
       routes: ["GET /desk/claims"]
@@ -449,6 +464,24 @@ operations:
         The caller saves their own notebook row. The save names the version it was made from, and
         a row that moved since is refused. It is refused to an agent on the page and while the
         desk is presenting.
+    - id: horizon.organization.save
+      binding: verified
+      routes: ["POST /desk/organization"]
+      params_schema: params.horizon_organization_save
+      note: >-
+        The caller works on an organization of their own: its documents, their rulings, its records and
+        the arrangements they try. DomainForge judges every model and nothing outside this desk changes.
+        Approving a model or adopting an alternative waits for the code on the terminal. It is refused
+        to an agent on the page and while presenting.
+    - id: horizon.institution.save
+      binding: verified
+      routes: ["POST /desk/organization/work"]
+      params_schema: params.horizon_institution_save
+      note: >-
+        The caller hands their approved organization to Workbench, says who holds each role, and moves its
+        cases. Only institutions made from that organization can be reached. Starting one waits for the
+        code on the terminal, which names the exact holders. Workbench judges the holders and every
+        decision again. It is refused to an agent on the page and while presenting.
     - id: horizon.claim.check
       binding: verified
       routes: ["POST /desk/claims"]
@@ -1649,6 +1682,26 @@ live_enforcement:
       caller_path: human_session
       enforced_today: true
       enforced_by: "The paired desk session cookie; the note is the caller's own."
+      missing: []
+    - id: horizon.organization.read
+      caller_path: human_session
+      enforced_today: true
+      enforced_by: "The paired desk session cookie; only the caller's own organizations are read."
+      missing: []
+    - id: horizon.organization.save
+      caller_path: human_session
+      enforced_today: true
+      enforced_by: "The paired desk session cookie; the organization is the caller's own, and approval or adoption waits for the code on the terminal."
+      missing: []
+    - id: horizon.institution.read
+      caller_path: human_session
+      enforced_today: true
+      enforced_by: "The paired desk session cookie; only institutions made from the caller's own approved organization are read."
+      missing: []
+    - id: horizon.institution.save
+      caller_path: human_session
+      enforced_today: true
+      enforced_by: "The paired desk session cookie; the approved organization is the caller's own, starting waits for the code on the terminal, and Workbench accepts the change only from a person."
       missing: []
     - id: horizon.claim.check
       caller_path: human_session

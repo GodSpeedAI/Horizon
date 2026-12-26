@@ -129,6 +129,7 @@ flowchart TD
 | Install the whole stack on a new machine and reach the cockpit | [IGNITION](IGNITION.md) |
 | Control Horizon from a phone, passkey-paired | [phone remote control](REMOTE.md) |
 | Run Horizon, see what it does | [how-to: run and inspect](how-to.md#run-the-application) |
+| Turn written procedures into an approved, working organization | [organization](organization.md) |
 | Understand the architecture | [architecture](architecture.md) |
 | Understand a subsystem in depth | [subsystems](documentation-map.md) |
 | Follow what happens at runtime | [workflows](workflows.md) |

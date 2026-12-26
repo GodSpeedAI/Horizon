@@ -56,7 +56,7 @@ With `--desktop` the server:
 Every route except `/health` and the desk's static bundle refuses a request without that session. Host, Origin and Sec-Fetch-Site are
 still checked. The webview gets no Tauri IPC permissions for the loopback page.
 
-Limit: reserved operations that ask for confirmation "on the Horizon terminal" (`horizon confirm`) have no terminal in desktop mode and
+Limit: reserved operations that ask for confirmation "on the Horizon terminal" have no terminal in desktop mode and
 are refused with their usual words. A settings UI is out of scope.
 
 ## Configuring integrations

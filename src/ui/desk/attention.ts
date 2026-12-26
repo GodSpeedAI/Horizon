@@ -123,7 +123,7 @@ export interface Interruptions {
 export function interruptionsOf(data: DeskState | null): Interruptions {
   const cards = data?.decide.cards ?? [];
   return {
-    counts: { today: 0, conversation: 0, explore: 0, decide: cards.filter((c) => c.held === null).length, work: 0 },
+    counts: { today: 0, conversation: 0, explore: 0, decide: cards.filter((c) => c.held === null).length, work: 0, organization: 0 },
     notices: data?.decide.notices ?? [],
     cardIds: cards.map((c) => c.id),
   };

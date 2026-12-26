@@ -2,7 +2,8 @@ import { createApplication } from "./app.ts";
 import { mcpTools, renderText } from "./ui/surface2/render.ts";
 import { HORIZON_OPERATIONS, isConsequential, type HorizonOperation, type SurfaceRole } from "./ui/surface2/grammar.ts";
 import { openSequential, renderSequentialText, type SequentialIntent } from "./ui/sequential/controller.ts";
-import { ttyConfirmIO } from "./capabilities/confirm-command.ts";
+import { readFileSync } from "node:fs";
+import { createInterface } from "node:readline";
 import { announceReady, exitWhenStdinCloses, prepareServe } from "./desktop.ts";
 
 /**
@@ -15,6 +16,17 @@ const [command, ...rest] = process.argv.slice(2);
 // `serve` is the headless server verb (also the desktop sidecar's); it settles resource and data locations before the application opens.
 const serving = command === "serve" ? prepareServe(rest) : undefined;
 const application = await createApplication(command === "surface" ? { readOnly: true } : {});
+
+/** A job in the background is stopped by the system when it reads the terminal. Where this cannot be known, it is taken to be in front. */
+function inForeground(): boolean {
+  try {
+    // After the name: state, parent, group, session, terminal, and the group in front on that terminal.
+    const [, , group, , , front] = readFileSync("/proc/self/stat", "utf8").replace(/^.*\) /, "").split(" ");
+    return group === front;
+  } catch {
+    return true;
+  }
+}
 
 function flag(name: string): string | undefined {
   const index = rest.indexOf(`--${name}`);
@@ -125,18 +137,6 @@ if (command === "frame") {
   process.stdout.write(`${JSON.stringify(outcome, null, 2)}\n`);
   await application.close();
   if (!outcome.ok) process.exit(1);
-} else if (command === "confirm") {
-  // Stage 0B: the local terminal names the waiting operation and asks for the code the Horizon terminal showed. It runs on /dev/tty only.
-  const pendingId = flag("pending");
-  if (pendingId === undefined) {
-    process.stderr.write("horizon confirm: name the waiting operation with --pending <id>\n");
-    await application.close();
-    process.exit(2);
-  }
-  const outcome = await application.confirmPending(pendingId, ttyConfirmIO());
-  process.stdout.write(`${outcome.message}\n`);
-  await application.close();
-  if (!outcome.ok) process.exit(1);
 } else if (command === "mcp") {
   // MCP tools are derived from the grammar's operation vocabulary, never hand-listed (PE-01).
   process.stdout.write(`${JSON.stringify(mcpTools(HORIZON_OPERATIONS, (operation: string) => isConsequential(operation as HorizonOperation)), null, 2)}\n`);
@@ -155,6 +155,8 @@ if (command === "frame") {
       console.error(`horizon: no terminal can be attached, so no browser can be paired: ${error instanceof Error ? error.message : String(error)}`);
     });
   }
+  // Started in a terminal: the codes shown there are typed there. The code's key never leaves this process, so no other command can take it.
+  else if (serving?.desktop !== true && process.stdin.isTTY && inForeground()) application.confirmHere(createInterface({ input: process.stdin, terminal: false }), console.log);
   console.log(`horizon: semantics ${application.world.objectCount} objects / ${application.world.relationCount} relations`);
 
   let closing = false;

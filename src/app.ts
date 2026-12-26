@@ -7,6 +7,9 @@ import { serveArtifacts } from "@godspeedai/cognate-ui-astryx/artifacts";
 import { serveModel } from "@godspeedai/cognate-domainforge";
 import { claimTools, serveClaims } from "@godspeedai/cognate-realitytrace";
 import { artifactCell } from "./adapters/sea-forge-artifacts.ts";
+import { domainforgeCompiler, type OrganizationCompiler } from "./adapters/domainforge-cli.ts";
+import { changeWork, readWork } from "./capabilities/organization-work.ts";
+import { changeOrganization, listOrganizations, readingRequest, readOrganization, type OrganizationPorts } from "./capabilities/organization.ts";
 import { LOCAL_ENVIRONMENT, configuredDeskRoots, serveDeskFiles } from "./desk/workspace-files.ts";
 import { reconcilePending } from "./capabilities/pending-reconcile.ts";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
@@ -165,7 +168,6 @@ import {
   isDeviceDecideOperation,
   type DeviceDecideOperation,
 } from "./capabilities/remote-decide-records.ts";
-import { runConfirm, type ConfirmIO, type ConfirmOutcome } from "./capabilities/confirm-command.ts";
 import { AUTHORITY_DECISION_INTERFACE, interfacePublicationStatus } from "./contracts/identity/interface-status.ts";
 import { pairingLine, SERVICE_TERMINAL_WORDS, terminalOutput } from "./desk/pairing.ts";
 import { openOperatorTerminal, terminalText, type OperatorTerminal } from "./desk/operator-terminal.ts";
@@ -406,8 +408,8 @@ export interface HorizonApplication {
   startObservation(commit: IntentCommit): Promise<RunView>;
   researchContract(): ReturnType<typeof requireResearch>;
   startServer(port?: number, options?: StartServerOptions): HttpServer;
-  /** Stage 0B: the local terminal side of a waiting reserved operation (`horizon confirm --pending <id>`). */
-  confirmPending(pendingId: string, io: ConfirmIO): Promise<ConfirmOutcome>;
+  /** Codes shown on the terminal Horizon was started in are typed there, one on a line. */
+  confirmHere(lines: { on(event: "line", heard: (line: string) => void): unknown }, show: (words: string) => void): void;
   /** For a Horizon that runs as a service: opens the socket a terminal attaches to (`horizon-terminal`), so codes have somewhere to go. */
   openOperatorTerminal(path: string): Promise<void>;
   /** Resolves when the saved records are migrated. Until then every change is refused with words saying so (design v3, step 4). */
@@ -599,6 +601,8 @@ export async function createApplication(
     readonly readSource?: ReadSource;
     /** Tests answer for Workbench isolated disclosure here (#83). Absent: Workbench `/disclosure/*` with the operator key. */
     readonly disclosure?: Pick<DisclosurePorts, "listRecipients" | "dispatch">;
+    /** Reads and projects an organization's model; tests hand in their own. */
+    readonly organizationCompiler?: OrganizationCompiler;
     /** Test seam: a promise the desk's record migration waits for before it runs, so a test can hold a migration pending. */
     readonly migrationHold?: Promise<unknown>;
     /** Test seam: called each time a desk read asks for the repository names to hide, before the cache and the one refresh are consulted. */
@@ -2524,15 +2528,18 @@ export async function createApplication(
 
   /** The terminal of a Horizon that runs as a service, once its socket is open. Null everywhere else. */
   let operatorTerminal: OperatorTerminal | null = null;
+  /** Horizon reads what is typed in the terminal it was started in. */
+  let ownTerminal = false;
   /** The operations whose codes are on the attached terminal's screen and may still wait. Empty once it leaves. */
   const shownOnTerminal = new Set<string>();
   /** Where a confirmation code goes: the attached terminal when there is one, otherwise the terminal Horizon was started on. */
   const confirmationTerminal = (): CodeOutput => {
     const attached = operatorTerminal;
+    if (attached === null && ownTerminal) return { ...terminalOutput(), instruction: () => "Type the code here to confirm", shown: (id) => void shownOnTerminal.add(id), readable: (id) => shownOnTerminal.has(id) };
     if (attached === null || !attached.attached()) return terminalOutput();
     return { terminal: attached.terminal, instruction: () => "Type the code here to confirm", shown: (id) => void shownOnTerminal.add(id), readable: (id) => shownOnTerminal.has(id) };
   };
-  const confirmationPlace = (): ConfirmationPlace => (operatorTerminal === null ? "command" : operatorTerminal.attached() ? "attached" : "service");
+  const confirmationPlace = (): ConfirmationPlace => (operatorTerminal === null ? (ownTerminal ? "attached" : "unread") : operatorTerminal.attached() ? "attached" : "service");
   /** A code typed on the attached terminal confirms the one waiting operation it belongs to. */
   async function confirmTyped(code: string): Promise<string> {
     for (const pendingId of shownOnTerminal) {
@@ -4633,6 +4640,21 @@ export async function createApplication(
     dispatch: (req) => (options.disclosure ? options.disclosure.dispatch(req) : callWorkbenchDisclosure(loaded.config.workshop, req)),
   });
 
+  // ---- Organizations: documents, their model, what the records show, and arrangements being tried. ----
+  const organizationCompiler = options.organizationCompiler ?? domainforgeCompiler();
+  const organizationWorkshop = () => options.workshop?.() ?? workshopAccess(loaded.config.workshop, caller, clock());
+  const organizationPorts = (): OrganizationPorts => ({
+    store: runtime.runtime.store,
+    who: deskWho,
+    now: clock,
+    compiler: organizationCompiler,
+    // What an organization declares about itself is a person's to approve, so it waits for the code on the terminal.
+    confirm: async (operationId, params) => {
+      const waiting = await confirmationGate(runtime.runtime.store, { ...deskWho, operationId, params, now: clock() }, confirmationTerminal());
+      return waiting.ok ? null : { message: confirmationWords(waiting.code === "awaiting_local_confirmation" ? waiting.pending_id : null, confirmationPlace()) };
+    },
+  });
+
   /** One JSON question from the desk, its answer or the reason there is none. */
   async function deskJson(request: Request, act: (body: unknown) => Promise<Record<string, unknown>>): Promise<Response> {
     const headers = { "cache-control": "no-store" };
@@ -4742,7 +4764,13 @@ export async function createApplication(
     surfaceSchema: publishSurfaceSchema,
     commitSurfaceIntent,
     researchContract: () => requireResearch(research),
-    confirmPending: (pendingId: string, io: ConfirmIO) => runConfirm(runtime.runtime.store, pendingId, io, clock()),
+    confirmHere: (lines, show) => {
+      ownTerminal = true;
+      lines.on("line", (line) => {
+        const typed = line.trim();
+        if (typed !== "" && shownOnTerminal.size > 0) void confirmTyped(typed).then(show, () => show("That could not be confirmed. Press the button on the desk again."));
+      });
+    },
     startServer(port = loaded.config.port, startOptions: StartServerOptions = {}): HttpServer {
       assertRemoteBindingAllowed({
         authorityProfile: authorityProfileFromEnv(),
@@ -4974,6 +5002,38 @@ export async function createApplication(
                 return waiting.ok ? null : awaitingDeskConfirmation(waiting, confirmationPlace());
               },
             }));
+          }
+          if (url.pathname === "/desk/organization" && request.method === "GET") {
+            // An organization's documents are private to the person working on them.
+            if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
+            const wanted = url.searchParams.get("id"), headers = { "cache-control": "no-store" };
+            try {
+              if (wanted === null) return Response.json({ ok: true, organizations: await listOrganizations(organizationPorts()) }, { headers });
+              const organization = await readOrganization(organizationPorts(), wanted);
+              return Response.json(url.searchParams.get("ask") === "reading" ? { ok: true, words: readingRequest(organization) } : { ok: true, organization }, { headers });
+            } catch (error) {
+              if (error instanceof NoteRefused) return Response.json({ ok: false, message: error.message }, { status: 404, headers });
+              throw error;
+            }
+          }
+          if (url.pathname === "/desk/organization" && request.method === "POST") {
+            if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
+            return deskJson(request, async (body) => ({ organization: await changeOrganization(organizationPorts(), body) }));
+          }
+          // The approved organization at work in Workbench: who holds which role, and the cases it carries.
+          if (url.pathname === "/desk/organization/work" && request.method === "GET") {
+            if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
+            const headers = { "cache-control": "no-store" };
+            try {
+              return Response.json({ ok: true, ...(await readWork(organizationPorts(), organizationWorkshop(), url.searchParams.get("id") ?? "")) }, { headers });
+            } catch (error) {
+              if (error instanceof NoteRefused) return Response.json({ ok: false, message: error.message }, { status: 409, headers });
+              throw error;
+            }
+          }
+          if (url.pathname === "/desk/organization/work" && request.method === "POST") {
+            if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
+            return deskJson(request, (body) => changeWork(organizationPorts(), organizationWorkshop(), body));
           }
           if (url.pathname === "/desk/claims" && request.method === "GET") {
             if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
@@ -5477,16 +5537,16 @@ function remoteRailOf(status: RemoteStatus): { readonly state: string; readonly 
 
 const NOT_FROM_DESK_WORDS = "This cannot be decided from the desk yet. You can hold it.";
 
-/** Where a person confirms: with the `horizon confirm` command, on the attached terminal, or on one they still have to attach. */
-type ConfirmationPlace = "command" | "attached" | "service";
+/** Where a person confirms: on the terminal Horizon reads (its own or an attached one), on one they still have to attach, or nowhere yet. */
+type ConfirmationPlace = "unread" | "attached" | "service";
 function confirmationWords(pending: string | null, place: ConfirmationPlace): string {
   if (pending === null) {
     return place === "service"
       ? "Horizon has no terminal to confirm on, so nothing was changed. Run horizon-terminal on the machine Horizon runs on, then try again."
       : "Horizon has no terminal to confirm on, so nothing was changed.";
   }
-  return place === "command"
-    ? `Confirm this on the Horizon terminal with: horizon confirm --pending ${pending}. Then press the button again. Nothing was changed yet.`
+  return place === "unread"
+    ? "Horizon cannot read what you type where it was started, so nothing was changed. Start Horizon in a terminal of its own, then try again."
     : "Confirm this on the Horizon terminal: type the code it shows. Then press the button again. Nothing was changed yet.";
 }
 
