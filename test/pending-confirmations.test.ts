@@ -107,7 +107,7 @@ describe("a reserved operation waits for a local confirmation", () => {
     const out = terminal();
     const waiting = await gate(store, { ...base, now: NOW }, out);
     if (waiting.ok) throw new Error("expected a waiting operation");
-    expect(out.lines.join("\n")).toContain("workspace.label");
+    for (const said of ["workspace.label", "op_alice", "expires in two minutes"]) expect(out.lines.join("\n")).toContain(said);
     expect(await describeDescriptor(store, waiting.pending_id!)).toMatchObject({ operator: "op_alice", operation_id: "workspace.label" });
     expect(await confirm(store, { tenant: "t1", pendingId: waiting.pending_id!, typedCode: codeIn(out.lines), now: NOW })).toMatchObject({ ok: true, operation_id: "workspace.label" });
   });

@@ -9,7 +9,7 @@
 .org-places button { border:0; background:none; border-radius:0; padding:.5rem .8rem; color:var(--cg-text-muted); border-bottom:2px solid transparent; white-space:nowrap; } .org-places button[aria-selected="true"] { color:var(--cg-text); border-bottom-color:var(--cg-accent); }
 .org-places i { font:600 .72rem/1 var(--cg-mono); margin-left:.4rem; padding:.15rem .35rem; border-radius:99px; background:var(--cg-surface-sunken); }
 .org-list { list-style:none; padding:0; display:grid; gap:.5rem; max-width:40rem; } .org-list button { width:100%; text-align:left; display:grid; gap:.15rem; padding:.7rem .9rem; } .org-list span { color:var(--cg-text-muted); font-size:.85rem; }
-.org-two { display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); gap:var(--org-gap) 2.25rem; align-items:start; margin-top:1.1rem; }
+.org-two { display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); gap:var(--org-gap) 2.25rem; align-items:start; margin-top:1.1rem; } .org-two > :only-child { grid-column:1 / -1; } .org-people td { white-space:normal; } .org-people td:last-child { white-space:nowrap; }
 .org-first { max-width:36rem; padding:1.5rem 0; }
 .org-create, .org-draw { display:grid; gap:.9rem; max-width:40rem; } .org-create > p, .org-draw > p { margin:0; } .org-create label, .org-draw label { display:grid; gap:.3rem; font-weight:600; font-size:.88rem; }
 .org-create input:not([type="checkbox"]):not([type="file"]), .org-create textarea, .org-draw input, .org-draw select { font:inherit; font-weight:400; width:100%; box-sizing:border-box; }

@@ -11,6 +11,8 @@ const ROLE = "(?:[A-Z][A-Za-z]+(?: [A-Z][A-Za-z]+){0,3})";
 const SENTENCE = new RegExp(`^(?:(?:If|When|Where) (.+?), )?(?:[Tt]he |[Aa]n? |[Ee]ach |[Ee]very )?(${ROLE}) (${NORM}) (.+?)\\.?$`);
 const PASSIVE = /^(?:(?:If|When|Where) (.+?), )?((?:[Tt]he |[Aa]ny |[Ee]very |[Aa]ll |[Aa]n? )?[a-zA-Z][a-z A-Z-]+?) (?:shall|must) be ([a-z]+(?:ed|en|wn|pt|ade))\b(.*?)\.?$/;
 const LIMIT = /\bwithin (\d+|one|two|three|four|five|eight|ten) (?:working |business )?(minute|hour|day)s?\b/i;
+/** The same words without groups, so that splitting on them keeps none of them. */
+const CLOCK = new RegExp(LIMIT.source.replaceAll(/\((?!\?)/g, "(?:"), "i");
 const NUMBERS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, eight: 8, ten: 10 };
 const UNIT_MINUTES: Record<string, number> = { minute: 1, hour: 60, day: 1440 };
 const REVIEWS = /^(review|verify|check|approve|confirm|validate|audit|evaluate)s?\b/i, DECIDES = /^(decide|determine|dispose|select|authori[sz]e|choose)s?\b/i, SETTLES = /^(publish|close|settle|release|sign off)s?\b/i, TAKES_IN = /^(register|report|receive|submit|open|raise|log|request)s?\b/i;
@@ -56,7 +58,7 @@ export function readByRules(clauses: readonly Clause[]): RulesReading {
   const push = (c: Clause, who: string | null, does: string, when: string | null, extra: Partial<StepRead> = {}): void => {
     const limit = minutesIn(does), evidence = /\b(?:and records?|recording|with|using) (.+?)(?: within .+)?$/i.exec(does)?.[1] ?? null;
     const person = /\bin person\b|\bpersonally\b|\bshall not be delegated\b/i.test(does);
-    const duty = does.split(/ (?:and|with|using|after|once|before) /i)[0]!.replace(LIMIT, "").split(/\b(?:in person|personally)\b/i).join(" ").replace(/ {2,}/g, " ").trim();
+    const duty = does.split(/ (?:and|with|using|after|once|before) /i)[0]!.split(CLOCK).join("").split(/\b(?:in person|personally)\b/i).join(" ").replace(/ {2,}/g, " ").trim();
     const twin = steps.find((s) => sameDuty(s.does, duty));
     steps.push({ id: twin?.id ?? stepId(duty), role: who, does: twin?.does ?? duty, result: twin?.result ?? (pascal(words(duty).slice(1).join(" ")) || pascal(duty)), kind: kindOf(duty), after: [], reviews: null, when, requires_person: person, within_minutes: limit, evidence, assumed: null, cites: cite(c), ...extra });
   };

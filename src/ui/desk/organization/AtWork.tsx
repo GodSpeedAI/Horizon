@@ -38,6 +38,7 @@ export function AtWork({ o, say, onOrganization }: { readonly o: OrganizationVie
   if (!work.connected) return <div className="org-first"><h2>Put it to work</h2><p>{work.words}</p><p className="org-quiet">Once Workbench is connected, people, AI experts and fixed checks can hold the roles you approved, and carry real cases through the steps.</p></div>;
   if (!open || setting) return <Assign base={base} busy={busy} {...(open ? { cancel: () => setSetting(false), from: open.institution.revisions.at(-1)!.bindings } : {})} propose={async (bindings) => { if (await send({ op: "propose", bindings })) { setSetting(false); choose(null); } }} />;
   const { institution } = open, bindings = institution.revisions.at(-1)!.bindings;
+  const busyRole = (role: string): boolean => !open.current || base.interactions.some((i) => i.performed_by === role), idle = bindings.filter((b) => !busyRole(b.role));
   return (
     <>
       {!open.current && <p className="org-quiet">This runs on version {o.earlier.find((e) => e.world_ref === institution.worldRef)?.version ?? "an earlier one"} of the organization. You have approved a newer one since. <button type="button" onClick={() => setSetting(true)}>Set up the newer version</button></p>}
@@ -45,7 +46,7 @@ export function AtWork({ o, say, onOrganization }: { readonly o: OrganizationVie
         {open.plan.blockers.length > 0 ? <ul className="org-told">{open.plan.blockers.map((b) => <li key={b} data-blocks="true">{inWords(b, base.interactions.map((i) => i.id), base.roles.map((r) => r.name))}</li>)}</ul> : <p>Nothing runs until you start it. AI experts here can read and answer. They cannot act outside Workbench.</p>}
         <p className="org-actions"><button type="button" className="primary" disabled={busy || !open.plan.canActivate || !open.current} onClick={() => void send({ op: "activate", institution: institution.institutionId, digest: institution.digest }, "Started. You can give it a case now.")}>Start it</button><button type="button" disabled={busy} onClick={() => setSetting(true)}>Change who does what</button></p></div>}
       <div className="org-two">
-        <section aria-labelledby="org-who"><h2 id="org-who">Who holds each role</h2><Holders open={open} bindings={bindings} busy={busy} send={send} /></section>
+        <section aria-labelledby="org-who"><h2 id="org-who">Who holds each role</h2><Holders open={open} bindings={bindings.filter((b) => busyRole(b.role))} busy={busy} send={send} />{idle.length > 0 && <p className="org-quiet">{idle.length === 1 ? "One role has" : `${idle.length} roles have`} no step in this model: {idle.map((b) => personName(b.role)).join(", ")}.</p>}</section>
         {institution.status === "active" && <NewCase asked={factsFor(base, bindings)} busy={busy} open={(body) => send({ op: "open", institution: institution.institutionId, ...body })} />}
       </div>
       {open.cases.length > 0 && <section aria-labelledby="org-cases"><h2 id="org-cases">Cases</h2>{open.cases.toReversed().map((c, n) => <Case key={c.caseId} c={c} base={base} asked={factsFor(base, institution.revisions.find((r) => r.revision === c.revision)?.bindings ?? bindings)} first={n === 0} busy={busy} send={(body) => send({ institution: institution.institutionId, case: c.caseId, ...body })} />)}

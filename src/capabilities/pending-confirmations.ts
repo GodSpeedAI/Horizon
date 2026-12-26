@@ -171,7 +171,7 @@ export async function summon(
   return summonAnnounced(store, input, (pendingId, code) => {
     if (codeSink === null) {
       const how = output.instruction?.(pendingId) ?? "Horizon cannot read this terminal";
-      const shown = output.terminal(`Waiting for you: ${input.what ?? input.operationId}. ${how}. Code: ${code}. It works once and expires in two minutes.`);
+      const shown = output.terminal(`Waiting for you: ${input.what ?? input.operationId}. ${how}. Code: ${code}. It works once, for ${input.operator}, and expires in two minutes.`);
       if (shown) output.shown?.(pendingId);
       return shown;
     }
