@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/GodSpeedAI/Horizon/compare/horizon-v0.5.0...horizon-v0.6.0) (2026-12-26)
+
+
+### Features
+
+* the desk checks a piece of work's records itself ([#145](https://github.com/GodSpeedAI/Horizon/issues/145)) ([efd2afb](https://github.com/GodSpeedAI/Horizon/commit/efd2afb6862963c707a5437596ea108994620e68))
+
 ## [0.5.0](https://github.com/GodSpeedAI/Horizon/compare/horizon-v0.4.0...horizon-v0.5.0) (2026-12-25)
 
 
