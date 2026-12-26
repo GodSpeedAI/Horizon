@@ -8,7 +8,7 @@
 
 2.1 The Operations Analyst shall inspect the reported condition and record the measured value.
 2.2 After the reported condition is inspected, the Operations Checker shall verify the measured value and record how it was checked.
-2.3 After the measured value is verified, the Operations Steward shall close the condition.
+2.3 After the measured value is verified, the Closing Gate shall close the condition.
 
 ## 3. What stays apart
 
@@ -20,7 +20,8 @@
 | --- | --- |
 | Operations Analyst | Operations |
 | Operations Checker | Assurance |
-| Operations Steward | Direction |
+| Closing Gate | Assurance |
+| Founder | Direction |
 
 ## 5. Measures
 

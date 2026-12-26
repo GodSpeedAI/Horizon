@@ -14,7 +14,7 @@ const WAIT_MS = 20_000;
 /** The desk's own views ask this often, so they do not wait long. */
 const ATTENTION_WAIT_MS = 5_000;
 export interface RoleHolder { readonly role: string; readonly substrate: "person" | "expert" | "program" | "institution" | "unassigned"; readonly participant: string; readonly instructions: string; readonly reason: string }
-export interface WorkStep { readonly interaction: string; readonly role: string; readonly participant: string; readonly substrate: string; readonly status: "pending" | "waiting" | "working" | "done" | "skipped" | "failed"; readonly startedAt: string | null; readonly endedAt: string | null; readonly assignmentId: string | null; readonly output: string; readonly verdict: "holds" | "fails" | null; readonly tokens: number | null; readonly note: string; readonly answers: readonly string[] }
+export interface WorkStep { readonly interaction: string; readonly role: string; readonly participant: string; readonly substrate: string; readonly status: "pending" | "waiting" | "working" | "done" | "skipped" | "failed"; readonly startedAt: string | null; readonly endedAt: string | null; readonly assignmentId: string | null; readonly output: string; readonly verdict: "holds" | "fails" | null; readonly tokens: number | null; readonly note: string; readonly answers: readonly string[]; /** The version a person is shown, which their answer names. */ readonly digest?: string | null }
 export interface WorkCase { readonly caseId: string; readonly revision: number; readonly status: "running" | "waiting" | "stopped" | "done"; readonly reason: string; readonly facts: Readonly<Record<string, string | number | boolean>>; readonly text: string; readonly openedAt: string; readonly ready: boolean; readonly steps: readonly WorkStep[] }
 export interface WorkingInstitution {
   readonly institution: { readonly institutionId: string; readonly title: string; readonly status: "proposed" | "active" | "retired"; readonly worldRef: string; readonly revision: number; readonly digest: string; readonly revisions: readonly { readonly revision: number; readonly at: string; readonly by: string; readonly bindings: readonly RoleHolder[] }[] };
@@ -90,7 +90,7 @@ export const WorkInput = z.discriminatedUnion("op", [
   z.object({ op: z.literal("resource"), ...inst, resource: resourceName, amount: whole(0, 1_000_000), why: text.max(300) }).strict(),
   z.object({ op: z.literal("improve"), ...inst, expected_rev: whole(0, 1_000_000_000) }).strict(),
   z.object({ op: z.literal("open"), ...inst, text: text.max(8000), facts, done_when: z.array(text.max(500)).max(12) }).strict(),
-  z.object({ op: z.literal("decide"), ...inst, case: ref, step: ref, decision: z.enum(["do", "skip", "holds", "fails", "done", "refused"]), note: z.string().trim().max(4000) }).strict(),
+  z.object({ op: z.literal("decide"), ...inst, case: ref, step: ref, decision: z.enum(["do", "skip", "holds", "fails", "done", "refused"]), note: z.string().trim().max(4000), digest: ref.optional() }).strict(),
   z.object({ op: z.literal("advance"), ...inst, case: ref, facts }).strict(), z.object({ op: z.literal("retire"), ...inst }).strict(), z.object({ op: z.literal("records"), ...inst, expected_rev: z.number().int().min(0), /** What another system recorded about the same cases. */ also: z.array(z.object(LOG).strict()).max(4).optional() }).strict(),
 ]);
 
@@ -267,7 +267,7 @@ export async function changeWork(ports: OrganizationPorts, access: Access, input
     }
     case "rebind": await call(access, "institution.rebind", { ...which, role: body.binding.role, expectedRevision: body.expected_revision, binding: body.binding }, true); break;
     case "open": await call(access, "institution.open_case", { ...which, text: body.text, facts: body.facts, ...(body.done_when.length ? { doneWhen: body.done_when } : {}) }, true); break;
-    case "decide": await call(access, "institution.decide", { ...which, caseId: body.case, interaction: body.step, decision: body.decision, ...(body.note ? { note: body.note } : {}) }, true); break;
+    case "decide": await call(access, "institution.decide", { ...which, caseId: body.case, interaction: body.step, decision: body.decision, ...(body.note ? { note: body.note } : {}), ...(body.digest ? { expectedDigest: body.digest } : {}) }, true); break;
     case "advance": await call(access, "institution.advance", { ...which, caseId: body.case, facts: body.facts }, true); break;
     case "retire": await call(access, "institution.retire", which, true); break;
     case "improve": {

@@ -13,10 +13,11 @@ const tone = (words: string): "wait" | "bad" => (/^Confirm this on/.test(words) 
 const FIRST_LIMITS = { open: 1, perDay: 1, tokens: 200_000 }, FIRST_DAYS = 30;
 
 export function Together({ say, alive }: { readonly say: Say; readonly alive: () => boolean }): ReactNode {
-  const [cells, setCells] = useState<CellsView | null>(null);
-  const load = useCallback(async () => { const a = await together<{ cells: CellsView }>({ op: "cells" }); if (a.ok) setCells(a.cells); }, []);
+  const [cells, setCells] = useState<CellsView | null>(null), [lost, setLost] = useState("");
+  const load = useCallback(async () => { const a = await together<{ cells: CellsView }>({ op: "cells" }); if (a.ok) { setCells(a.cells); setLost(a.cells.connected ? "" : a.cells.words); } else setLost(a.message); }, []);
   useEffect(() => { void load(); }, [load]);
-  if (!cells?.connected) return null;
+  if (lost) return <p className="org-quiet">Your working teams could not be shown. {lost} <button type="button" onClick={() => void load()}>Try again</button></p>;
+  if (!cells) return null;
   return <>{cells.teams.length > 0 && <Direction say={say} alive={alive} folders={cells.folders} />}{(cells.teams.length > 0 || cells.hosts.length > 0) && <Machines cells={cells} setCells={setCells} say={say} />}</>;
 }
 

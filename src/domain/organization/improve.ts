@@ -84,9 +84,12 @@ function largestGroup(answers: readonly { readonly c: CaseRecord; readonly answe
     for (const value of values) { const v = written(value); if (v !== null) consider(`${fact} = ${v}`, `${fact} != ${v}`); }
     const caught = refused.map((a) => a.c.facts[fact]).filter((v): v is number => typeof v === "number");
     if (caught.length === 0) continue;
-    const low = String(Math.min(...caught)), high = String(Math.max(...caught));
-    consider(`${fact} < ${low}`, `${fact} >= ${low}`);
-    consider(`${fact} > ${high}`, `${fact} <= ${high}`);
+    // The line is drawn at the last value a person let through, not at the first one they refused: what lies between the two
+    // was never seen, so it is still asked.
+    const given = answers.filter((a) => a.answer === "given").map((a) => a.c.facts[fact]).filter((v): v is number => typeof v === "number");
+    const below = given.filter((v) => v < Math.min(...caught)), above = given.filter((v) => v > Math.max(...caught));
+    if (below.length) { const last = String(Math.max(...below)); consider(`${fact} <= ${last}`, `${fact} > ${last}`); }
+    if (above.length) { const last = String(Math.min(...above)); consider(`${fact} >= ${last}`, `${fact} < ${last}`); }
   }
   return best;
 }

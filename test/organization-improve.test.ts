@@ -110,3 +110,11 @@ describe("drawing and adopting what was found", () => {
     } finally { db.close(); rmSync(root, { recursive: true, force: true }); }
   });
 });
+
+test("a reading nobody has seen yet still goes to a person", () => {
+  // Let through up to 60, refused from 95: nothing between was ever judged.
+  const read = (n: number): CaseRecord => { const amount = n % 4 === 3 ? 95 + (n % 5) : 20 + n, refused = amount >= 95; return { caseId: `case-${n}`, status: refused ? "stopped" : "done", facts: { amount }, steps: [{ interaction: "approve-offer", substrate: "person", status: refused ? "failed" : "done", verdict: refused ? "fails" : "holds" }] }; };
+  const found = improve(organization(), Array.from({ length: 40 }, (_, n) => read(n))), line = /^amount > (\d+)$/.exec(found.plan?.finding.condition ?? "");
+  expect(found.verdict).toBe("better");
+  expect(Number(line?.[1])).toBeLessThanOrEqual(59);
+});
