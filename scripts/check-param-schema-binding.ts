@@ -202,6 +202,7 @@ const BINDINGS: readonly Binding[] = [
   { operation: "horizon.organization.read", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/organization" && request.method === "GET"', values: ["url.searchParams"] }] },
   { operation: "horizon.organization.save", reads: [{ file: ORGANIZATION, kind: "function", marker: "export async function changeOrganization", variables: ["body"] }] },
   { operation: "horizon.institution.read", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/organization/work" && request.method === "GET"', values: ["url.searchParams"] }] },
+  { operation: "horizon.institution.answer", reads: [{ file: APP, kind: "function", marker: "async function deskDecideCore", variables: ["body"] }] },
   { operation: "horizon.institution.save", reads: [{ file: ORGANIZATION_WORK, kind: "function", marker: "export async function changeWork", variables: ["body"] }] },
   { operation: "horizon.claim.read", reads: [{ file: CLAIMS, kind: "function", marker: "export async function serveClaims", derived: { id: "id" } }] },
   { operation: "horizon.claim.check", reads: [{ file: CLAIMS, kind: "function", marker: "export async function serveClaims", derived: { claim: "claim", check: "check" } }] },

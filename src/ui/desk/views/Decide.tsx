@@ -47,7 +47,9 @@ export function Decide({ ui, data, dispatch, confirm, release, nowMs }: DecideVi
       ) : null}
       {waiting.length === 0 ? (
         <p className="empty" data-empty>
-          Nothing needs you right now. When an agent or a step asks for a decision, it waits here with a preview. Next step: write down what you are working on in the box below.
+          {data.decide.unasked
+            ? "Nothing else is listed here, but your organization could not be asked, so something may be waiting for you there. The notice above says why."
+            : "Nothing needs you right now. When an agent or a step asks for a decision, it waits here with a preview. Next step: write down what you are working on in the box below."}
         </p>
       ) : (
         <div className="cards" data-focus="list" tabIndex={0} aria-label={`${waiting.length} decisions waiting`}>

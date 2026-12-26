@@ -8,6 +8,14 @@ import { Desk } from "../src/ui/desk/Desk.tsx";
 import { resolveKey } from "../src/ui/desk/keys.ts";
 import { ageWords, type DecisionCardData } from "../src/ui/desk/model.ts";
 import { confirmOffReason } from "../src/ui/desk/Preview.tsx";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { OrganizationCompiler } from "../src/adapters/domainforge-cli.ts";
+import { changeOrganization } from "../src/capabilities/organization.ts";
+import type { AttentionItem } from "../src/capabilities/organization-work.ts";
+import { Duties } from "../src/ui/desk/organization/Duties.tsx";
+import { hasBannedWords } from "../src/ui/desk/banned-words.ts";
 import { fakeCaseKeeper, type FakeKeeper } from "./support/fake-case-keeper.ts";
 import { startDeskApp, type DeskApp } from "./support/desk-app.ts";
 import { deskState } from "./support/desk-fixture.ts";
@@ -337,4 +345,99 @@ test("cards asked at the same moment are ordered by when they run out, whatever 
   expect(cards.map((c) => c.id.includes("sooner"))).toEqual([true, false]);
   expect(ageWords(null, NOW)).toBe("waiting, start time not recorded");
   expect(ageWords("not a time", NOW)).toBe("waiting, start time not recorded");
+});
+
+const item = (worldRef: string, more: Partial<AttentionItem> = {}): AttentionItem => ({
+  id: "step:case-1:review-finding", kind: "step", at: "2026-11-06T09:00:00Z", title: "Check the finding", asks: "Does the work hold up? (review-finding)", because: "Ada holds Skeptic", institutionId: "i-1", institution: "Institute", worldRef, mandateId: null, caseId: "case-1", step: "review-finding",
+  choices: [{ id: "holds", label: "It holds up", then: "The case goes on" }, { id: "fails", label: "It does not hold up", then: "The case stops here" }], recommend: null,
+  evidence: [{ step: "draft-finding", by: "Bo", verdict: null, output: "The draft", assignmentId: "as-1" }], digest: "sha256:m1", ...more,
+});
+const fromMatter = (over: Partial<AttentionItem> = {}): DecisionCardData => buildDecide({ inbox: { state: "not_configured" }, moves: [], caseApprovals: { kind: "none" }, holds: new Map(), matters: [item("w", over)] }).cards[0]!;
+
+describe("a matter from a working organization", () => {
+  test("shows each choice and what follows, the work behind it, and no advice unless there is some", () => {
+    const card = fromMatter(), html = draw(withCards([card])), shown = text(html);
+    for (const words of ["Institute", "Check the finding", "It holds up", "The case stops here", "Ada holds Skeptic", "The draft"]) expect(shown).toContain(words);
+    expect(html).toContain("/workbench/#trajectories/as-1");
+    expect(html).not.toContain("data-recommend");
+    expect(card.preview.records).toEqual([{ ref: "step:case-1:review-finding", expected_digest: "sha256:m1" }]);
+    expect(card.preview.code).not.toBe(fromMatter({ digest: "sha256:m2" }).preview.code);
+    expect(text(draw(withCards([fromMatter({ recommend: { choice: "holds", because: "Bo checked it and found that it holds" } })])))).toContain("Recommended: It holds up. Bo checked it");
+    expect(hasBannedWords(card.title)).toBe(false);
+  });
+
+  test("an empty list never reads as nothing waiting when the organization could not be asked", () => {
+    const shown = text(draw({ ...START, view: "decide", data: deskState({ decide: { notices: ["Your organization could not be asked."], cards: [], unasked: true } }) }));
+    expect(shown).toContain("could not be asked");
+    expect(shown).not.toContain("Nothing needs you right now");
+  });
+});
+
+test("standing responsibilities stay one quiet line until there is one, and are said in plain words", () => {
+  const open = { institution: { institutionId: "i-1", status: "active", revisions: [{ bindings: [] }] } } as never, model = { policies: [], measures: [], interactions: [] } as never;
+  const shown = (duties: unknown[]): string => text(renderToStaticMarkup(<Duties work={{ connected: true, words: "", institutions: [], duties: duties as never, resources: [] }} open={open} model={model} busy={false} send={async () => true} />));
+  expect(shown([])).toBe(" No standing responsibilities yet: cases start only when you give one. Add ");
+  const one = shown([{ mandateId: "m-1", institutionId: "i-1", status: "active", state: "dormant", next: null, expiresAt: "2027-03-01T00:00:00Z", used: 10, allowed: 200000, settled: 2, stopped: 1, overlaps: [], paused: null, wait: null, digest: null,
+    terms: { title: "Watch findings", direction: "Look at new findings", serves: { kind: "step", name: "draft-finding" }, owner: "Analyst", watches: [{ kind: "repository", everyMinutes: 30 }], doneWhen: ["A finding is written"], claims: [] }, episodes: [{ caseId: "case-1", why: "New commit 0123456789", at: "2026-12-26T10:00:00Z", status: "settled" }] }]);
+  for (const words of ["Asleep until something happens", "10 of 200000 allowed tokens", "2 settled, 1 stopped", "The folder changed: 0123456789"]) expect(one).toContain(words);
+  expect(one.toLowerCase()).not.toContain("mandate");
+  expect(one).not.toContain("commit");
+});
+
+describe("answering an organization's matter at the desk", () => {
+  let app: DeskApp, worldRef = "", digest = "sha256:m1", down = false, refuses = false;
+  const sent: { capability: string; input: Record<string, unknown> }[] = [];
+  const compiler: OrganizationCompiler = { compile: async (sea, namespace) => {
+    worldRef = `world:${namespace}@sha256:${createHash("sha256").update(sea).digest("hex")}`;
+    return { state: "compiled", institution: { schema_version: "domainforge-institution/v1", status: "proposed", namespace, world_ref: worldRef, units: [], roles: [], interactions: [], policies: [], measures: [], gaps: [] }, event_map: { schema_version: "domainforge-event-map/v1", namespace, world_ref: worldRef, operations: [], concepts: [] } };
+  } };
+  const client = { invoke: async (capability: string, input: Record<string, unknown>) => {
+    if (down) throw new Error("connect ECONNREFUSED");
+    if (capability === "institution.attention") return { items: [item(worldRef, { digest })] };
+    sent.push({ capability, input });
+    if (refuses) throw new Error('invocation of institution.answer failed: {"kind":"failed","message":"This has changed since it was shown to you. Look again; nothing was changed"}');
+    return {};
+  } };
+  beforeAll(async () => {
+    app = await startDeskApp({ organizationCompiler: compiler, workshop: () => ({ kind: "ready", client: client as never }) });
+    const ports = { store: app.application.runtime.runtime.store, who: { tenant: app.application.caller.tenant, operator: app.application.caller.actor.id }, now: () => new Date("2026-11-06T10:00:00Z"), compiler, confirm: async () => null };
+    const made = await changeOrganization(ports, { op: "create", title: "Institute", namespace: "institute", origin: "designed", synthetic: true, documents: [{ id: "CHARTER", title: "CHARTER.md", text: readFileSync(join(import.meta.dir, "../examples/organizations/research/documents/CHARTER.md"), "utf8") }] });
+    await changeOrganization(ports, { op: "approve", id: made.id, expected_rev: made.rev, world_ref: worldRef });
+  });
+  afterAll(async () => { await app.stop(); });
+
+  const card = async (): Promise<any> => (await app.state()).decide.cards.find((c: any) => c.kind === "organization");
+  const answer = async (shown: any, more: Record<string, unknown> = {}) => {
+    const response = await app.post("/desk/decide", { card_id: shown.id, choice: "accept", preview_code: shown.preview.code, records: shown.preview.records, ...more });
+    return { status: response.status, body: (await response.json()) as Record<string, any> };
+  };
+
+  test("it is counted, and the answer reaches Workbench with the version shown", async () => {
+    const shown = await card();
+    expect((await app.state()).status.waiting).toBe(1);
+    expect(await answer(shown)).toMatchObject({ status: 200, body: { ok: true, message: "Answered: It holds up." } });
+    expect(sent).toEqual([{ capability: "institution.answer", input: { item: shown.preview.records[0].ref, choice: "holds", expectedDigest: "sha256:m1" } }]);
+  });
+
+  test("a matter that changed, at the desk or in Workbench, is out of date and nothing is sent twice", async () => {
+    const shown = await card(), before = sent.length;
+    digest = "sha256:m2";
+    expect(await answer(shown)).toMatchObject({ status: 409, body: { outcome: "preview_out_of_date" } });
+    expect(await answer(await card(), { records: shown.preview.records })).toMatchObject({ status: 409, body: { outcome: "preview_out_of_date" } });
+    expect(sent).toHaveLength(before);
+    refuses = true;
+    const refused = await answer(await card());
+    expect(refused).toMatchObject({ status: 409, body: { outcome: "preview_out_of_date" } });
+    refuses = false;
+  });
+
+  test("an unreachable Workbench is said, and there is nothing to answer", async () => {
+    const shown = await card();
+    down = true;
+    const decide = (await app.state()).decide;
+    expect(decide.unasked).toBe(true);
+    expect(decide.notices.join(" ")).toContain("could not be asked");
+    expect((await answer(shown)).status).toBe(404);
+    down = false;
+  });
 });
