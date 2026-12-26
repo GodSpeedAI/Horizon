@@ -107,6 +107,7 @@ operation_specific:
   horizon.organization.save: params.horizon_organization_save
   horizon.institution.read: params.horizon_institution_read
   horizon.institution.save: params.horizon_institution_save
+  horizon.organization.together: params.horizon_organization_together
   horizon.institution.answer: params.horizon_institution_answer
   horizon.ask.send: params.horizon_ask_send
   horizon.interface.save: params.horizon_interface_save
@@ -1110,8 +1111,24 @@ schemas:
       - { name: why, type: string, optional: true }
     rule: >-
       `op` is one of propose, activate, rebind, open, decide, advance, retire, records, duty, start_duty,
-      manage_duty and resource. All but propose name an institution made from the organization `id`. The body's
+      manage_duty, resource and improve. All but propose name an institution made from the organization `id`. The body's
       exact form is `WorkInput`.
+  params.horizon_organization_together:
+    fields:
+      - { name: direction, type: string, optional: true }
+      - { name: answer, type: object, optional: true }
+      - { name: team, type: string, optional: true }
+      - { name: name, type: string, optional: true }
+      - { name: url, type: string, optional: true }
+      - { name: folder, type: string, optional: true }
+      - { name: open, type: integer, optional: true }
+      - { name: per_day, type: integer, optional: true }
+      - { name: days, type: integer, optional: true }
+      - { name: code, type: string, optional: true }
+      - { name: cell, type: string, optional: true }
+    rule: >-
+      `op` is one of ask, read, cells, invite, join and withdraw. The body's exact form is `Input` in
+      `organization-direction.ts` for ask and read, and `CellsInput` in `organization-cells.ts` for the rest.
   params.horizon_arrangement_read:
     fields:
       - { name: case_ref, type: string }

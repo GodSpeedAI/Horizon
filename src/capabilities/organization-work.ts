@@ -88,6 +88,7 @@ export const WorkInput = z.discriminatedUnion("op", [
   z.object({ op: z.literal("start_duty"), ...inst, duty: ref, digest: ref, alongside: z.boolean() }).strict(),
   z.object({ op: z.literal("manage_duty"), ...inst, duty: ref, action: z.enum(["pause", "resume", "end"]) }).strict(),
   z.object({ op: z.literal("resource"), ...inst, resource: resourceName, amount: whole(0, 1_000_000), why: text.max(300) }).strict(),
+  z.object({ op: z.literal("improve"), ...inst, expected_rev: whole(0, 1_000_000_000) }).strict(),
   z.object({ op: z.literal("open"), ...inst, text: text.max(8000), facts, done_when: z.array(text.max(500)).max(12) }).strict(),
   z.object({ op: z.literal("decide"), ...inst, case: ref, step: ref, decision: z.enum(["do", "skip", "holds", "fails", "done", "refused"]), note: z.string().trim().max(4000) }).strict(),
   z.object({ op: z.literal("advance"), ...inst, case: ref, facts }).strict(), z.object({ op: z.literal("retire"), ...inst }).strict(), z.object({ op: z.literal("records"), ...inst, expected_rev: z.number().int().min(0), /** What another system recorded about the same cases. */ also: z.array(z.object(LOG).strict()).max(4).optional() }).strict(),
@@ -98,7 +99,7 @@ export const WorkInput = z.discriminatedUnion("op", [
  * connection, whose text could hold a key, so that one is worded here and never copied.
  */
 export function refusalIn(error: unknown): string | null {
-  const envelope = /^(?:\[[a-z_]+\]\s*)?invocation of (?:institution|mandate|resource)\.\w+ failed: (\{.*\})\s*$/s.exec(error instanceof Error ? error.message : "")?.[1];
+  const envelope = /^(?:\[[a-z_]+\]\s*)?invocation of (?:institution|mandate|resource|cell)\.\w+ failed: (\{.*\})\s*$/s.exec(error instanceof Error ? error.message : "")?.[1];
   try {
     const said = envelope === undefined ? null : (JSON.parse(envelope) as { kind?: unknown; message?: unknown });
     return said?.kind === "failed" && typeof said.message === "string" ? said.message.slice(0, 400) : null;
@@ -106,7 +107,7 @@ export function refusalIn(error: unknown): string | null {
     return null;
   }
 }
-async function call<T>(access: Access, capability: string, input: Record<string, unknown>, write: boolean, wait = WAIT_MS): Promise<T> {
+export async function call<T>(access: Access, capability: string, input: Record<string, unknown>, write: boolean, wait = WAIT_MS): Promise<T> {
   if (access.kind !== "ready") throw new NoteRefused(access.words);
   try {
     return (await guarded(access.client.invoke(capability, input as unknown as Json), wait)) as T;
@@ -175,10 +176,19 @@ export async function readWork(ports: OrganizationPorts, access: Access, organiz
   const made = (worldRef: string): Institution | null => versions.find((v) => v.world_ref === worldRef) ?? null;
   const mine = institutions.filter((i) => made(i.worldRef) !== null);
   const all = await Promise.all(mine.map(async (i) => ({ ...(await call<WorkingInstitution>(access, "institution.read", { institutionId: i.institutionId }, false)), current: i.worldRef === versions[0]!.world_ref, model: made(i.worldRef) })));
-  const worlds = await approvedWorlds(ports);
-  const teams = institutions.filter((i) => i.status === "active" && worlds.has(i.worldRef)).map((i) => ({ id: i.institutionId, title: i.title }));
+  const teams = await runningTeams(ports, access, institutions);
   // Workbench also returns the whole model; the desk has that already.
   return { connected: true, words: "", teams, ...(mine.length === 0 ? {} : await standing(access, new Set(mine.map((i) => i.institutionId)))), institutions: all.map(({ institution, plan, cases, current, model }) => ({ institution, plan, cases, current, model })).toReversed() };
+}
+
+/** Who can hold a role as a team: the person's own running teams, and those on other machines that let them ask. */
+export async function runningTeams(ports: OrganizationPorts, access: Access & { readonly kind: "ready" }, listed?: readonly Listed[]): Promise<readonly Team[]> {
+  const worlds = await approvedWorlds(ports), all = listed ?? (await call<{ readonly institutions: readonly Listed[] }>(access, "institution.list", {}, false)).institutions;
+  const here = all.filter((i) => i.status === "active" && worlds.has(i.worldRef)).map((i) => ({ id: i.institutionId, title: i.title }));
+  try {
+    const { weMayAsk } = await call<{ readonly weMayAsk: readonly { readonly participant: string; readonly institution: string; readonly name: string; readonly status: string }[] }>(access, "cell.list", {}, false, ATTENTION_WAIT_MS);
+    return [...here, ...weMayAsk.filter((h) => h.status === "active").map((h) => ({ id: h.participant, title: `${h.institution}, at ${h.name}` }))];
+  } catch { return here; } // Their own teams can still be chosen.
 }
 
 /** The standing responsibilities of these working copies, what they share, and the folders work can be done in. */
@@ -190,7 +200,7 @@ async function standing(access: Access & { readonly kind: "ready" }, mine: Reado
   } catch { return { duties: null }; }
   return { duties: listed.mandates.filter((m) => mine.has(m.institutionId)), resources: listed.resources, folders: await folders(access) };
 }
-async function folders(access: Access & { readonly kind: "ready" }): Promise<readonly { id: string; name: string }[]> {
+export async function folders(access: Access & { readonly kind: "ready" }): Promise<readonly { id: string; name: string }[]> {
   try {
     const rows = (await guarded(access.client.readRows?.("workspaces") ?? Promise.resolve([]), WAIT_MS)) as readonly { readonly key: string; readonly value?: { readonly title?: unknown; readonly root?: unknown } | null }[];
     return rows.flatMap(({ key, value }) => (key.startsWith("record/") ? [{ id: key.slice("record/".length), name: String(value?.title ?? value?.root ?? key.slice("record/".length)) }] : []));
@@ -260,6 +270,12 @@ export async function changeWork(ports: OrganizationPorts, access: Access, input
     case "decide": await call(access, "institution.decide", { ...which, caseId: body.case, interaction: body.step, decision: body.decision, ...(body.note ? { note: body.note } : {}) }, true); break;
     case "advance": await call(access, "institution.advance", { ...which, caseId: body.case, facts: body.facts }, true); break;
     case "retire": await call(access, "institution.retire", which, true); break;
+    case "improve": {
+      // The cases come from Workbench, never from the page, so nobody can improve the organization on made-up work.
+      const cases = now.cases.map((c) => ({ caseId: c.caseId, status: c.status, facts: c.facts, steps: c.steps.map((s) => ({ interaction: s.interaction, substrate: s.substrate, status: s.status, verdict: s.verdict })) }));
+      const standing = (work.duties ?? []).filter((d) => d.institutionId === body.institution).map((d) => ({ id: d.mandateId, title: d.terms.title, owner: d.terms.owner, serves: d.terms.serves, settled: d.settled, stopped: d.stopped, tokens: d.used, episodes: d.episodes.length }));
+      return { organization: await changeOrganization(ports, { op: "improve", id: body.id, expected_rev: body.expected_rev, cases, standing }) };
+    }
     case "records": {
       const records = recordsOf(now);
       if (records === "") throw new NoteRefused("No step has been done yet, so there is nothing to set beside the model.");

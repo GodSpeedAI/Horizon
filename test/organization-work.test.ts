@@ -9,6 +9,8 @@ import type { Access } from "../src/adapters/workshop.ts";
 import { changeOrganization, type OrganizationPorts, type OrganizationView } from "../src/capabilities/organization.ts";
 import { readEvents } from "../src/domain/organization/observe.ts";
 import { MatterChanged, answerMatter, changeWork, readAttention, readWork, recordsOf, refusalIn, type AttentionItem, type WorkingInstitution } from "../src/capabilities/organization-work.ts";
+import { changeTogether } from "../src/capabilities/organization-direction.ts";
+import type { CellsView } from "../src/capabilities/organization-cells.ts";
 import type { EventMap, Institution, Interaction } from "../src/domain/organization/manifest.ts";
 
 const CHARTER = readFileSync(join(import.meta.dir, "../examples/organizations/research/documents/CHARTER.md"), "utf8");
@@ -29,7 +31,7 @@ function workbench(answer: (a: Asked) => unknown): { access: Access; asked: Aske
   const client = { invoke: async (capability: string, input: unknown) => { const a = { capability, input: input as Record<string, unknown> }; asked.push(a); return answer(a); } };
   return { asked, access: { kind: "ready", client } as unknown as Access };
 }
-const wrote = (asked: readonly Asked[]) => asked.map((a) => a.capability).filter((c) => c !== "institution.list" && c !== "institution.read" && c !== "mandate.list");
+const wrote = (asked: readonly Asked[]) => asked.map((a) => a.capability).filter((c) => c !== "institution.list" && c !== "institution.read" && c !== "mandate.list" && c !== "cell.list");
 const working = (institutionId: string, worldRef: string) => ({
   institution: { institutionId, title: "Institute", status: "active", worldRef, revision: 1, digest: "d1", revisions: [] }, plan: { blockers: [], canActivate: true }, manifest: { large: true },
   cases: [{ caseId: "case-1", revision: 1, status: "done", reason: "", facts: { question: "a, \"b\"" }, text: "t", openedAt: "2026-12-26T10:00:00Z", ready: false, steps: [
@@ -234,6 +236,55 @@ describe("standing responsibilities", () => {
       expect(writes()).toEqual([]);
       await changeWork(s.ports, w.access, { op: "resource", id: o.id, institution: "i-1", resource: "reviewers", amount: 1, why: "Fewer" });
       expect(writes()).toEqual(["resource.set"]);
+    } finally { s.clean(); }
+  });
+});
+
+describe("teams on other machines, and all teams at once", () => {
+  const host = { participant: "cell:cell_b", cellId: "cell_b", name: "The plant", institution: "Supplier", url: "https://plant.example", expiresAt: "2027-01-01T00:00:00Z", status: "active" };
+  const bench = (worlds: readonly string[], hosts: readonly object[] = [host]) => workbench((a) => {
+    if (a.capability === "institution.list") return { institutions: worlds.map((worldRef, n) => ({ institutionId: `i-${n + 1}`, title: "Institute", worldRef, status: "active" })) };
+    if (a.capability === "institution.read") return working("i-1", worlds[0]!);
+    if (a.capability === "mandate.list") return { mandates: [], resources: [] };
+    if (a.capability === "cell.list") return { mayAskUs: [], weMayAsk: hosts };
+    return a.capability === "cell.invite" ? { id: "g-1", code: "the-code" } : {};
+  });
+  const invite = { op: "invite", team: "i-1", name: "The shop", url: "https://here.example", folder: "w-1", open: 1, per_day: 5, days: 30 };
+  test("an invitation is for one's own running team and waits for the code; without it nothing is sent", async () => {
+    const s = await setup();
+    try {
+      const o = await s.make("Institute", "institute"), w = bench([o.approved!.institution.world_ref, "world:else@sha256:0"]);
+      await expect(changeTogether(s.ports, w.access, { ...invite, team: "i-2" })).rejects.toThrow("Choose one of your running teams");
+      const got = (await changeTogether(s.ports, w.access, invite)) as { code: string; cells: CellsView };
+      expect(got.code).toBe("the-code");
+      expect(got.cells.teams).toEqual([{ id: "i-1", title: "Institute" }]);
+      expect(s.confirmed.at(-1)).toMatchObject({ operation: "horizon.organization.invite", params: { institution: "i-1", name: "The shop", open: "1", per_day: "5" } });
+      expect(w.asked.find((a) => a.capability === "cell.invite")!.input).toMatchObject({ institutionId: "i-1", workspaceId: "w-1", limits: { open: 1, perDay: 5 } });
+      s.deny();
+      const before = w.asked.filter((a) => a.capability === "cell.invite").length;
+      await expect(changeTogether(s.ports, w.access, invite)).rejects.toThrow("confirm at your terminal");
+      expect(w.asked.filter((a) => a.capability === "cell.invite").length).toBe(before);
+    } finally { s.clean(); }
+  });
+  test("a team on another machine can hold a role while it lets us ask, and not after", async () => {
+    const s = await setup();
+    try {
+      const o = await s.make("Institute", "institute"), world = o.approved!.institution.world_ref, bindings = [{ ...holder("Analyst", "cell:cell_b"), substrate: "institution" }];
+      await changeWork(s.ports, bench([world]).access, { op: "propose", id: o.id, bindings });
+      for (const hosts of [[], [{ ...host, status: "withdrawn" }]]) {
+        const w = bench([world], hosts);
+        await expect(changeWork(s.ports, w.access, { op: "propose", id: o.id, bindings })).rejects.toThrow("Choose another of your running teams");
+        expect(wrote(w.asked)).toEqual([]);
+      }
+    } finally { s.clean(); }
+  });
+  test("a simpler way is looked for in the cases Workbench has, not in any the page sends", async () => {
+    const s = await setup();
+    try {
+      const o = await s.make("Institute", "institute"), w = bench([o.approved!.institution.world_ref]);
+      await expect(changeWork(s.ports, w.access, { op: "improve", id: o.id, institution: "i-1", expected_rev: o.rev, cases: [] })).rejects.toThrow("could not be read");
+      const got = (await changeWork(s.ports, w.access, { op: "improve", id: o.id, institution: "i-1", expected_rev: o.rev })) as { organization: OrganizationView };
+      expect(got.organization.improvements?.at(-1)).toMatchObject({ plan: null, branch: null });
     } finally { s.clean(); }
   });
 });

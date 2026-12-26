@@ -42,6 +42,13 @@ export function AtWork({ o, say, onOrganization }: { readonly o: OrganizationVie
   if (!work.connected) return <div className="org-first"><h2>Put it to work</h2><p>{work.words}</p><p className="org-quiet">Once Workbench is connected, people, AI experts and fixed checks can hold the roles you approved, and carry real cases through the steps.</p></div>;
   if (!open || setting) return <Assign teams={(work.teams ?? []).filter((t) => t.id !== open?.institution.institutionId)} base={base} busy={busy} {...(open ? { cancel: () => setSetting(false), from: open.institution.revisions.at(-1)!.bindings } : {})} propose={async (bindings) => { if (await send({ op: "propose", bindings })) { setSetting(false); choose(null); } }} />;
   const compare = (also?: readonly { system: string; text: string }[]) => send({ op: "records", institution: open.institution.institutionId, expected_rev: o.rev, ...(also ? { also } : {}) }, "Set beside the model. Look under Records.");
+  const improve = async (): Promise<void> => {
+    const a = (await change({ id: o.id, op: "improve", institution: open.institution.institutionId, expected_rev: o.rev }, "/work")) as unknown as Answer<{ organization: OrganizationView }>;
+    if (!a.ok) { say({ tone: "bad", words: a.message }); return; }
+    onOrganization(a.organization);
+    const found = a.organization.improvements?.at(-1);
+    say({ tone: "ok", words: found ? `${found.words}${found.plan ? " Look under Alternatives." : ""}` : "Nothing was found." });
+  };
   const { institution } = open, bindings = institution.revisions.at(-1)!.bindings;
   // A working copy is always read against the model it was made from, which may be an earlier one.
   const model = open.model ?? base, steps = model.interactions.map((i) => i.id), roles = model.roles.map((r) => r.name);
@@ -61,6 +68,7 @@ export function AtWork({ o, say, onOrganization }: { readonly o: OrganizationVie
       {(institution.status === "active" || (work.duties?.length ?? 0) > 0) && <Duties key={`duties-${institution.institutionId}`} work={work} open={open} model={model} busy={busy} send={send} />}
       {open.cases.length > 0 && <section aria-labelledby="org-cases"><h2 id="org-cases">Cases</h2>{open.cases.toReversed().map((c, n) => <Case key={c.caseId} c={c} base={model} asked={factsFor(model, institution.revisions.find((r) => r.revision === c.revision)?.bindings ?? bindings)} first={n === 0} busy={busy} send={(body) => send({ institution: institution.institutionId, case: c.caseId, ...body })} />)}
         <p className="org-actions"><button type="button" disabled={busy} onClick={() => void compare()}>Set these cases beside the model</button>
+          <button type="button" disabled={busy || !open.current} onClick={() => void improve()}>Look for a simpler way</button>
           <label className="org-file"><input type="file" accept=".csv,.jsonl,.ndjson,text/*" disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) void f.text().then((text) => compare([{ system: slugOf(f.name.replace(/\.[^.]+$/, ""), "records"), text }])); e.target.value = ""; }} />Add what another system recorded about them</label></p></section>}
     </>
   );

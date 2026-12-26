@@ -20,8 +20,13 @@ const ASK_BYTES = 64 * 1024;
 export async function readWithAgent(organization: string, still: () => boolean): Promise<Answer<{ reading: unknown }>> {
   const words = await ask<{ words: string }>(`?id=${encodeURIComponent(organization)}&ask=reading`);
   if (!words.ok) return words;
-  const request = crypto.randomUUID(), body = JSON.stringify({ words: words.words, request });
-  if (new TextEncoder().encode(body).length > ASK_BYTES) return { ok: false, message: "These documents are too long for the agent to read in one go. The first reading was kept." };
+  const got = await askAgent(words.words, still);
+  return got.ok ? { ok: true, reading: got.answer } : { ok: false, message: `${got.message} The first reading was kept.` };
+}
+/** One question to the workshop's agent, whose answer is one JSON object. What it says is checked where it is used. */
+export async function askAgent(words: string, still: () => boolean): Promise<Answer<{ answer: unknown }>> {
+  const request = crypto.randomUUID(), body = JSON.stringify({ words, request });
+  if (new TextEncoder().encode(body).length > ASK_BYTES) return { ok: false, message: "This is too long for the agent to read in one go." };
   const send = () => fetch("/desk/ask", { method: "POST", headers: { "content-type": "application/json" }, body });
   try {
     let now = (await (await send()).json()) as { state: string; run?: string; text?: string; message?: string };
@@ -29,11 +34,11 @@ export async function readWithAgent(organization: string, still: () => boolean):
       if (now.state === "stopped") return { ok: false, message: now.message ?? LOST };
       if (now.state === "written") {
         const text = now.text ?? "", from = text.indexOf("{"), to = text.lastIndexOf("}");
-        try { return { ok: true, reading: JSON.parse(text.slice(from, to + 1)) as unknown }; } catch { return { ok: false, message: "The agent did not answer in a form that can be checked. The first reading was kept." }; }
+        try { return { ok: true, answer: JSON.parse(text.slice(from, to + 1)) as unknown }; } catch { return { ok: false, message: "The agent did not answer in a form that can be checked." }; }
       }
       await new Promise((done) => setTimeout(done, 1500));
       now = (await (now.state === "starting" ? await send() : await fetch(`/desk/ask?run=${encodeURIComponent(now.run ?? "")}`)).json()) as typeof now;
     }
-    return { ok: false, message: "The agent took too long. The first reading was kept." };
+    return { ok: false, message: "The agent took too long." };
   } catch { return { ok: false, message: LOST }; }
 }

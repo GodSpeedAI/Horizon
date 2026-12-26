@@ -7,6 +7,7 @@ import { z } from "zod";
 import type { Access } from "../adapters/workshop.ts";
 import { NoteRefused } from "./notes.ts";
 import { listOrganizations, type OrganizationPorts } from "./organization.ts";
+import { changeCells } from "./organization-cells.ts";
 import { readWork, type WorkView } from "./organization-work.ts";
 
 export interface TeamAtWork {
@@ -33,7 +34,7 @@ export async function teamsAtWork(ports: OrganizationPorts, access: Access): Pro
     const measures = (model as unknown as { measures?: readonly { name: string }[] }).measures ?? [];
     return {
       organization: o.id, institution: i.institution.institutionId, title: o.title, world_ref: i.institution.worldRef,
-      steps: model.interactions.map((s) => ({ id: s.id, makes: String((s as { resource?: string }).resource ?? ""), by: s.performed_by })), owners: held.filter((b) => b.substrate === "person").map((b) => b.role),
+      steps: model.interactions.map((s) => ({ id: s.id, makes: String((s as { resource?: string }).resource ?? ""), by: s.performed_by ?? "nobody yet" })), owners: held.filter((b) => b.substrate === "person").map((b) => b.role),
       purposes: [...model.policies.map((p) => ({ kind: "policy" as const, name: p.name, says: String((p as { rationale?: string }).rationale ?? "") })), ...measures.map((m) => ({ kind: "measure" as const, name: m.name, says: "" })), ...model.interactions.map((s) => ({ kind: "step" as const, name: s.id, says: "" }))],
       duties: duties.filter((d) => d.institutionId === i.institution.institutionId).map((d) => d.terms.title),
     };
@@ -86,4 +87,10 @@ export async function direct(ports: OrganizationPorts, access: Access, input: un
   const teams = await teamsAtWork(ports, access);
   if (teams.length === 0) throw new NoteRefused("No team is at work yet. Approve an organization and start it first.");
   return asked.data.op === "ask" ? { words: directionRequest(asked.data.direction, teams) } : { plan: readPlan(asked.data.direction, asked.data.answer, teams) };
+}
+
+/** One question about all of the person's teams: a direction to divide, or the other machines they work with. */
+export async function changeTogether(ports: OrganizationPorts, access: Access, body: unknown): Promise<object> {
+  const { op } = (body ?? {}) as { readonly op?: unknown };
+  return op === "ask" || op === "read" ? direct(ports, access, body) : changeCells(ports, access, body);
 }

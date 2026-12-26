@@ -9,6 +9,7 @@ import { oneComparison, type Institution, type Interaction } from "../../../doma
 import { MEASURES, type Compared, type Measure, type Scenario } from "../../../domain/organization/simulate.ts";
 import { ask, change, readWithAgent, type Listed, type OrganizationView } from "../organization/client.ts";
 import { AtWork } from "../organization/AtWork.tsx";
+import { Together } from "../organization/Together.tsx";
 import { Lanes } from "../organization/Lanes.tsx";
 import { documentId, resultName, slugOf, stepId } from "../organization/names.ts";
 import { firstScenario, shared, withAssumptions } from "../organization/scenario.ts";
@@ -55,7 +56,7 @@ export function Organization({ presenting }: Props): ReactNode {
       <Said said={said} />
       {list === null ? <p className="empty">Loading your organizations…</p> : making || list.length === 0
         ? <Create busy={busy} first={list.length === 0} onCancel={() => setMaking(false)} onCreate={async (body) => { if (await act(body)) { setMaking(false); setPlace("documents"); void refresh(); } }} />
-        : <><ul className="org-list">{list.map((o) => <li key={o.id}><button type="button" onClick={() => void go(o.id)} disabled={busy}><b>{o.title}</b><span>{o.approved ? "Approved" : "Being worked out"}{o.synthetic ? " · made-up example" : ""}{o.origin === "designed" ? " · does not exist yet" : ""}</span></button></li>)}</ul><button type="button" onClick={() => setMaking(true)}>Describe another organization</button></>}
+        : <><ul className="org-list">{list.map((o) => <li key={o.id}><button type="button" onClick={() => void go(o.id)} disabled={busy}><b>{o.title}</b><span>{o.approved ? "Approved" : "Being worked out"}{o.synthetic ? " · made-up example" : ""}{o.origin === "designed" ? " · does not exist yet" : ""}</span></button></li>)}</ul><button type="button" onClick={() => setMaking(true)}>Describe another organization</button>{list.some((o) => o.approved) && <Together say={setSaid} alive={() => alive.current} />}</>}
     </Frame>
   );
   const base = open.approved?.institution ?? (open.draft.compiled.state === "compiled" ? open.draft.compiled.institution : null);

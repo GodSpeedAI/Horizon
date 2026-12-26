@@ -9,6 +9,7 @@ import { claimTools, serveClaims } from "@godspeedai/cognate-realitytrace";
 import { artifactCell } from "./adapters/sea-forge-artifacts.ts";
 import { domainforgeCompiler, type OrganizationCompiler } from "./adapters/domainforge-cli.ts";
 import { MatterChanged, answerMatter, changeWork, readAttention, readWork } from "./capabilities/organization-work.ts";
+import { changeTogether } from "./capabilities/organization-direction.ts";
 import { changeOrganization, listOrganizations, readingRequest, readOrganization, type OrganizationPorts } from "./capabilities/organization.ts";
 import { LOCAL_ENVIRONMENT, configuredDeskRoots, serveDeskFiles } from "./desk/workspace-files.ts";
 import { reconcilePending } from "./capabilities/pending-reconcile.ts";
@@ -5076,6 +5077,11 @@ export async function createApplication(
           if (url.pathname === "/desk/organization/work" && request.method === "POST") {
             if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
             return unlessPresenting(deskJson(request, (body) => changeWork(organizationPorts(), organizationWorkshop(), body)));
+          }
+          // Every team at once: which could do what the person wants, and teams on other machines.
+          if (url.pathname === "/desk/organization/together" && request.method === "POST") {
+            if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
+            return unlessPresenting(deskJson(request, async (body) => ({ ...(await changeTogether(organizationPorts(), organizationWorkshop(), body)) })));
           }
           if (url.pathname === "/desk/claims" && request.method === "GET") {
             if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
