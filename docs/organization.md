@@ -35,6 +35,28 @@ The Organization view turns written procedures into a model you can approve, com
 - `research/`: an institute that does not exist yet, described from one capability. Tick **This organization does not exist yet**.
 - `godspeed/`: `records-from-github.ts` exports how a repository really delivers, to set beside the FDE procedure in GodSpeed's public SOP.
 
+## Teams that work by themselves
+
+A started organization is a team. Under **At work** you can give it a **standing responsibility**: what it looks after, what sets it off (a time, a new commit, a reported event, or another team finishing), how anyone can tell a case went well, and its limits. The limits are cases open at once, cases a day, AI tokens in all, shared resources, and an end date. You approve it once, with a code from the terminal. After that the team opens its own cases inside those limits. Between cases nothing runs and no AI is asked.
+
+What a team cannot settle itself comes to **Needs You**, with what is known and what a yes or no would do. An answer counts only for what you were shown. If it changed meanwhile, nothing is done and you are asked to look again. Trying a stopped case again keeps to the same limits.
+
+- **What do you want to happen?** Write it in your own words. Your Workbench agent drafts which team does what. Nothing starts until you give a team its part.
+- **Another team may hold a role.** That team then works the step as a case of its own, under its own rules. Your team gets the result and cannot settle it for them.
+- **Look for a simpler way** reads a team's finished cases and says where asking you made no difference. It finds a rule on some cases and tests it on the others. Its verdict is better, not better, or cannot tell. Adopting it is your decision.
+
+## A team on another machine
+
+Each machine runs its own Workbench and keeps its own records, people and rules. Workbench's guide [Connect two machines](https://github.com/GodSpeedAI/Cognate-Workbench/blob/main/docs/how-to/connect-two-machines.md) opens the door. Then, under **Teams on other machines**:
+
+1. On the machine that will do the work, invite the other one to one team. Set how many cases it may have open and how many a day, and until when. A code in the terminal confirms it.
+2. Paste the invitation on the machine that will ask. It works once, within the hour.
+3. Choose that team as the holder of a role.
+
+If the other machine cannot be reached, the step stays open and says so. It never counts as done or approved. Either side can end the arrangement at any time.
+
+`bun run organization:federation <Workbench checkout> --out <folder>` shows all of this with GodSpeed AI's four teams from `examples/organizations/godspeed-ai`, two Workbenches and a real browser. It stops both Workbenches in the middle of the work. Add `--model <address> --model-id <name>` to have AI experts do the work; without it, fixed checks stand in and the report says so.
+
 ## See one organization's whole life
 
 The Millbrook plant in `examples/organizations/plant` is the reference organization. One command takes it from its procedures to what its people did, with a real Horizon, Workbench, DomainForge and browser, and throwaway data:
