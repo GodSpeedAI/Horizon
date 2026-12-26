@@ -55,18 +55,22 @@ ${teams.map((t, n) => `${n}. ${t.title}. About: ${t.about || "not said"} Steps: 
 }
 
 const words = z.string().trim().min(1);
-const Draft = z.object({
-  parts: z.array(z.object({
-    team: z.number().int().min(0), kind: z.enum(["case", "duty"]), title: words.transform((t) => t.slice(0, 100)), text: words.max(2000), done_when: z.array(words.max(500)).max(12).default([]), because: z.string().max(600).default(""),
-    serves: z.object({ kind: z.enum(["policy", "measure", "step"]), name: words.max(200) }).nullish(), owner: z.string().max(100).nullish(), daily_at: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullish().catch(null),
-  })).max(20), nobody: z.array(z.string().max(500)).max(20).default([]),
+const several = z.preprocess((v) => (typeof v === "string" ? [v] : v ?? []), z.array(words.max(500)).max(20));
+const Draft = z.object({ parts: z.array(z.unknown()).max(20), nobody: several.catch([]) });
+/** Read one by one: a part that cannot be read is left out and named, and the others still count. */
+const Part = z.object({
+  team: z.coerce.number().int().min(0), kind: z.enum(["case", "duty"]), title: words.transform((t) => t.slice(0, 100)), text: words.max(2000), done_when: several, because: z.string().max(600).nullish().transform((t) => t ?? ""),
+  serves: z.object({ kind: z.enum(["policy", "measure", "step"]), name: words.max(200) }).nullish().catch(null), owner: z.string().max(100).nullish().catch(null), daily_at: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullish().catch(null),
 });
 /** Reads a draft against the teams it was made from. Nothing it claims is taken on its word. */
 export function readPlan(direction: string, raw: unknown, teams: readonly TeamAtWork[]): DirectionPlan {
   const read = Draft.safeParse(raw);
   if (!read.success) throw new NoteRefused("The agent's plan could not be read. Nothing was started. Ask again, or give a team its case yourself.");
   const dropped: string[] = [], parts: PlanPart[] = [];
-  for (const p of read.data.parts) {
+  for (const [n, raw] of read.data.parts.entries()) {
+    const part = Part.safeParse(raw);
+    if (!part.success) { dropped.push(`Part ${n + 1}: its ${[...new Set(part.error.issues.map((i) => String(i.path[0] ?? "form")))].join(", ").replaceAll("_", " ")} could not be read`); continue; }
+    const p = part.data;
     const team = teams[p.team], drop = (why: string): void => void dropped.push(`${p.title}: ${why}`);
     if (!team) { drop("it names a team that does not exist"); continue; }
     if (p.done_when.length === 0) { drop("it does not say how anyone can tell it is done"); continue; }

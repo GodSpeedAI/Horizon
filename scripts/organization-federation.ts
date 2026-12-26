@@ -257,12 +257,14 @@ try {
     await page.getByLabel("Say it in your own words").fill("The organization page of Horizon feels slow to open when there are many teams. I want to know why, and I want one small change proposed for it.");
     const t0 = Date.now(), read = page.waitForResponse((r) => r.url().endsWith("/desk/organization/together") && (r.request().postData() ?? "").includes('"op":"read"'), { timeout: 200_000 });
     await page.getByRole("button", { name: "Find who could do it" }).click();
-    const { plan } = (await (await read).json()) as { plan: DirectionPlan };
+    const got = await read, { plan } = (await got.json()) as { plan?: DirectionPlan };
+    result.draft = JSON.parse(got.request().postData() ?? "{}").answer;
+    if (!plan) tell("The model's plan could not be read, and the page said so. Nothing was started; the team is given its case by hand.");
     await picture("4-direction");
     result.direction = { ms: Date.now() - t0, plan };
     const mine = plan?.parts.findIndex((p) => p.kind === "case" && p.institution === running.product) ?? -1;
-    tell(`A model drafted, in ${((Date.now() - t0) / 1000).toFixed(0)} s, from the teams that really work:\n${plan.parts.map((p) => `- ${p.team}, ${p.kind}: ${p.title}`).join("\n") || "- nothing"}\n${plan.dropped.map((d) => `- left out: ${d}`).join("\n")}`);
-    if (mine >= 0) { given = plan.parts[mine]!.text; await page.getByRole("button", { name: "Give it to them" }).nth(plan.parts.slice(0, mine).filter((p) => p.kind === "case").length).click(); await page.getByText(/Given to GodSpeed AI product/).waitFor(); }
+    if (plan) tell(`A model drafted, in ${((Date.now() - t0) / 1000).toFixed(0)} s, from the teams that really work:\n${plan.parts.map((p) => `- ${p.team}, ${p.kind}: ${p.title}`).join("\n") || "- nothing"}\n${plan.dropped.map((d) => `- left out: ${d}`).join("\n")}`);
+    if (plan && mine >= 0) { given = plan.parts[mine]!.text; await page.getByRole("button", { name: "Give it to them" }).nth(plan.parts.slice(0, mine).filter((p) => p.kind === "case").length).click(); await page.getByText(/Given to GodSpeed AI product/).waitFor(); }
     else { tell("\nIt gave Product no case, so the case was written by hand."); await taken(post("/work", { op: "open", id: org.product!.id, institution: running.product, text: given, facts: { topic: "speed", size: 1 }, done_when: ["One cause is named", "One small change is proposed"] }), "open"); }
   } else await taken(post("/work", { op: "open", id: org.product!.id, institution: running.product, text: given, facts: { topic: "speed", size: 1 }, done_when: ["One cause is named", "One small change is proposed"] }), "open");
   const product = async () => (await workOf(org.product!.id)).institutions.find((i) => i.institution.institutionId === running.product)!.cases.at(-1)!;

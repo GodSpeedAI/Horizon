@@ -16,3 +16,8 @@ test("a plan keeps only what exists, once, and says what it left out", () => {
   expect(plan.nobody).toEqual(["Buy servers"]);
 });
 test("an answer that is no plan starts nothing", () => { for (const raw of [null, "ok", { parts: "all" }]) expect(() => readPlan("x", raw, teams)).toThrow("Nothing was started"); });
+test("one part that cannot be read is named and left out; the others still count", () => {
+  const plan = readPlan("Faster", { parts: [part({ done_when: "Under a second" }), part({ title: "", text: 3 }), "Product", part({ team: "1", title: "Watch it", because: null, serves: "speed" })], nobody: null }, teams);
+  expect(plan.parts.map((p) => [p.team, p.title, p.done_when])).toEqual([["Product", "Make it faster", ["Under a second"]], ["Operations", "Watch it", ["Under a second"]]]);
+  expect(plan.dropped).toEqual(["Part 2: its title, text could not be read", "Part 3: its form could not be read"]);
+});
