@@ -37,6 +37,8 @@ export interface Choice { readonly id: string; readonly label: string; readonly 
 export interface AttentionItem {
   readonly id: string; readonly kind: "step" | "stopped" | "paused" | "resource"; readonly at: string; readonly title: string; readonly asks: string; readonly because: string;
   readonly institutionId: string; readonly institution: string; readonly worldRef: string; readonly mandateId: string | null; readonly caseId: string | null; readonly step: string | null;
+  /** The role that is asked, and what is known about the case. */
+  readonly role?: string | null; readonly facts?: Readonly<Record<string, string | number | boolean>>;
   readonly choices: readonly Choice[]; readonly recommend: { readonly choice: string; readonly because: string } | null;
   readonly evidence: readonly { readonly step: string; readonly by: string; readonly verdict: "holds" | "fails" | null; readonly output: string; readonly assignmentId: string | null }[]; readonly digest: string;
 }

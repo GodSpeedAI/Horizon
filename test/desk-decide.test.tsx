@@ -355,6 +355,13 @@ const item = (worldRef: string, more: Partial<AttentionItem> = {}): AttentionIte
 const fromMatter = (over: Partial<AttentionItem> = {}): DecisionCardData => buildDecide({ inbox: { state: "not_configured" }, moves: [], caseApprovals: { kind: "none" }, holds: new Map(), matters: [item("w", over)] }).cards[0]!;
 
 describe("a matter from a working organization", () => {
+  test("says what is known about the case, and names nobody by a code", () => {
+    const card = fromMatter({ because: "Sam holds OperationsChecker", role: "OperationsChecker", facts: { used_percent: 46, severity: "low" }, evidence: [{ step: "inspect", by: "facts.present", verdict: "holds", output: "", assignmentId: null }, { step: "look", by: "cell:cell_1", verdict: null, output: "", assignmentId: null }], recommend: { choice: "holds", because: "facts.present checked it (inspect) and found that it holds" } });
+    expect(card.facts).toContain("What is known: used percent: 46, severity: low");
+    expect(card.facts).toContain("Why: Sam holds Operations Checker");
+    expect(card.organization!.evidence.map((e) => e.by)).toEqual(["a fixed check", "a team on another machine"]);
+    expect(card.organization!.recommend!.because).not.toContain("facts.present");
+  });
   test("shows each choice and what follows, the work behind it, and no advice unless there is some", () => {
     const card = fromMatter(), html = draw(withCards([card])), shown = text(html);
     for (const words of ["Institute", "Check the finding", "It holds up", "The case stops here", "Ada holds Skeptic", "The draft"]) expect(shown).toContain(words);

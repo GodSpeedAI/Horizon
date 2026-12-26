@@ -9,7 +9,7 @@
 .org-places button { border:0; background:none; border-radius:0; padding:.5rem .8rem; color:var(--cg-text-muted); border-bottom:2px solid transparent; white-space:nowrap; } .org-places button[aria-selected="true"] { color:var(--cg-text); border-bottom-color:var(--cg-accent); }
 .org-places i { font:600 .72rem/1 var(--cg-mono); margin-left:.4rem; padding:.15rem .35rem; border-radius:99px; background:var(--cg-surface-sunken); }
 .org-list { list-style:none; padding:0; display:grid; gap:.5rem; max-width:40rem; } .org-list button { width:100%; text-align:left; display:grid; gap:.15rem; padding:.7rem .9rem; } .org-list span { color:var(--cg-text-muted); font-size:.85rem; }
-.org-two { display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); gap:var(--org-gap) 2.25rem; align-items:start; margin-top:1.1rem; } .org-two > :only-child { grid-column:1 / -1; } .org-people td { white-space:normal; } .org-people td:last-child { white-space:nowrap; }
+.org-two { display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); gap:var(--org-gap) 2.25rem; align-items:start; margin-top:1.1rem; } .org-two > :only-child { grid-column:1 / -1; } .org-results .org-people td { white-space:normal; } .org-people td:last-child { white-space:nowrap; }
 .org-first { max-width:36rem; padding:1.5rem 0; }
 .org-create, .org-draw { display:grid; gap:.9rem; max-width:40rem; } .org-create > p, .org-draw > p { margin:0; } .org-create label, .org-draw label { display:grid; gap:.3rem; font-weight:600; font-size:.88rem; }
 .org-create input:not([type="checkbox"]):not([type="file"]), .org-create textarea, .org-draw input, .org-draw select { font:inherit; font-weight:400; width:100%; box-sizing:border-box; }
@@ -45,3 +45,5 @@
 .org-newcase input, .org-edit input:not([type="checkbox"]) { min-height:34px; padding:0 .6rem; border:1px solid var(--cg-border-strong); border-radius:8px; background:var(--cg-surface-raised); font:inherit; }
 .org-holders td:last-child { padding-right:2px; }
 .org-copies { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; margin:0 0 .9rem; }
+/* All teams at once, under the list of them. */
+.view > :is(.org-list, .org-draw, .org-machines) { max-width:820px; } .org-list ~ .org-draw, .org-machines { margin-top:1.75rem; } .org-machines form { display:grid; gap:.9rem; margin-top:1rem; } .org-machines label { display:grid; gap:.3rem; font-weight:600; font-size:.88rem; } .org-machines :is(input, select, textarea) { font:inherit; font-weight:400; width:100%; box-sizing:border-box; } .org-draw .org-told li { display:block; }

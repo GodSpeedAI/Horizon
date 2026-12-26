@@ -272,7 +272,10 @@ function humanStepCard(step: HumanStepInput): DecisionCardData {
  * has changed is refused, here and again by Workbench.
  */
 function organizationCard(item: AttentionItem): DecisionCardData {
-  const say = (sentence: string): string => inWords(sentence, [...new Set([...item.evidence.map((e) => e.step), ...(item.step ? [item.step] : [])])], []);
+  const say = (sentence: string): string => inWords(sentence, [...new Set([...item.evidence.map((e) => e.step), ...(item.step ? [item.step] : [])])], item.role ? [item.role] : []);
+  const known = Object.entries(item.facts ?? {}).map(([name, value]) => `${name.replace(/_/g, " ")}: ${value === true ? "yes" : value === false ? "no" : value}`);
+  // Who did it, for somebody who never saw how Workbench names its fixed checks and its teams.
+  const by = (name: string): string => (/^facts\.\w+$/.test(name) ? "a fixed check" : /^inst-/.test(name) ? "another team" : /^cell:/.test(name) ? "a team on another machine" : name);
   const choice = (c: AttentionItem["choices"][number] | undefined): ChoicePreview | null =>
     c === undefined ? null : { kind: "changes things", button: c.label, effects: [{ text: `${say(c.then)}.`, certainty: "follows from the rules" }], undo: "An answer cannot be taken back here.", next: say(c.then) };
   const answerable = item.choices.length === 2;
@@ -291,7 +294,7 @@ function organizationCard(item: AttentionItem): DecisionCardData {
     id: `organization:${item.id}`,
     kind: "organization",
     title: say(item.asks),
-    facts: [`Organization: ${item.institution}`, `${about}: ${item.title}`, `Why: ${say(item.because)}`],
+    facts: [`Organization: ${item.institution}`, `${about}: ${item.title}`, `Why: ${say(item.because)}`, ...(known.length ? [`What is known: ${known.join(", ")}`] : [])],
     requested_at: item.at,
     preview: preview(body),
     held: null,
@@ -299,8 +302,8 @@ function organizationCard(item: AttentionItem): DecisionCardData {
     reason_for_accept: false,
     organization: {
       choices: item.choices,
-      recommend: recommended ? { label: recommended.label, because: say(item.recommend!.because) } : null,
-      evidence: item.evidence,
+      recommend: recommended ? { label: recommended.label, because: say(item.recommend!.because.replace(/\b(?:facts\.\w+|inst-[\w-]+|cell:\w+)/g, by)) } : null,
+      evidence: item.evidence.map((e) => ({ ...e, by: by(e.by) })),
     },
   };
 }
