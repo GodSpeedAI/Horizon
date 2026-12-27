@@ -302,13 +302,15 @@ try {
   Object.assign(result, { improvement: { noticed: found.words, condition: found.plan.finding.condition, held_out: held, asked_before: first.asked, asked_after: second.asked, went_on_before: first.went_on, went_on_after: second.went_on, ms_before: first.ms, ms_after: second.ms, cases_each: 40, limits: found.limits } });
   tell(`Horizon noticed: “${found.words}” It drew the change from ${found.plan.split.found.length} cases and tested it on ${held.cases} others: ${held.person_steps} requests to a person before, ${held.still_asked} with it, ${held.missed_stops} of ${held.stops} refusals missed. Sam adopted it as version ${ops.approved!.version} with a code.\n\nThe same 40 invented measurements, before and after: Sam was asked **${first.asked}** times, then **${second.asked}**. Each time two refusals in a row had paused the responsibility, Sam also said to go on (${first.went_on} times, then ${second.went_on}). Every refusal was still asked for.`);
 
+  // Experts see the case and nothing else of this computer, so what is known has to be said. From scripts/standing-scale.ts in Workbench, 2026-12-27.
+  const MEASURED = "This is all that was measured; give it to whoever looks into it: to look for due work, Workbench takes 0.6 ms and 8 reads with 30 teams, 17 ms and 56 reads with 300, and 104 ms and 542 reads with 3,000. Reading Needs You takes 1 to 7 ms at every size. Nobody has timed the page itself.";
   if (!MODEL) tell("\nThe Experts' work in A, C, D and E was left out: no model was given. Fixed checks stood in for them.");
   if (LATE) tell("\nA, C, D, E and the settling were left out on request (`--late-only`)."); else {
   part(MODEL ? "A. One person says what they want" : "A. One person gives a team a case");
   let given = "Make the desk's organization page open faster: say what the likely cause is and the smallest change worth trying.";
   if (MODEL) {
     await visit("organization");
-    await page.locator("#org-want-words").fill("The organization page of Horizon feels slow to open when there are many teams. I want to know why, and I want one small change proposed for it.");
+    await page.locator("#org-want-words").fill("The organization page of Horizon feels slow to open when there are many teams. I want to know why, and I want one small change proposed for it. " + MEASURED);
     const t0 = Date.now(), read = page.waitForResponse((r) => r.url().endsWith("/desk/organization/together") && (r.request().postData() ?? "").includes('"op":"read"'), { timeout: 200_000 });
     await page.locator(".org-ask").getByRole("button", { name: "Go", exact: true }).click();
     // Words the desk can answer from what it already knows are answered with no model; the person then asks which team could.
@@ -381,7 +383,7 @@ try {
       writeFileSync(join(OUT, `${key}-stopped.json`), JSON.stringify({ at: new Date().toISOString(), refusals: [...refusals], attention: await seen("institution.attention"), duties: await seen("mandate.list"), changes: await seen("change.list"), improvement: await improvementCases().catch(String) }, null, 1)); }
     const model = calls.slice(from).filter((c) => c.ok).length;
     (result.journeys ??= {})[key] = { outcome, words, model_calls: model, seconds: Math.round((Date.now() - t0) / 1000) };
-    tell(`${words}\n\n**${outcome === "passed" ? (model ? "Passed" : "Passed, with no model in it") : "Failed"}.** ${model} model calls answered.`);
+    tell(`${words}\n\n**${outcome === "passed" ? "Passed" : "Failed"}.** ${model} model calls answered while it ran.`);
   };
 
   if (MODEL) await journey("G", "G. An agent proposes a change with evidence, and a person answers it", async () => {
@@ -399,7 +401,7 @@ try {
         }
         const cases = await improvementCases();
         return cases.length > before && cases.every((c) => c.status === "done" || c.status === "stopped") && !(await hq.items()).some((i) => i.kind === "stopped");
-      }, 420_000, 2000);
+      }, 1_500_000, 2000); // an Expert that looks at the records several times, on a model that takes most of a minute an answer
     }
     const listed = ((await hq.go("change.list")).changes ?? []) as Any[];
     result.changes = listed;
@@ -418,7 +420,7 @@ try {
     let item = await matter("conflict");
     if (item) {
       await answerOnScreen(item.institution, "accept", "8-clash", item.id);
-      return `An Expert reported it. The person was asked: “${item.asks}” (${item.because}) and answered “${item.choices[0]?.label}”.`;
+      return `An Expert reported it, in work it did before this part began. The person was asked: “${item.asks}” (${item.because}) and answered “${item.choices[0]?.label}”.`;
     }
     tell("No Expert reported a clash. What follows is one the products find by themselves, from what two responsibilities claim; no model is in it.");
     const confirmed = async (send: () => Promise<Reply>, what: string): Promise<void> => { const from = printed.length, first = await send(); if (first.ok) return; must(/onfirm/.test(first.message ?? ""), `${what}: ${first.message}`); await typeCode(from); await taken(send(), what); };
