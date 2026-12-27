@@ -98,6 +98,7 @@ const terms = z.object({
   limits: z.object({ open: whole(1, 5), perDay: whole(1, 200), tokens: whole(1000, 1_000_000_000) }).strict(),
   claims: z.array(z.object({ resource: resourceName, amount: whole(1, 1_000_000) }).strict()).max(8),
   priority: whole(0, 9), ends: ref, workspace: ref, start_now: z.boolean(),
+  /** Whether its Experts may read the teams, the duties and their own earlier cases. Left out: as it was. */ may_look: z.boolean().optional(),
 }).strict();
 export const WorkInput = z.discriminatedUnion("op", [
   z.object({ op: z.literal("propose"), ...at, bindings: z.array(z.object({ role, ...holder }).strict()).min(1).max(80) }).strict(),
@@ -281,7 +282,8 @@ export async function changeWork(ports: OrganizationPorts, access: Access, input
       if (!Number.isFinite(ends)) throw new NoteRefused("Say when this ends. Nothing was changed.");
       // A change must not quietly lose what this desk has no field for, least of all when a person has to be asked.
       const like = body.like ? ownDuty(body.like).terms : null, kept = like ? Object.fromEntries((["effects", "relies", "windows", "intervene", "endWhen", "allows"] as const).flatMap((k) => (like[k] === undefined || like[k] === null ? [] : [[k, like[k]]]))) : {};
-      await call(access, "mandate.propose", { ...which, ...kept, title: t.title, direction: t.direction, serves: t.serves, owner: t.owner, watches: t.watches, doneWhen: t.done_when, facts: like?.facts ?? {}, workspaceId: t.workspace, startNow: t.start_now, limits: { ...t.limits, ...(like?.limits.payment === undefined ? {} : { payment: like.limits.payment }) }, failuresBeforePause: like?.failuresBeforePause ?? 2, claims: t.claims, priority: t.priority, expiresAt: new Date(ends).toISOString() }, true);
+      const LOOK = "organization.overview", before = Array.isArray(kept.allows) ? (kept.allows as string[]) : [], allows = t.may_look === undefined ? before : [...before.filter((a) => a !== LOOK), ...(t.may_look ? [LOOK] : [])];
+      await call(access, "mandate.propose", { ...which, ...kept, ...(allows.length || before.length ? { allows } : {}), title: t.title, direction: t.direction, serves: t.serves, owner: t.owner, watches: t.watches, doneWhen: t.done_when, facts: like?.facts ?? {}, workspaceId: t.workspace, startNow: t.start_now, limits: { ...t.limits, ...(like?.limits.payment === undefined ? {} : { payment: like.limits.payment }) }, failuresBeforePause: like?.failuresBeforePause ?? 2, claims: t.claims, priority: t.priority, expiresAt: new Date(ends).toISOString() }, true);
       break;
     }
     case "start_duty": {

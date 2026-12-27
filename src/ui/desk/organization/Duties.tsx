@@ -104,6 +104,8 @@ function nearest(words: string, serves: readonly (readonly [string, string])[]):
 }
 const WENT_WELL = "What was asked for is written down, and someone else could check it";
 
+/** What lets a team's Experts read who does what, and their own earlier cases. */
+const LOOK = "organization.overview";
 function Propose({ organization, work, open, model, busy, teamName, holder, from, replaces, perDay, propose, cancel }: { readonly organization: string; readonly work: WorkView; readonly open: WorkingInstitution; readonly model: Model; readonly busy: boolean; readonly teamName: (id: string) => string; readonly holder: (role: string) => string; readonly from: Duty | null; readonly replaces: boolean; readonly perDay?: number; readonly propose: (terms: Record<string, unknown>, now: boolean) => Promise<void>; readonly cancel: () => void }): ReactNode {
   const people = (open.institution.revisions.at(-1)?.bindings ?? []).filter((b) => b.substrate === "person");
   const serves = useMemo(() => [...model.policies.map((p) => ["policy", p.name] as const), ...model.measures.map((m) => ["measure", m.name] as const), ...model.interactions.map((i) => ["step", i.id] as const)], [model]);
@@ -111,7 +113,7 @@ function Propose({ organization, work, open, model, busy, teamName, holder, from
   const [v, setV] = useState(() => ({ title: f?.title ?? "", direction: f?.direction ?? usedWords(organization), serves: f ? String(Math.max(0, serves.findIndex(([k, n]) => k === f.serves.kind && n === f.serves.name))) : "", owner: f?.owner ?? people[0]?.role ?? "",
     trigger: !first ? "" : first.kind === "repository" ? "folder" : first.kind === "calendar" ? (r!.kind === "weekly" ? "weekly" : "daily") : first.source.startsWith("institution:") ? "team" : "event", time: r && "time" in r ? r.time : "", weekday: "", minutes: first?.kind === "repository" ? String(first.everyMinutes) : "60",
     source: first?.kind === "event" && !first.source.startsWith("institution:") ? first.source : "", event: first?.kind === "event" ? first.type : "", team: first?.kind === "event" && first.source.startsWith("institution:") ? first.source.slice("institution:".length) : others[0]?.id ?? "", outcome: first?.kind === "event" && first.source.startsWith("institution:") ? first.type : "settled",
-    done: f?.doneWhen.join("\n") ?? "", open: String(f?.limits.open ?? 1), perDay: String(perDay ?? f?.limits.perDay ?? 5), tokens: String(f?.limits.tokens ?? 200_000), ends: from && Date.parse(from.expiresAt) > Date.now() + 86_400_000 ? from.expiresAt.slice(0, 10) : inDays(90), resource: f?.claims[0]?.resource ?? "", amount: String(f?.claims[0]?.amount ?? 1), priority: String(f?.priority ?? 0), workspace: f?.workspaceId ?? folders[0]?.id ?? "", now: false }));
+    done: f?.doneWhen.join("\n") ?? "", open: String(f?.limits.open ?? 1), perDay: String(perDay ?? f?.limits.perDay ?? 5), tokens: String(f?.limits.tokens ?? 200_000), ends: from && Date.parse(from.expiresAt) > Date.now() + 86_400_000 ? from.expiresAt.slice(0, 10) : inDays(90), resource: f?.claims[0]?.resource ?? "", amount: String(f?.claims[0]?.amount ?? 1), priority: String(f?.priority ?? 0), workspace: f?.workspaceId ?? folders[0]?.id ?? "", now: false, look: f?.allows?.includes(LOOK) ?? false }));
   const [start] = useState(() => v);
   const set = (name: keyof typeof v) => (e: { readonly target: { readonly value: string } }): void => { const value = e.target.value; setV((was) => ({ ...was, [name]: value })); };
   if (people.length === 0) return <p className="org-quiet">Someone has to answer for it: give a person one of the roles first. <button type="button" onClick={cancel}>Cancel</button></p>;
@@ -127,14 +129,14 @@ function Propose({ organization, work, open, model, busy, teamName, holder, from
   // One that has more than this form can show keeps the rest: only the first trigger and the first need are changed here.
   const watches = [keptWatch(first, start, v, watch), ...(f?.watches.slice(1) ?? [])], claims = [...(v.resource.trim() ? [{ resource: v.resource.trim(), amount: Number(v.amount) }] : []), ...(f?.claims.slice(1) ?? [])];
   const [kind, called] = serves[at] ?? serves[0]!, limits = { open: Number(v.open), perDay: Number(v.perDay), tokens: Number(v.tokens) }, ready = v.direction.trim() !== "" && title !== "" && (trigger !== "event" || (v.source.trim() !== "" && v.event.trim() !== ""));
-  const terms: Terms = { title, direction: v.direction.trim(), serves: { kind: kind as "policy", name: called }, owner: v.owner, watches, doneWhen: done, facts: f?.facts ?? {}, workspaceId: v.workspace, startNow: v.now, limits, failuresBeforePause: f?.failuresBeforePause ?? 2, claims, priority: Number(v.priority), expiresAt: keptEnd(from?.expiresAt, v.ends) };
+  const terms: Terms = { title, direction: v.direction.trim(), serves: { kind: kind as "policy", name: called }, owner: v.owner, watches, doneWhen: done, facts: f?.facts ?? {}, workspaceId: v.workspace, startNow: v.now, limits, failuresBeforePause: f?.failuresBeforePause ?? 2, claims, priority: Number(v.priority), expiresAt: keptEnd(from?.expiresAt, v.ends), allows: [...(replaces ? f?.allows ?? [] : []).filter((a) => a !== LOOK), ...(v.look ? [LOOK] : [])] };
   const name = "[A-Za-z0-9][A-Za-z0-9_.:\\/\\-]*";
   const number = (label: string, field: "open" | "perDay" | "tokens" | "priority" | "minutes" | "amount", min: number, max: number): ReactNode => <label>{label}<input type="number" required min={min} max={max} value={v[field]} onChange={set(field)} /></label>;
   return (
     <form className="org-draw org-new" aria-label={replaces ? `Change ${title}` : "New standing responsibility"} onSubmit={(e) => {
       e.preventDefault();
       const now = ((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value !== "later";
-      void propose({ title, direction: terms.direction, serves: { kind, name: called }, owner: v.owner, watches, done_when: done, limits, claims, priority: terms.priority, ends: terms.expiresAt, workspace: v.workspace, start_now: v.now }, now && !replaces);
+      void propose({ title, direction: terms.direction, serves: { kind, name: called }, owner: v.owner, watches, done_when: done, limits, claims, priority: terms.priority, ends: terms.expiresAt, workspace: v.workspace, start_now: v.now, may_look: v.look }, now && !replaces);
     }}>
       <h3>{replaces ? "Change it" : "What should be looked after?"}</h3>
       <label>{replaces ? "What it looks after" : "Say it in your own words, with when it should happen"}<textarea autoFocus required rows={3} maxLength={2000} value={v.direction} onChange={set("direction")} placeholder="Every Monday look at the open defects and name the three that hurt customers most." /></label>
@@ -159,9 +161,10 @@ function Propose({ organization, work, open, model, busy, teamName, holder, from
         <label>Shared resource it needs, if any<input maxLength={120} pattern={name} title="One word, with no spaces" value={v.resource} onChange={set("resource")} /></label>
         {v.resource.trim() !== "" && number("How much of it", "amount", 1, 1_000_000)}
         {number("Priority (9 goes first)", "priority", 0, 9)}
+        <label className="org-check"><input type="checkbox" checked={v.look} onChange={(e) => setV({ ...v, look: e.target.checked })} /> Its Experts may look at the organization and their earlier cases. They need this to suggest a change</label>
         {!replaces && <label className="org-check"><input type="checkbox" checked={v.now} onChange={(e) => setV({ ...v, now: e.target.checked })} /> Open a first case as soon as it starts</label>}
       </div></details>
-      {!replaces && f && (f.intervene || f.endWhen || f.allows?.length || f.limits.payment) && <p className="org-quiet">What it could pay, when it asked you first and what it could do without asking are not taken over from the one that ended.</p>}
+      {!replaces && f && (f.intervene || f.endWhen || f.allows?.some((a) => a !== LOOK) || f.limits.payment) && <p className="org-quiet">What it could pay, when it asked you first and what it could do without asking are not taken over from the one that ended.</p>}
       <p className="org-actions">{replaces ? <button type="submit" className="primary" disabled={busy || !ready}>Write the change down</button> : <><button type="submit" className="primary" value="now" disabled={busy || !ready}>Start it</button><button type="submit" value="later" disabled={busy || !ready}>Keep it as a proposal</button></>}<button type="button" onClick={cancel}>Cancel</button></p>
     </form>
   );

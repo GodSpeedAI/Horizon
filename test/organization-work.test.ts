@@ -221,6 +221,14 @@ describe("standing responsibilities", () => {
     } finally { s.clean(); }
   });
 
+  test("a person may let its Experts look at earlier cases, and take that back", async () => {
+    const { s, o, w } = await working_();
+    try {
+      for (const may_look of [true, false]) await changeWork(s.ports, w.access, { op: "duty", id: o.id, institution: "i-1", terms: { ...terms, may_look } });
+      expect(w.asked.filter((a) => a.capability === "mandate.propose").map((a) => (a.input as { allows?: string[] }).allows)).toEqual([["organization.overview"], undefined]);
+    } finally { s.clean(); }
+  });
+
   test("starting and allowing more wait for the person; what is not this copy's is refused", async () => {
     const { s, o, w } = await working_();
     try {
