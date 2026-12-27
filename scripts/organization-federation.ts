@@ -85,7 +85,8 @@ class Cell {
     const at = join(root, this.name), sf = join(at, "sf"), socket = join(at, "sf.sock"), data = join(at, "rt-data"), state = join(at, "rt-state");
     for (const d of [join(sf, "worlds"), data, state]) mkdirSync(d, { recursive: true, mode: 0o700 });
     copyFileSync(join(WORKBENCH, ".sea/interaction/interaction-model.sea"), join(sf, "worlds/interaction-model.sea"));
-    const world = spawnSync(DOMAINFORGE, ["envelope", "--emit", "cep", "--world-name", "workbench", "interaction-model.sea"], { cwd: join(sf, "worlds"), encoding: "utf8" });
+    // The DomainForge that agrees with this SEA-Forge about world references, which may be another than the one that reads organizations.
+    const world = spawnSync(process.env.DOMAINFORGE_BIN || DOMAINFORGE, ["envelope", "--emit", "cep", "--world-name", "workbench", "interaction-model.sea"], { cwd: join(sf, "worlds"), encoding: "utf8" });
     must(world.status === 0, `no world reference: ${world.stderr?.slice(0, 300)}`);
     this.allow([]);
     const uid = process.getuid!();
@@ -158,10 +159,10 @@ try {
   const visit = async (view: string): Promise<void> => { await page.reload(); await page.locator(".desk").waitFor(); await page.locator(`[data-view="${view}"]`).click(); };
   let clicks = 0;
   /** Answers one matter as a person does: open Needs You, read the card, choose, look at the preview, confirm. */
-  /** Answers the first card of this organization, or the card of one matter. The organization's name is on its own line of the card; other words may be on every card. */
+  /** Answers the first card of this organization, or the card of one matter. The team is named in the line above the question. */
   const answerOnScreen = async (organization: string, choice: "accept" | "reject", name?: string, matter?: string): Promise<void> => {
     await visit("decide");
-    const card = matter ? page.locator(`[data-card-id="organization:${matter}"]`) : page.locator('[data-kind="organization"]').filter({ has: page.getByText(`Organization: ${organization}`, { exact: true }) }).first();
+    const card = matter ? page.locator(`[data-card-id="organization:${matter}"]`) : page.locator('[data-kind="organization"]').filter({ has: page.locator(".card-flag", { hasText: organization }) }).first();
     await card.waitFor();
     if (name) await picture(name);
     const id = await card.getAttribute("data-card-id");
