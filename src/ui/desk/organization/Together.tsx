@@ -69,6 +69,8 @@ export function Ask({ say, view, waiting, toNeeds, describe }: { readonly say: S
     setBusy("starting"); say(null);
     if (p.kind === "case") {
       const a = await changeWork({ op: "open", ...at, text: p.text, facts: {}, done_when: p.done_when });
+      // Another request took this one's place on the page. The case was still given, and that is said.
+      if (!still()) { if (alive.current && a.ok) say({ tone: "ok", words: `Given to ${p.team}.` }); return; }
       setBusy("");
       if (!a.ok) say({ tone: tone(a.message), words: a.message }); else put({ done: { ...done, [n]: { words: `Given to ${p.team}.`, team: p.organization } } });
       return;

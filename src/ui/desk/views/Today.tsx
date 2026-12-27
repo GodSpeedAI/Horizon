@@ -1,6 +1,6 @@
 /** @jsxImportSource react */
 /** Today (design 6.3): the day's notes and activity in time order, each source named, and an empty day that says why. */
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { newCount, shownCount, type Action, type UiState } from "../attention.ts";
 import { activityReason, dayLabel, emptyDayReason, timeLabel, type DeskState } from "../model.ts";
 import { NoteCard, type OpenLink } from "../NoteEditor.tsx";
@@ -17,6 +17,17 @@ export interface ViewProps {
   readonly onLink: OpenLink;
   /** Generated static-html apps to show in this view (#146). */
   readonly apps?: readonly SandboxedAppProps[];
+}
+
+/**
+ * Somebody whose teams already wait for an answer is past the first day: what is left to set up is there, and out of the way.
+ * That is decided once, when the page opens, so nothing typed here is lost or folded away when the count changes.
+ */
+function Setup({ wizard, waiting }: { readonly wizard: Parameters<typeof SetupWizard>[0]["wizard"]; readonly waiting: number }): ReactNode {
+  const [folded] = useState(waiting > 0 && wizard.error === null);
+  return folded
+    ? <details className="getting-started"><summary>Finish setting up this desk ({wizard.steps.filter((s) => !s.done).length} left)</summary><SetupWizard wizard={wizard} /></details>
+    : <SetupWizard wizard={wizard} />;
 }
 
 export function Today({ ui, data, dispatch, onLink, apps }: ViewProps): ReactNode {
@@ -51,10 +62,7 @@ export function Today({ ui, data, dispatch, onLink, apps }: ViewProps): ReactNod
       </p>
       {data.home.receipt !== null ? <Receipt receipt={data.home.receipt} dispatch={dispatch} /> : null}
       {data.home.wizard?.visible === true
-        ? // Somebody whose teams already wait for an answer is past the first day. What is left to set up is there, and out of the way.
-          data.status.waiting > 0 && data.home.wizard.error === null
-          ? <details className="getting-started"><summary>Finish setting up this desk ({data.home.wizard.steps.filter((s) => !s.done).length} left)</summary><SetupWizard wizard={data.home.wizard} /></details>
-          : <SetupWizard wizard={data.home.wizard} />
+        ? <Setup wizard={data.home.wizard} waiting={data.status.waiting} />
         : null}
       {data.home.onboarding.visible && data.home.wizard?.visible !== true ? <GettingStarted home={data.home} firstMove={ui.firstMove} /> : null}
       {stepsOfferCase(data.home) ? null : (

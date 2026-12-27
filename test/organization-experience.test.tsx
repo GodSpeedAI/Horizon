@@ -153,6 +153,11 @@ describe("the overview", () => {
     expect(html.match(/data-team=/g)?.length).toBe(3);
     for (const none of ["type=\"search\"", "org-group", "org-ties"]) expect(html).not.toContain(none);
   });
+  test("a team that waits says what it asks, and another team's question is not put under it", () => {
+    const view = teams(3), name = view.teams[0]!.title;
+    const words = text(renderToStaticMarkup(<Teams view={view} toNeeds={() => undefined} waiting={[{ card: "a", title: "Does the work hold up?", team: name }, { card: "b", title: "Somebody else's", team: "Not here" }]} />));
+    expect(words).toContain("Asks you: Does the work hold up?"); expect(words).not.toContain("Somebody else's");
+  });
   test("three thousand are groups with their sums, not three thousand lines", () => {
     const html = renderToStaticMarkup(<Teams view={teams(3000)} />), words = text(html);
     expect(html.match(/data-team=/g)!.length).toBeLessThanOrEqual(30);

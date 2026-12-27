@@ -99,7 +99,7 @@ export function Organization({ presenting, waiting = NONE, toNeeds = () => undef
           {view.teams.some((t) => t.state !== "draft") && <Ask say={setSaid} view={view} waiting={waiting} toNeeds={toNeeds} describe={(words) => setMaking(words)} />}
           {lost && <div className="org-lost" role="alert"><p>{lost} What is shown is from before.</p><p className="org-actions"><button type="button" onClick={() => void refresh()}>Try again</button></p></div>}
           {!view.connected && view.words && <div className="org-lost" role="alert"><p>{view.words} What your teams are doing cannot be shown until it answers. Nothing you set up is lost.</p><p className="org-actions"><button type="button" onClick={() => void refresh()}>Try again</button></p></div>}
-          <Teams view={view} />
+          <Teams view={view} waiting={waiting} toNeeds={toNeeds} />
           <BlockGuard><Ties view={view} toNeeds={toNeeds} /></BlockGuard>
           <p className="org-actions org-foot"><button type="button" onClick={() => setMaking("")}>Describe another team</button></p>
           {view.teams.some((t) => t.institution) && <BlockGuard><Machinery say={setSaid} /></BlockGuard>}
