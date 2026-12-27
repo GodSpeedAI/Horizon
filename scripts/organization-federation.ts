@@ -299,7 +299,10 @@ try {
     await visit("organization");
     await page.locator("#org-want-words").fill("The organization page of Horizon feels slow to open when there are many teams. I want to know why, and I want one small change proposed for it.");
     const t0 = Date.now(), read = page.waitForResponse((r) => r.url().endsWith("/desk/organization/together") && (r.request().postData() ?? "").includes('"op":"read"'), { timeout: 200_000 });
-    await page.getByRole("button", { name: "Find who could do it" }).click();
+    await page.locator(".org-ask").getByRole("button", { name: "Go", exact: true }).click();
+    // Words the desk can answer from what it already knows are answered with no model; the person then asks which team could.
+    const elsewise = page.getByRole("button", { name: /Ask which team could/ });
+    if (await elsewise.waitFor({ timeout: 3000 }).then(() => true, () => false)) await elsewise.click();
     const got = await read, { plan } = (await got.json()) as { plan?: DirectionPlan };
     result.draft = JSON.parse(got.request().postData() ?? "{}").answer;
     if (!plan) tell("The model's plan could not be read, and the page said so. Nothing was started; the team is given its case by hand.");
