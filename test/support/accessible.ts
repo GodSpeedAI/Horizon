@@ -31,7 +31,8 @@ export async function faults(page: Page, within: string): Promise<readonly Fault
       if (ratio < (large ? 3 : 4.5) - 0.01) found.push({ rule: "contrast", what: `${ratio.toFixed(2)} ${say(e)}` });
     }
     for (const e of root.querySelectorAll("button, select, input:not([type=checkbox]):not([type=radio]):not([type=file]), summary")) if (shown(e) && e.getBoundingClientRect().height < 23.5) found.push({ rule: "too small", what: `${Math.round(e.getBoundingClientRect().height)} px ${say(e)}` });
-    if (document.documentElement.scrollWidth > innerWidth + 1) found.push({ rule: "too wide", what: `${document.documentElement.scrollWidth} in ${innerWidth}` });
+    // A view scrolls by itself, so it can be too wide while the page is not.
+    for (const box of [document.documentElement, root]) if (box.scrollWidth > box.clientWidth + 1) { found.push({ rule: "too wide", what: `${box.scrollWidth} in ${box.clientWidth}` }); break; }
     return found as never;
   }, within);
 }

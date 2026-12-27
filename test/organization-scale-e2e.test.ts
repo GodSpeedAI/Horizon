@@ -41,6 +41,7 @@ function standIn(count: number, needing: number) {
     if (capability === "institution.attention") return { items: state.changed ? state.items.map((i) => ({ ...i, digest: "newer" })) : state.items };
     if (capability === "institution.answer") { state.answered.push(String(input.item)); state.items = state.items.filter((i) => i.id !== input.item); return {}; }
     if (capability === "mandate.manage") { const d = state.duties.find((x) => x.mandateId === input.mandateId)!; Object.assign(d, input.action === "pause" ? { status: "paused", state: "paused", paused: { why: "person", words: "you asked for it", at: ago(0) } } : { status: "active", state: "dormant", paused: null }); return {}; }
+    if (capability === "change.list") return { changes: [] };
     if (capability === "cell.list") return { mayAskUs: [], weMayAsk: [] };
     return {};
   } };
@@ -129,7 +130,7 @@ describe.skipIf(binary === null)("the organization in the browser", () => {
         for (const f of await unseenFocus(page, within)) wrong.push(`${screen}: ${f.rule}: ${f.what}`);
       };
       await nav(page, "organization").click(); await page.locator("[data-sum]").waitFor(); await look("all teams", ".org");
-      expect(await page.locator("input[type=search], .org-group").count()).toBe(0);
+      expect(await page.locator(".org input[type=search], .org-group").count()).toBe(0);
       // By keyboard alone: into the first team, open its responsibility, try what a pause would do, and back.
       const reach = async (what: string): Promise<void> => { for (let n = 0; n < 80; n++) { if (await page.evaluate((w) => document.activeElement?.matches(w) === true, what)) return; await page.keyboard.press("Tab"); } throw new Error(`the keyboard does not reach ${what}`); };
       await page.locator("#org-want-words").focus(); await reach(".org-open"); await page.keyboard.press("Enter"); await page.locator("#org-duties").waitFor(); await look("a team", ".org");
@@ -140,7 +141,8 @@ describe.skipIf(binary === null)("the organization in the browser", () => {
       await page.locator('.decision-card [data-choice="accept"]').first().click(); await page.locator(".preview").waitFor(); await look("an answer before it is given", '[data-view-id="decide"]'); await page.keyboard.press("Escape");
       expect(wrong).toEqual([]);
       // The same checks on a screen broken on purpose.
-      await page.evaluate(() => { const at = document.querySelector('[data-view-id="decide"]')!; at.insertAdjacentHTML("beforeend", '<button id="decide-h"></button><h2>Fine</h2><h4>Skips one</h4><p style="color:#bbb;background:#fff">Too faint</p><button style="height:12px;min-height:0;padding:0;outline:none;box-shadow:none">Small</button><div style="width:3000px;height:1px">wide</div>'); });
+      // Styled from script: the desk forbids a page its own style attributes, so those would break nothing.
+      await page.evaluate(() => { const at = document.querySelector('[data-view-id="decide"]')!; at.insertAdjacentHTML("beforeend", '<button id="decide-h"></button><h2>Fine</h2><h4>Skips one</h4><p>Too faint</p><button>Small</button><div>wide</div>'); const [faint, small, wide] = [...at.children].slice(-3) as HTMLElement[]; Object.assign(faint!.style, { color: "#bbb", background: "#fff" }); Object.assign(small!.style, { height: "12px", minHeight: "0", padding: "0", outline: "none", boxShadow: "none" }); Object.assign(wide!.style, { width: "3000px", height: "1px" }); });
       expect([...new Set((await faults(page, '[data-view-id="decide"]')).map((f) => f.rule))].sort()).toEqual(["contrast", "duplicate id", "heading order", "name", "too small", "too wide"]);
     } finally { await d.clean(); }
   }, 115_000);
@@ -161,7 +163,8 @@ describe.skipIf(binary === null)("the organization in the browser", () => {
       await page.reload(); await nav(page, "decide").click(); const stopped = page.locator(".decision-card", { hasText: "Work that stopped" }).first(); await stopped.locator("[data-to-work]").click(); await page.locator(".org-case[open]").waitFor(); expect(await page.locator(".org-yours").first().textContent()).toContain("This stopped. It can be tried again or left."); await page.getByRole("button", { name: "Back to Needs You" }).click(); await stopped.waitFor();
       await stopped.locator('[data-choice="accept"]').click(); await page.locator("[data-confirm]").click(); await page.waitForFunction(() => document.querySelector("[data-decide-note]") !== null); expect(d.bench.answered.length).toBe(1);
       // 4. No AI worker can draft: the words stay, and there is a way without one.
-      await nav(page, "organization").click(); await page.locator("#org-want-words").fill("Keep our repositories healthy"); await page.getByRole("button", { name: "Go", exact: true }).click(); const none = page.locator(".org-ask [role=alert]"); await none.waitFor({ timeout: 40_000 }); expect(await page.locator("#org-want-words").inputValue()).toBe("Keep our repositories healthy"); await none.getByRole("button", { name: /^Write it down for/ }).first().click(); await page.locator(".org-reads").waitFor(); expect(await page.locator(".org-new textarea").first().inputValue()).toBe("Keep our repositories healthy");
+      // The way there led to one team, and it is where the person still is.
+      await nav(page, "organization").click(); await page.getByRole("button", { name: "All teams" }).click(); await page.locator("#org-want-words").fill("Keep our repositories healthy"); await page.getByRole("button", { name: "Go", exact: true }).click(); const none = page.locator(".org-ask [role=alert]"); await none.waitFor({ timeout: 40_000 }); expect(await page.locator("#org-want-words").inputValue()).toBe("Keep our repositories healthy"); await none.getByRole("button", { name: /^Write it down for/ }).first().click(); await page.locator(".org-reads").waitFor(); expect(await page.locator(".org-new textarea").first().inputValue()).toBe("Keep our repositories healthy");
       // 5. A code that nobody types: said at once, and it can be left.
       await page.getByRole("button", { name: "Cancel" }).click(); await page.getByRole("button", { name: "All teams" }).click(); await page.locator(".org-teams .link", { hasText: "Look after area 1.0" }).click(); await page.locator(".org-duty[open]").first().waitFor();
       // 6. Horizon itself cannot be reached: a press says so and changes nothing.

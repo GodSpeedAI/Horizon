@@ -23,7 +23,7 @@ export const OUT_OF_DATE = "Preview out of date";
 
 /** Why Confirm is off, or null when it can be pressed. Every switched-off control says why. */
 export function confirmOffReason(card: DecisionCardData, decision: OpenDecision): string | null {
-  if (card.preview.code !== decision.code) return `${OUT_OF_DATE}: what this shows changed while you were looking. Refresh to see the new preview.`;
+  if (card.preview.code !== decision.code) return `${OUT_OF_DATE}: what this shows has changed while you were looking. Refresh to see the new preview.`;
   if (card.held !== null) return "This card is on hold. Release the hold first.";
   const choice = chosen(card, decision);
   if (choice === null) return card.blocked ?? "This choice is not available for this card.";
@@ -120,7 +120,7 @@ export function Preview({ card, decision, onReason, onConfirm, onCancel, onRefre
       </h3>
       {stale ? (
         <p role="alert" className="error" data-out-of-date>
-          {OUT_OF_DATE}. What this shows changed while you were looking, so nothing here will be applied.{" "}
+          {OUT_OF_DATE}. What this shows has changed while you were looking, so nothing here will be applied.{" "}
           <button type="button" onClick={onRefresh} data-autofocus>
             Refresh the preview
           </button>

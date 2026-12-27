@@ -2738,13 +2738,13 @@ export async function createApplication(
     if (!refusalCheck.ok) return refuse(503, "unavailable", refusalCheck.message);
     if (refusalCheck.refusal !== null) return refuse(403, "refused", refusalWords(refusalCheck.refusal));
     if (card.held !== null) return refuse(409, "held", "This one is on hold. Release the hold first.");
-    if (input.preview_code !== card.preview.code) return refuse(409, "preview_out_of_date", "Preview out of date. What this decision shows changed while you were looking. Nothing was done. Look at the new preview and decide again.");
+    if (input.preview_code !== card.preview.code) return refuse(409, "preview_out_of_date", "Preview out of date. What this decision shows has changed while you were looking. Nothing was done. Look at the new preview and decide again.");
     // The case pins are part of what was proved: a human step whose submitted records do not
     // exactly match the server preview (by ref and digest) must not open a proof it can never
     // redeem. A lesson's empty record list stays valid.
     const submittedRecords = input.records.map((record) => ({ ref: record.ref, expected_digest: record.expected_digest }));
     if (operation === "device.case.task.complete" && JSON.stringify(submittedRecords) !== JSON.stringify(card.preview.records)) {
-      return refuse(409, "preview_out_of_date", "Preview out of date. What this decision shows changed while you were looking. Nothing was done. Look at the new preview and decide again.");
+      return refuse(409, "preview_out_of_date", "Preview out of date. What this decision shows has changed while you were looking. Nothing was done. Look at the new preview and decide again.");
     }
     if (card.blocked !== null) return refuse(409, "blocked", card.blocked);
     const needsReason = operation === "device.case.task.complete" || (input.choice === "accept" && card.reason_for_accept);
@@ -2843,10 +2843,10 @@ export async function createApplication(
         } as unknown as DecisionCardData);
       if (found !== undefined) {
         if (resolveDispatchedOperation(identityCatalogOf(), "POST /m/api/decide/start", request.choice, deskCardKind(card)) !== operation) {
-          return done(false, 409, "preview_out_of_date", "Preview out of date. What this decision shows changed while you were looking. Nothing was done. Look at the new preview and decide again.", operation);
+          return done(false, 409, "preview_out_of_date", "Preview out of date. What this decision shows has changed while you were looking. Nothing was done. Look at the new preview and decide again.", operation);
         }
         if (card.held !== null) return done(false, 409, "held", "This one is on hold. Release the hold first.", operation);
-        if (request.preview_code !== card.preview.code) return done(false, 409, "preview_out_of_date", "Preview out of date. What this decision shows changed while you were looking. Nothing was done. Look at the new preview and decide again.", operation);
+        if (request.preview_code !== card.preview.code) return done(false, 409, "preview_out_of_date", "Preview out of date. What this decision shows has changed while you were looking. Nothing was done. Look at the new preview and decide again.", operation);
         if (card.blocked !== null) return done(false, 409, "blocked", card.blocked, operation);
       }
       const effect = await executeDecideEffect({
@@ -2973,7 +2973,7 @@ export async function createApplication(
     const sameRecords = JSON.stringify(sentRecords) === JSON.stringify(card.preview.records);
     // The case keeper judges its own versions: for its approvals, what the operator saw is what gets sent to it.
     const keeperJudges = card.kind === "case_task" && (choice === "accept" || choice === "reject");
-    if (previewCode !== card.preview.code && !(keeperJudges && !sameRecords)) return fail(409, "preview_out_of_date", "Preview out of date. What this decision shows changed while you were looking. Nothing was done. Look at the new preview and decide again.");
+    if (previewCode !== card.preview.code && !(keeperJudges && !sameRecords)) return fail(409, "preview_out_of_date", "Preview out of date. What this decision shows has changed while you were looking. Nothing was done. Look at the new preview and decide again.");
     const needsReason = choice === "hold" || (choice === "accept" && card.reason_for_accept);
     const reasonCheck = checkReason(body.reason);
     if (needsReason && !reasonCheck.ok) return fail(400, "reason_needed", reasonCheck.message);

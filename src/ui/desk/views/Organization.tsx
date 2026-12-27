@@ -62,11 +62,12 @@ export function Organization({ presenting, waiting = NONE, toNeeds = () => undef
   const key = depthKey({ team, part: place }), there = team === null ? view !== null : open !== null, sent = Boolean(at.duty || at.case);
   useEffect(() => {
     if (!there || !page.current) return;
-    const box = scroller(page.current), keep = (): void => keepDepth(key, box.scrollTop);
+    // Which box scrolls is asked at each scroll: a page that opens short has none yet.
+    const keep = (): void => keepDepth(key, scroller(page.current).scrollTop);
     const back = sent && at.from === "decide" ? null : setTimeout(() => { if (depthOf(key) > 0 || team !== null) scroller(page.current).scrollTo({ top: depthOf(key) }); }, team === null ? 0 : 60);
-    const target: HTMLElement | Document = box === document.documentElement ? document : box;
-    const on = setTimeout(() => target.addEventListener("scroll", keep, { passive: true }), 250);
-    return () => { if (back) clearTimeout(back); clearTimeout(on); target.removeEventListener("scroll", keep); };
+    // What was scrolled before this began to listen is kept too.
+    const on = setTimeout(() => { keep(); document.addEventListener("scroll", keep, { capture: true, passive: true }); }, 250);
+    return () => { if (back) clearTimeout(back); clearTimeout(on); document.removeEventListener("scroll", keep, { capture: true }); };
   }, [key, there]);
   const act: Act = async (body, done) => {
     setBusy(true); setSaid(null);
