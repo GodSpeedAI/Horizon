@@ -49,12 +49,12 @@ type Row = readonly [string, ReactNode];
 export function Promised({ terms: t, owner, teamName, more = [] }: { readonly terms: Partial<Terms>; readonly owner?: string | undefined; readonly teamName: (id: string) => string; readonly more?: readonly Row[] }): ReactNode {
   const rows: Row[] = [
     ...(t.direction ? [["Looks after", t.direction] as const] : []),
-    ...(t.watches?.length ? [["Starts a case when", t.watches.map((w) => watchWords(w, teamName)).join("; ")] as const] : []),
-    ...(t.doneWhen?.length ? [["Went well when", t.doneWhen.join("; ")] as const] : []),
+    ...(Array.isArray(t.watches) && t.watches.every((w) => typeof w === "object") && t.watches.length ? [["Starts a case when", t.watches.map((w) => watchWords(w, teamName)).join("; ")] as const] : []),
+    ...(Array.isArray(t.doneWhen) && t.doneWhen.length ? [["Went well when", t.doneWhen.join("; ")] as const] : []),
     ...(t.owner ? [["Answers for it", owner ?? personName(t.owner)] as const] : []),
-    ...(t.limits ? [["Limits", `${limitWords({ limits: t.limits })}${t.expiresAt ? `, until ${day(t.expiresAt)}` : ""}${t.failuresBeforePause ? `. It pauses itself after ${t.failuresBeforePause} that go wrong` : ""}`] as const] : []),
+    ...(t.limits?.open && t.limits.perDay ? [["Limits", `${limitWords({ limits: t.limits })}${t.expiresAt ? `, until ${day(t.expiresAt)}` : ""}${t.failuresBeforePause ? `. It pauses itself after ${t.failuresBeforePause} that go wrong` : ""}`] as const] : []),
     ...(t.serves ? [["Serves", readable(t.serves.name)] as const] : []),
-    ...(t.claims?.length ? [["Needs", t.claims.map((c) => `${c.amount} of ${spoken(c.resource)}`).join(", ")] as const] : []),
+    ...(Array.isArray(t.claims) && t.claims.length ? [["Needs", t.claims.map((c) => `${c.amount} of ${spoken(c.resource)}`).join(", ")] as const] : []),
     ...more,
   ];
   return <dl className="org-promise">{rows.map(([name, words]) => <div key={name}><dt>{name}</dt><dd>{words}</dd></div>)}</dl>;
@@ -70,8 +70,10 @@ export function differences(was: Terms, now: Terms, teamName: (id: string) => st
 const LOOKED: readonly (readonly [keyof NonNullable<Change["answers"]>, string])[] = [["coveredBy", "Is it looked after already?"], ["teamsAble", "Which teams could do it?"], ["temporaryEnough", "Would a team for a while be enough?"], ["standingCheaper", "Is keeping it up worth it?"], ["needsAuthority", "Does it need your permission?"]];
 /** What a team asks for, with its reason, what was looked up first, and the promise it would make. */
 export function Proposal({ change: c, teamName = () => "another team" }: { readonly change: Change; readonly teamName?: (id: string) => string }): ReactNode {
-  const yes = (v: unknown): string => (v === true ? "Yes" : v === false ? "No" : v === null || v === undefined ? "Not known" : "");
-  const looked = LOOKED.flatMap(([key, asks]) => { const a = c.answers?.[key]; return a ? [{ key, asks, words: [yes(a.value), a.because].filter(Boolean).join(". ") }] : []; });
+  const called = (v: unknown): string => (typeof v === "object" && v !== null && "title" in v ? String(v.title) : typeof v === "string" ? v : "");
+  // "Nobody" is an answer to who, "No" to whether. A value this desk does not know is left to the reason beside it.
+  const said = (v: unknown): string => (v === true ? "Yes" : v === false || v === null ? "No" : Array.isArray(v) ? v.map(called).filter(Boolean).join(", ") || "None" : "");
+  const looked = LOOKED.flatMap(([key, asks]) => { const a = c.answers?.[key]; return a ? [{ key, asks, words: [said(a.value), a.because].filter(Boolean).join(". ") }] : []; });
   return (
     <div data-proposal={c.kind}>
       <p><b>Why:</b> {c.reason}</p>

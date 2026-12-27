@@ -47,12 +47,12 @@ export interface AttentionItem {
   /** Others just like it, which one answer settles. */ readonly count?: number; /** The change it is about. Looked up by this desk. */ readonly proposal?: Change; readonly alike?: readonly { readonly id: string; readonly caseId: string | null; readonly title: string; readonly digest: string }[];
 }
 export type Standing = "declared" | "observed" | "inferred" | "hypothetical";
-type Said = { readonly value: boolean | string | number | readonly string[] | null; readonly because: string };
+type Said = { readonly value: unknown; readonly because: string };
 /** What a team asks to be changed about how the work is set up. */
 export interface Change {
   readonly id: string; readonly kind: "duty.new" | "duty.revise" | "duty.reassign" | "duty.retire" | "team.form" | "team.dissolve" | "routine.change" | "resource.change" | "capability.need";
-  readonly by: { readonly institution: string; readonly case?: string | null; readonly step?: string | null; readonly holder: string }; readonly target?: string | null; readonly terms?: Partial<Terms> | null; readonly reason: string;
-  /** The five things looked up before a person is asked. */ readonly answers?: Partial<Readonly<Record<"coveredBy" | "teamsAble" | "temporaryEnough" | "standingCheaper" | "needsAuthority", Said>>>;
+  readonly by: { readonly institution: string; readonly case?: string | null; readonly step?: string | null; readonly holder: string }; readonly target?: { readonly id: string; readonly title: string } | null; readonly terms?: Partial<Terms> | null; readonly reason: string;
+  /** The five things looked up before a person is asked. */ readonly answers?: Partial<Readonly<Record<"coveredBy" | "teamsAble" | "temporaryEnough" | "standingCheaper" | "needsAuthority", Said>>> | null;
   readonly digest?: string; readonly status: "proposed" | "refused" | "waiting" | "approved" | "declined" | "applied" | "withdrawn";
 }
 export type Watch =

@@ -12,7 +12,7 @@ const semantics = semanticsAt("/desk/model");
 import { PanelCard } from "./Panels.tsx";
 import type { SandboxedAppProps } from "../apps/SandboxedApp.tsx";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { workView, type Action, type UiState } from "./attention.ts";
+import { type OpenDecision, workView, type Action, type UiState } from "./attention.ts";
 import { usePersonalSurfaces } from "@godspeedai/cognate-ui-astryx/personal-surfaces";
 import { surfaceAnswered } from "@godspeedai/cognate-ui-astryx/surfaces";
 import { surfaceActions, surfaceLists, surfaceParts } from "../../surface-catalog.ts";

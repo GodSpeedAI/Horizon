@@ -1,139 +1,167 @@
 /** @jsxImportSource react */
 /**
- * Standing responsibilities of one working copy: what it looks after between cases, what sets it off and what it may use.
- * A person proposes one and starts it; nothing here runs anything by itself.
+ * Standing responsibilities of one working copy: what it looks after between cases, how each is doing, and the ways to change,
+ * rest or end one. A person proposes and starts them; nothing here runs anything by itself.
  */
-import { useState, type ReactNode } from "react";
-import type { Duty, Resource, Watch, WorkingInstitution, WorkView } from "../../../capabilities/organization-work.ts";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { Duty, Resource, Terms, Watch, WorkingInstitution, WorkView } from "../../../capabilities/organization-work.ts";
 import type { OrganizationView } from "./client.ts";
+import { shortName, whenSaid } from "./intentions.ts";
+import { goTo, look, usePlace } from "./place.ts";
+import { DAYS, Promised, differences, shareUsed, stateWords, when, whyWords, type Tone } from "./Terms.tsx";
+import { WhatIf } from "./WhatIf.tsx";
 import { personName, readable } from "./words.ts";
 
 type Model = NonNullable<OrganizationView["approved"]>["institution"];
-type Send = (body: Record<string, unknown>, done?: string) => Promise<boolean>;
-const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
-const when = (iso: string): string => { const at = new Date(iso); return Number.isNaN(+at) ? iso : at.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }); };
-const day = (iso: string): string => { const at = new Date(iso); return Number.isNaN(+at) ? iso : at.toLocaleDateString(undefined, { dateStyle: "medium" }); };
+export type Send = (body: Record<string, unknown>, done?: string) => Promise<boolean>;
+/** Writes a responsibility down and starts it. True when nothing is left to do here. */
+export type Start = (terms: Record<string, unknown>) => Promise<boolean>;
 
-export function stateWords(d: Duty): string {
-  if (d.state === "proposed") return "Not started";
-  if (d.state === "ended") return "Ended";
-  if (d.state === "working") return "Working";
-  if (d.state === "paused") return `Paused: ${d.paused?.words ?? "waiting for you"}`;
-  if (d.state === "held") {
-    const w = d.wait;
-    return !w ? "Held back: today's limit or the cases already open" : w.kind === "unset" ? `Held back: nobody has said how much ${w.resource} there is` : w.kind === "too-little" ? `Held back: it needs ${w.amount} of ${w.resource}, more than there is` : `Held back: waiting its turn for ${w.resource}`;
-  }
-  return d.next ? `Asleep until ${when(d.next)}` : "Asleep until something happens";
+/** How one is doing, in a word a person can act on. Asleep is well: it means nothing has happened that it looks after. */
+export function healthOf(d: Duty): { readonly tone: Tone; readonly words: string } {
+  const last = d.episodes.toSorted((a, b) => b.at.localeCompare(a.at))[0];
+  if (d.status === "active" && d.waiting > 0) return { tone: "wait", words: "A case waits for you" };
+  if (d.state === "held" || d.state === "paused") return { tone: "wait", words: stateWords(d) };
+  if (d.status === "active" && last?.status === "stopped") return { tone: "bad", words: "The last case did not go well" };
+  return { tone: d.state === "working" ? "good" : "calm", words: stateWords(d) };
 }
-export function watchWords(w: Watch, teamName: (id: string) => string): string {
-  if (w.kind === "repository") return `The folder changes (looked at every ${w.everyMinutes} minutes)`;
-  if (w.kind === "calendar") {
-    const r = w.recurrence;
-    return r.kind === "once" ? `Once, at ${when(r.at)}` : r.kind === "daily" ? `Every day at ${r.time}` : `Every ${r.weekdays.map((d) => DAYS[d]).join(", ")} at ${r.time}`;
-  }
-  if (w.source.startsWith("institution:")) return `A case of ${teamName(w.source.slice("institution:".length))} is ${w.type}`;
-  return `${w.type} is reported by ${w.source}${w.when ? `, when ${w.when}` : ""}`;
-}
+const lastWords = (d: Duty): string => {
+  const last = d.episodes.toSorted((a, b) => b.at.localeCompare(a.at))[0];
+  return !last ? "It has not started a case yet" : `Last case ${last.status === "open" ? "began" : last.status === "settled" ? "went well, begun" : "stopped, begun"} ${when(last.at)}`;
+};
 
-export function Duties({ work, open, model, busy, send }: { readonly work: WorkView; readonly open: WorkingInstitution; readonly model: Model; readonly busy: boolean; readonly send: Send }): ReactNode {
-  const [adding, setAdding] = useState(false), id = open.institution.institutionId;
+export function Duties({ organization = "", work, open, model, busy, send, start, title = "" }: { readonly organization?: string; readonly work: WorkView; readonly open: WorkingInstitution; readonly model: Model; readonly busy: boolean; readonly send: Send; readonly start?: Start; readonly title?: string }): ReactNode {
+  const [writing, write] = useState<{ readonly from: Duty | null; readonly replaces: boolean; readonly perDay?: number } | null>(null), id = open.institution.institutionId;
   if (work.duties === undefined) return null;
   if (work.duties === null) return <p className="org-quiet">Standing responsibilities could not be listed by Workbench.</p>;
-  const mine = work.duties.filter((d) => d.institutionId === id), elsewhere = work.duties.length - mine.length;
+  const all = work.duties.filter((d) => d.institutionId === id), mine = all.filter((d) => d.status !== "ended"), ended = all.filter((d) => d.status === "ended"), elsewhere = work.duties.length - all.length;
   const teamName = (other: string): string => work.teams?.find((t) => t.id === other)?.title ?? "another team";
-  const add = open.institution.status === "active" && !adding && <button type="button" disabled={busy} onClick={() => setAdding(true)}>Add</button>;
+  const holder = (role: string): string => { const b = open.institution.revisions.at(-1)?.bindings.find((x) => x.role === role); return b?.participant && b.substrate === "person" ? `${b.participant}, as ${personName(role)}` : personName(role); };
+  const add = open.institution.status === "active" && !writing && <button type="button" disabled={busy} onClick={() => write({ from: null, replaces: false })}>Add</button>;
   const other = elsewhere > 0 && <p className="org-quiet">{elsewhere} more on another working copy.</p>;
-  if (mine.length === 0 && !adding) return <><p className="org-quiet">No standing responsibilities yet: cases start only when you give one. {add}</p>{other}</>;
+  if (all.length === 0 && !writing) return <><p className="org-quiet">No standing responsibilities yet: cases start only when you give one. {add}</p>{other}</>;
+  const one = (d: Duty): ReactNode => <One key={d.mandateId} d={d} was={d.status === "proposed" ? mine.find((x) => x.mandateId !== d.mandateId && x.status !== "proposed" && x.terms.title === d.terms.title) ?? null : null} siblings={mine} team={title || d.institution} owner={holder(d.terms.owner)} teamName={teamName} busy={busy} change={(perDay) => write({ from: d, replaces: d.status !== "ended", ...(perDay === undefined ? {} : { perDay }) })} send={(body, done) => send({ institution: id, duty: d.mandateId, ...body }, done)} />;
   return (
     <section aria-labelledby="org-duties">
-      <h2 id="org-duties">Standing responsibilities</h2>
-      {mine.map((d) => <One key={d.mandateId} d={d} teamName={teamName} busy={busy} send={(body, done) => send({ institution: id, duty: d.mandateId, ...body }, done)} />)}
-      <p className="org-actions">{add}</p>
+      <div className="org-head"><h2 id="org-duties">Standing responsibilities</h2>{add}</div>
+      {writing && <Propose key={writing.from?.mandateId ?? "new"} organization={organization} work={work} open={open} model={model} busy={busy} teamName={teamName} holder={holder} from={writing.from} replaces={writing.replaces} {...(writing.perDay === undefined ? {} : { perDay: writing.perDay })} cancel={() => write(null)}
+        propose={async (terms, now) => { if (now && start ? await start(terms) : await send({ op: "duty", institution: id, terms }, writing.replaces ? "The change is written down. The old one goes on until you use the new one." : "Written down. It starts nothing until you start it.")) write(null); }} />}
+      <div className="org-rows">{mine.map(one)}</div>
+      {ended.length > 0 && <details className="org-more"><summary>{ended.length} ended</summary><div className="org-rows">{ended.map(one)}</div></details>}
       {other}
-      {adding && <Propose work={work} open={open} model={model} busy={busy} teamName={teamName} cancel={() => setAdding(false)} propose={async (terms) => { if (await send({ op: "duty", institution: id, terms }, "Proposed. Read it over, then start it.")) setAdding(false); }} />}
       <Shared resources={work.resources ?? []} claimed={mine.flatMap((d) => d.terms.claims.map((c) => c.resource))} busy={busy} send={(body) => send({ op: "resource", institution: id, ...body }, "The limit was changed.")} />
     </section>
   );
 }
 
-function One({ d, teamName, busy, send }: { readonly d: Duty; readonly teamName: (id: string) => string; readonly busy: boolean; readonly send: Send }): ReactNode {
-  const [alongside, setAlongside] = useState(false), t = d.terms;
-  const show = (caseId: string): void => { const el = document.getElementById(`case-${caseId}`); if (el) { el.setAttribute("open", ""); el.scrollIntoView({ block: "nearest" }); } };
+function One({ d, was, siblings, team, owner, teamName, busy, change, send }: { readonly d: Duty; /** The one at work that this proposal would change. */ readonly was: Duty | null; readonly siblings: readonly Duty[]; readonly team: string; readonly owner: string; readonly teamName: (id: string) => string; readonly busy: boolean; readonly change: (perDay?: number) => void; readonly send: Send }): ReactNode {
+  const place = usePlace(), [alongside, setAlongside] = useState(false), [asking, ask] = useState<"end" | "if" | null>(null), row = useRef<HTMLDetailsElement>(null);
+  const t = d.terms, chosen = place.duty === d.mandateId, open = chosen || (d.status === "proposed" && place.duty === null), health = healthOf(d), stays = d.paused?.why !== "tokens" && d.paused?.why !== "expired";
+  useEffect(() => { if (chosen && place.case === null) row.current?.scrollIntoView({ block: "nearest" }); if (chosen) look({ duty: d.mandateId, institution: d.institutionId, title: t.title, words: `the standing responsibility "${t.title}" (${t.direction}) of ${team}: ${d.settled} settled, ${d.stopped} stopped` }); }, [chosen]);
+  const changes = was ? differences(was.terms, t, teamName) : [], overlaps = d.overlaps.filter((o) => o.mandateId !== was?.mandateId);
+  const act = (body: Record<string, unknown>, done: string): void => { ask(null); goTo({ duty: d.mandateId }); void send(body, done); };
   return (
-    <details className="org-case" open={d.status !== "active"}>
-      <summary><b>{t.title}</b> <span>{stateWords(d)}</span></summary>
-      <div className="org-card">
-        <dl>
-          <dt>For</dt><dd>{t.direction} (serves {readable(t.serves.name)})</dd>
-          <dt>Answers for it</dt><dd>{personName(t.owner)}</dd>
-          <dt>Set off when</dt><dd>{t.watches.map((w) => watchWords(w, teamName)).join("; ")}</dd>
-          <dt>Done when</dt><dd>{t.doneWhen.join("; ")}</dd>
-          <dt>Used</dt><dd>{d.used} of {d.allowed} allowed tokens</dd>
-          <dt>Cases</dt><dd>{d.settled} settled, {d.stopped} stopped</dd>
-          <dt>Ends</dt><dd>{day(d.expiresAt)}</dd>
-        </dl>
-        {d.episodes.length > 0 && <ul className="org-told">{d.episodes.slice(0, 5).map((e) => <li key={e.caseId}><button type="button" className="org-cite" onClick={() => show(e.caseId)}>{e.status === "open" ? "Open case" : e.status === "settled" ? "Settled case" : "Stopped case"}</button> {when(e.at)}: {e.why.replace(/^New commit /, "The folder changed: ")}</li>)}</ul>}
-        {d.status === "proposed" && d.overlaps.length > 0 && <><ul className="org-told">{d.overlaps.map((o) => <li key={o.mandateId} data-blocks="true">{o.institution} already looks after this ({o.title}). {o.same}.</li>)}</ul><label className="org-check"><input type="checkbox" checked={alongside} onChange={(e) => setAlongside(e.target.checked)} /> Both should look after it</label></>}
-        <p className="org-actions">
-          {d.status === "proposed" && d.digest !== null && <button type="button" className="primary" disabled={busy || (d.overlaps.length > 0 && !alongside)} onClick={() => void send({ op: "start_duty", digest: d.digest, alongside }, "Started.")}>Start it</button>}
-          {d.status === "active" && <button type="button" disabled={busy} onClick={() => void send({ op: "manage_duty", action: "pause" }, "Paused. It starts nothing until you say so.")}>Pause</button>}
-          {d.status === "paused" && d.paused?.why !== "tokens" && d.paused?.why !== "expired" && <button type="button" disabled={busy} onClick={() => void send({ op: "manage_duty", action: "resume" }, "It goes on under the same limits.")}>Resume</button>}
-          {d.status !== "ended" && <button type="button" disabled={busy} onClick={() => void send({ op: "manage_duty", action: "end" }, "Ended.")}>End it</button>}
-        </p>
+    <details ref={row} id={`duty-${d.mandateId}`} className="org-duty" data-state={d.state} open={open} onToggle={(e) => { const now = e.currentTarget.open; if (now && !open) goTo({ duty: d.mandateId, case: null }); else if (!now && chosen) goTo({ duty: null }); }}>
+      <summary><b>{t.title}</b> <span className="org-state" data-tone={health.tone}>{health.words}</span>{d.status !== "proposed" && <small>{lastWords(d)}{d.next && d.status === "active" && !stateWords(d).includes(when(d.next)) ? `. Next: ${when(d.next)}` : ""}</small>}</summary>
+      <div className="org-inside">
+        {was && <><p>This would change “{was.terms.title}”. {was.status === "active" ? "The old one goes on until you use the new one, and ends then." : "The old one is paused, and ends once you use the new one."}</p>
+          {changes.length > 0 ? <div className="org-results"><table><thead><tr><th>What changes</th><th>Now</th><th>Then</th></tr></thead><tbody>{changes.map((c) => <tr key={c.what}><th scope="row">{c.what}</th><td>{c.was}</td><td>{c.now}</td></tr>)}</tbody></table></div> : <p className="org-quiet">Nothing is different.</p>}</>}
+        <Promised terms={{ ...t, expiresAt: d.expiresAt }} owner={owner} teamName={teamName} more={d.status === "proposed" ? [["AI allowance", `${d.allowed.toLocaleString()} tokens in all`]] : [
+          ["May do", "Its AI workers read and answer. They cannot act outside Workbench"],
+          ["Results", `${d.settled} settled, ${d.stopped} stopped${d.waiting ? `, ${d.waiting} waiting for you` : ""}`],
+          ["AI allowance", <>{shareUsed(d.used, d.allowed)} <small>({d.used} of {d.allowed} allowed tokens)</small></>],
+        ]} />
+        {d.episodes.length > 0 && <ul className="org-told">{d.episodes.toSorted((a, b) => b.at.localeCompare(a.at)).slice(0, 5).map((e) => <li key={e.caseId}><button type="button" className="org-cite" onClick={() => goTo({ duty: d.mandateId, case: e.caseId })}>{e.status === "open" ? "Open case" : e.status === "settled" ? "Settled case" : "Stopped case"}</button> {when(e.at)}: {whyWords(e.why)}</li>)}</ul>}
+        {d.status === "proposed" && overlaps.length > 0 && <><ul className="org-told">{overlaps.map((o) => <li key={o.mandateId} data-blocks="true">{o.institution} already looks after this ({o.title}). {readable(o.same)}.</li>)}</ul>{!was && <label className="org-check"><input type="checkbox" checked={alongside} onChange={(e) => setAlongside(e.target.checked)} /> Both should look after it</label>}</>}
+        {asking === "end" ? <div className="org-sure" role="group" aria-label="End it for good?"><p>{d.status === "proposed" ? "Drop this proposal?" : "End it for good? It starts no more cases and cannot go on again. You could set up the same one anew."}</p><p className="org-actions"><button type="button" autoFocus disabled={busy} onClick={() => ask(null)}>Keep it</button><button type="button" className="danger" disabled={busy} onClick={() => act({ op: "manage_duty", action: "end" }, d.status === "proposed" ? "Dropped. Nothing was started." : "Ended. You find it under “ended”, and can set it up again from there.")}>{d.status === "proposed" ? "Drop it" : "End it for good"}</button></p></div>
+          : <p className="org-actions">
+            {d.status === "proposed" && d.digest !== null && (was ? <button type="button" className="primary" disabled={busy || overlaps.length > 0} onClick={() => act({ op: "replace_duty", digest: d.digest, replaces: was.mandateId }, "Changed. The new one is at work and the old one has ended.")}>Use the new one</button> : <button type="button" className="primary" disabled={busy || (overlaps.length > 0 && !alongside)} onClick={() => act({ op: "start_duty", digest: d.digest, alongside }, "Started.")}>Start it</button>)}
+            {d.status === "active" && <button type="button" key="rest" disabled={busy} onClick={() => act({ op: "manage_duty", action: "pause" }, "Paused. It starts nothing until you press Resume.")}>Pause</button>}
+            {d.status === "paused" && stays && <button type="button" key="rest" disabled={busy} onClick={() => act({ op: "manage_duty", action: "resume" }, "It goes on under the same limits.")}>Resume</button>}
+            {(d.status === "active" || d.status === "paused") && <><button type="button" disabled={busy} onClick={() => change()}>Change</button><button type="button" aria-expanded={asking === "if"} onClick={() => ask(asking === "if" ? null : "if")}>What if…</button></>}
+            {d.status === "ended" ? <button type="button" disabled={busy} onClick={() => change()}>Set it up again</button> : <button type="button" disabled={busy} onClick={() => ask("end")}>{d.status === "proposed" ? "Drop it" : "End it"}</button>}
+          </p>}
+        {d.status === "paused" && !stays && <p className="org-quiet">What it needs from you is asked in Needs You.</p>}
+        {asking === "if" && <WhatIf duty={{ id: d.mandateId, perDay: t.limits.perDay, paused: d.status === "paused" }} rivals={siblings.filter((o) => o.mandateId !== d.mandateId && o.terms.claims.some((c) => t.claims.some((x) => x.resource === c.resource))).map((o) => ({ id: o.mandateId, title: o.terms.title }))} change={(perDay) => { ask(null); change(perDay); }} />}
       </div>
     </details>
   );
 }
 
 const inDays = (days: number): string => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+/** The rule, measure or step whose own words are nearest to what was typed. Only a first choice: it is shown and can be changed. */
+function nearest(words: string, serves: readonly (readonly [string, string])[]): number {
+  const said = words.toLowerCase().match(/[\p{L}\d]{4,}/gu) ?? [], near = serves.map(([, name]) => { const own = readable(name).toLowerCase(); return said.filter((w) => own.includes(w.slice(0, 5))).length; }), best = Math.max(0, ...near);
+  return best > 0 ? near.indexOf(best) : 0;
+}
+const WENT_WELL = "What was asked for is written down, and someone else could check it";
 
-function Propose({ work, open, model, busy, teamName, propose, cancel }: { readonly work: WorkView; readonly open: WorkingInstitution; readonly model: Model; readonly busy: boolean; readonly teamName: (id: string) => string; readonly propose: (terms: Record<string, unknown>) => Promise<void>; readonly cancel: () => void }): ReactNode {
+function Propose({ organization, work, open, model, busy, teamName, holder, from, replaces, perDay, propose, cancel }: { readonly organization: string; readonly work: WorkView; readonly open: WorkingInstitution; readonly model: Model; readonly busy: boolean; readonly teamName: (id: string) => string; readonly holder: (role: string) => string; readonly from: Duty | null; readonly replaces: boolean; readonly perDay?: number; readonly propose: (terms: Record<string, unknown>, now: boolean) => Promise<void>; readonly cancel: () => void }): ReactNode {
   const people = (open.institution.revisions.at(-1)?.bindings ?? []).filter((b) => b.substrate === "person");
-  const serves = [...model.policies.map((p) => ["policy", p.name] as const), ...model.measures.map((m) => ["measure", m.name] as const), ...model.interactions.map((i) => ["step", i.id] as const)];
-  const others = (work.teams ?? []).filter((t) => t.id !== open.institution.institutionId), folders = work.folders ?? [];
-  const [v, setV] = useState(() => ({ title: "", direction: "", serves: "0", owner: people[0]?.role ?? "", trigger: "daily", time: "09:00", weekday: "1", minutes: "60", source: "", event: "", team: others[0]?.id ?? "", outcome: "settled", done: "", open: "1", perDay: "5", tokens: "200000", ends: inDays(90), resource: "", amount: "1", priority: "0", workspace: folders[0]?.id ?? "", now: false }));
+  const serves = useMemo(() => [...model.policies.map((p) => ["policy", p.name] as const), ...model.measures.map((m) => ["measure", m.name] as const), ...model.interactions.map((i) => ["step", i.id] as const)], [model]);
+  const others = (work.teams ?? []).filter((t) => t.id !== open.institution.institutionId), folders = work.folders ?? [], f = from?.terms, first = f?.watches[0], r = first?.kind === "calendar" ? first.recurrence : null;
+  const [v, setV] = useState(() => ({ title: f?.title ?? "", direction: f?.direction ?? usedWords(organization), serves: f ? String(Math.max(0, serves.findIndex(([k, n]) => k === f.serves.kind && n === f.serves.name))) : "", owner: f?.owner ?? people[0]?.role ?? "",
+    trigger: !first ? "" : first.kind === "repository" ? "folder" : first.kind === "calendar" ? (r!.kind === "weekly" ? "weekly" : "daily") : first.source.startsWith("institution:") ? "team" : "event", time: r && "time" in r ? r.time : "", weekday: r?.kind === "weekly" ? String(r.weekdays[0]) : "", minutes: first?.kind === "repository" ? String(first.everyMinutes) : "60",
+    source: first?.kind === "event" && !first.source.startsWith("institution:") ? first.source : "", event: first?.kind === "event" ? first.type : "", team: first?.kind === "event" && first.source.startsWith("institution:") ? first.source.slice("institution:".length) : others[0]?.id ?? "", outcome: first?.kind === "event" && first.source.startsWith("institution:") ? first.type : "settled",
+    done: f?.doneWhen.join("\n") ?? "", open: String(f?.limits.open ?? 1), perDay: String(perDay ?? f?.limits.perDay ?? 5), tokens: String(f?.limits.tokens ?? 200_000), ends: from && Date.parse(from.expiresAt) > Date.now() + 86_400_000 ? from.expiresAt.slice(0, 10) : inDays(90), resource: f?.claims[0]?.resource ?? "", amount: String(f?.claims[0]?.amount ?? 1), priority: String(f?.priority ?? 0), workspace: f?.workspaceId ?? folders[0]?.id ?? "", now: false }));
   const set = (name: keyof typeof v) => (e: { readonly target: { readonly value: string } }): void => { const value = e.target.value; setV((was) => ({ ...was, [name]: value })); };
   if (people.length === 0) return <p className="org-quiet">Someone has to answer for it: give a person one of the roles first. <button type="button" onClick={cancel}>Cancel</button></p>;
   if (folders.length === 0) return <p className="org-quiet">Open a folder in Workbench first; the cases are worked in it. <button type="button" onClick={cancel}>Cancel</button></p>;
-  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const watch: Watch = v.trigger === "daily" ? { kind: "calendar", recurrence: { kind: "daily", time: v.time, timezone } }
-    : v.trigger === "weekly" ? { kind: "calendar", recurrence: { kind: "weekly", time: v.time, timezone, weekdays: [Number(v.weekday)] } }
-    : v.trigger === "folder" ? { kind: "repository", everyMinutes: Number(v.minutes) }
-    : v.trigger === "event" ? { kind: "event", source: v.source.trim(), type: v.event.trim(), when: null }
+  // What was not chosen is taken from the words as they are typed, and shown below before anything is approved.
+  const said = whenSaid(v.direction), timezone = r && "timezone" in r ? r.timezone : Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const title = v.title.trim() || shortName(v.direction), trigger = v.trigger || (said && said.weekday !== null ? "weekly" : "daily"), time = v.time || said?.time || "09:00", weekday = v.weekday || String(said?.weekday ?? 1), at = v.serves === "" ? nearest(v.direction, serves) : Number(v.serves), done = (v.done.trim() || WENT_WELL).split("\n").map((l) => l.trim()).filter(Boolean);
+  const watch: Watch = trigger === "daily" ? { kind: "calendar", recurrence: { kind: "daily", time, timezone } }
+    : trigger === "weekly" ? { kind: "calendar", recurrence: { kind: "weekly", time, timezone, weekdays: r?.kind === "weekly" && !v.weekday ? r.weekdays : [Number(weekday)] } }
+    : trigger === "folder" ? { kind: "repository", everyMinutes: Number(v.minutes) }
+    : trigger === "event" ? { kind: "event", source: v.source.trim(), type: v.event.trim(), when: first?.kind === "event" ? first.when : null }
     : { kind: "event", source: `institution:${v.team}`, type: v.outcome, when: null };
+  // One that has more than this form can show keeps the rest: only the first trigger and the first need are changed here.
+  const watches = [watch, ...(f?.watches.slice(1) ?? [])], claims = [...(v.resource.trim() ? [{ resource: v.resource.trim(), amount: Number(v.amount) }] : []), ...(f?.claims.slice(1) ?? [])];
+  const [kind, called] = serves[at] ?? serves[0]!, limits = { open: Number(v.open), perDay: Number(v.perDay), tokens: Number(v.tokens) }, ready = v.direction.trim() !== "" && title !== "" && (trigger !== "event" || (v.source.trim() !== "" && v.event.trim() !== ""));
+  const terms: Terms = { title, direction: v.direction.trim(), serves: { kind: kind as "policy", name: called }, owner: v.owner, watches, doneWhen: done, facts: f?.facts ?? {}, workspaceId: v.workspace, startNow: v.now, limits, failuresBeforePause: f?.failuresBeforePause ?? 2, claims, priority: Number(v.priority), expiresAt: `${v.ends}T23:59:00` };
   const name = "[A-Za-z0-9][A-Za-z0-9_.:\\/\\-]*";
   const number = (label: string, field: "open" | "perDay" | "tokens" | "priority" | "minutes" | "amount", min: number, max: number): ReactNode => <label>{label}<input type="number" required min={min} max={max} value={v[field]} onChange={set(field)} /></label>;
   return (
-    <form className="org-draw" aria-label="New standing responsibility" onSubmit={(e) => {
+    <form className="org-draw org-new" aria-label={replaces ? `Change ${title}` : "New standing responsibility"} onSubmit={(e) => {
       e.preventDefault();
-      const [kind, called] = serves[Number(v.serves)]!;
-      void propose({ title: v.title.trim(), direction: v.direction.trim(), serves: { kind, name: called }, owner: v.owner, watches: [watch], done_when: v.done.split("\n").map((l) => l.trim()).filter(Boolean), limits: { open: Number(v.open), perDay: Number(v.perDay), tokens: Number(v.tokens) }, claims: v.resource.trim() ? [{ resource: v.resource.trim(), amount: Number(v.amount) }] : [], priority: Number(v.priority), ends: `${v.ends}T23:59:00`, workspace: v.workspace, start_now: v.now });
+      const now = ((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value !== "later";
+      void propose({ title, direction: terms.direction, serves: { kind, name: called }, owner: v.owner, watches, done_when: done, limits, claims, priority: terms.priority, ends: terms.expiresAt, workspace: v.workspace, start_now: v.now }, now && !replaces);
     }}>
-      <h3>New standing responsibility</h3>
-      <label>Short name<input required maxLength={100} value={v.title} onChange={set("title")} /></label>
-      <label>What it looks after<textarea required rows={3} maxLength={2000} value={v.direction} onChange={set("direction")} /></label>
-      <label>Which of your approved rules, measures or steps it serves<select value={v.serves} onChange={set("serves")}>{serves.map(([kind, called], n) => <option key={`${kind}:${called}`} value={n}>{`${kind === "policy" ? "Rule" : kind === "measure" ? "Measure" : "Step"}: ${readable(called)}`}</option>)}</select></label>
-      <label>Who answers for it<select value={v.owner} onChange={set("owner")}>{people.map((b) => <option key={b.role} value={b.role}>{`${b.participant} (${personName(b.role)})`}</option>)}</select></label>
-      <label>What sets it off<select value={v.trigger} onChange={set("trigger")}><option value="daily">A time each day</option><option value="weekly">A time each week</option><option value="folder">Something new saved in the folder</option><option value="event">An event reported by name</option>{others.length > 0 && <option value="team">Another team's case ends</option>}</select></label>
-      {v.trigger === "weekly" && <label>Day<select value={v.weekday} onChange={set("weekday")}>{DAYS.map((d, n) => <option key={d} value={n}>{d}</option>)}</select></label>}
-      {(v.trigger === "daily" || v.trigger === "weekly") && <label>Time<input type="time" required value={v.time} onChange={set("time")} /></label>}
-      {v.trigger === "folder" && number("Look every (minutes)", "minutes", 1, 10_080)}
-      {v.trigger === "event" && <><label>Reported by<input required maxLength={120} pattern={name} title="One word, with no spaces" value={v.source} onChange={set("source")} /></label><label>Event name<input required maxLength={120} pattern={name} title="One word, with no spaces" value={v.event} onChange={set("event")} /></label></>}
-      {v.trigger === "team" && <><label>Team<select value={v.team} onChange={set("team")}>{others.map((t) => <option key={t.id} value={t.id}>{teamName(t.id)}</option>)}</select></label><label>When its case is<select value={v.outcome} onChange={set("outcome")}><option value="settled">settled</option><option value="stopped">stopped</option></select></label></>}
-      <label>A case went well when<textarea required rows={2} value={v.done} onChange={set("done")} placeholder="One on each line" /></label>
-      {folders.length > 1 && <label>Folder<select value={v.workspace} onChange={set("workspace")}>{folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label>}
-      {number("Cases open at once", "open", 1, 5)}
-      {number("Cases a day", "perDay", 1, 200)}
-      {number("Tokens in all", "tokens", 1000, 1_000_000_000)}
-      <label>Ends on<input type="date" required min={inDays(1)} max={inDays(365)} value={v.ends} onChange={set("ends")} /></label>
-      <label>Shared resource it needs, if any<input maxLength={120} pattern={name} title="One word, with no spaces" value={v.resource} onChange={set("resource")} /></label>
-      {v.resource.trim() !== "" && number("How much of it", "amount", 1, 1_000_000)}
-      {number("Priority (9 goes first)", "priority", 0, 9)}
-      <label className="org-check"><input type="checkbox" checked={v.now} onChange={(e) => setV({ ...v, now: e.target.checked })} /> Open a first case as soon as it starts</label>
-      <p className="org-actions"><button type="submit" className="primary" disabled={busy}>Propose it</button><button type="button" onClick={cancel}>Cancel</button></p>
+      <h3>{replaces ? "Change it" : "What should be looked after?"}</h3>
+      <label>{replaces ? "What it looks after" : "Say it in your own words, with when it should happen"}<textarea autoFocus required rows={3} maxLength={2000} value={v.direction} onChange={set("direction")} placeholder="Every Monday look at the open defects and name the three that hurt customers most." /></label>
+      {ready && (from && replaces ? <div aria-live="polite">{(() => { const changes = differences(from.terms, { ...terms, expiresAt: v.ends === from.expiresAt.slice(0, 10) ? from.expiresAt : terms.expiresAt }, teamName); return changes.length ? <ul className="org-diff">{changes.map((c) => <li key={c.what}><b>{c.what}</b>: <s>{c.was}</s> {c.now}</li>)}</ul> : <p className="org-quiet">Nothing is different yet.</p>; })()}</div>
+        : <div className="org-reads"><h3>{title}</h3><Promised terms={{ ...terms, direction: "" }} owner={holder(v.owner)} teamName={teamName} /></div>)}
+      <details className="org-more" open={replaces || undefined}><summary>{replaces ? "All of it" : "Change the details"}</summary><div className="org-fields">
+        {!replaces && <label>Short name<input maxLength={100} value={v.title} onChange={set("title")} placeholder={title} /></label>}
+        <label>What sets it off<select value={trigger} onChange={set("trigger")}><option value="daily">A time each day</option><option value="weekly">A time each week</option><option value="folder">Something new saved in the folder</option><option value="event">An event reported by name</option>{others.length > 0 && <option value="team">Another team's case ends</option>}</select></label>
+        {trigger === "weekly" && <label>Day<select value={weekday} onChange={set("weekday")}>{DAYS.map((d, n) => <option key={d} value={n}>{d}</option>)}</select></label>}
+        {(trigger === "daily" || trigger === "weekly") && <label>Time<input type="time" required value={time} onChange={set("time")} /></label>}
+        {trigger === "folder" && number("Look every (minutes)", "minutes", 1, 10_080)}
+        {trigger === "event" && <><label>Reported by<input required maxLength={120} pattern={name} title="One word, with no spaces" value={v.source} onChange={set("source")} /></label><label>Event name<input required maxLength={120} pattern={name} title="One word, with no spaces" value={v.event} onChange={set("event")} /></label></>}
+        {trigger === "team" && <><label>Team<select value={v.team} onChange={set("team")}>{others.map((t) => <option key={t.id} value={t.id}>{teamName(t.id)}</option>)}</select></label><label>When its case is<select value={v.outcome} onChange={set("outcome")}><option value="settled">settled</option><option value="stopped">stopped</option></select></label></>}
+        <label>A case went well when<textarea rows={2} value={v.done} onChange={set("done")} placeholder={`${WENT_WELL}. One on each line`} /></label>
+        <label>Who answers for it<select value={v.owner} onChange={set("owner")}>{people.map((b) => <option key={b.role} value={b.role}>{holder(b.role)}</option>)}</select></label>
+        <label>Which of your approved rules, measures or steps it serves<select value={at} onChange={set("serves")}>{serves.map(([kind, called], n) => <option key={`${kind}:${called}`} value={n}>{`${kind === "policy" ? "Rule" : kind === "measure" ? "Measure" : "Step"}: ${readable(called)}`}</option>)}</select></label>
+        {folders.length > 1 && <label>Folder<select value={v.workspace} onChange={set("workspace")}>{folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label>}
+        {number("Cases open at once", "open", 1, 5)}
+        {number("Cases a day", "perDay", 1, 200)}
+        <label>Ends on<input type="date" required min={inDays(1)} max={inDays(365)} value={v.ends} onChange={set("ends")} /></label>
+        {number("AI allowance in all (tokens)", "tokens", 1000, 1_000_000_000)}
+        <label>Shared resource it needs, if any<input maxLength={120} pattern={name} title="One word, with no spaces" value={v.resource} onChange={set("resource")} /></label>
+        {v.resource.trim() !== "" && number("How much of it", "amount", 1, 1_000_000)}
+        {number("Priority (9 goes first)", "priority", 0, 9)}
+        {!replaces && <label className="org-check"><input type="checkbox" checked={v.now} onChange={(e) => setV({ ...v, now: e.target.checked })} /> Open a first case as soon as it starts</label>}
+      </div></details>
+      <p className="org-actions">{replaces ? <button type="submit" className="primary" disabled={busy || !ready}>Write the change down</button> : <><button type="submit" className="primary" value="now" disabled={busy || !ready}>Start it</button><button type="submit" value="later" disabled={busy || !ready}>Keep it as a proposal</button></>}<button type="button" onClick={cancel}>Cancel</button></p>
     </form>
   );
 }
+
+/** Words a person typed elsewhere and wants to go on with here, taken once. */
+let carried: { readonly organization: string; readonly words: string } | null = null;
+export const carry = (organization: string, words: string): void => { carried = { organization, words }; };
+export const isCarried = (organization: string): boolean => carried?.organization === organization;
+const usedWords = (organization: string): string => { const words = carried?.organization === organization ? carried.words : ""; if (words) carried = null; return words; };
 
 function Shared({ resources, claimed, busy, send }: { readonly resources: readonly Resource[]; readonly claimed: readonly string[]; readonly busy: boolean; readonly send: (b: Record<string, unknown>) => Promise<boolean> }): ReactNode {
   const [editing, edit] = useState<string | null>(null), [amount, setAmount] = useState("1"), [why, setWhy] = useState("");
