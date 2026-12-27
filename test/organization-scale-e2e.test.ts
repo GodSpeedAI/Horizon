@@ -2,7 +2,7 @@
  * The organization in a real Horizon and a real browser, with a stand-in for Workbench: calm with three teams, in hand with
  * three thousand while they work, usable by keyboard, readable in both themes and on a phone, and clear about what went wrong.
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -32,7 +32,7 @@ function standIn(count: number, needing: number) {
   const list = Array.from({ length: count }, (_, n) => ({ institutionId: `i-${n}`, title: `Team ${n}`, status: "active", revision: 1, worldRef: world(n), cases: 3 }));
   const read = (id: string) => { const n = Number(id.slice(2)), bindings = [{ role: "Analyst", substrate: "expert", participant: "Bo", instructions: "", reason: "" }, { role: "Founder", substrate: "person", participant: "Alex", instructions: "", reason: "" }], item = state.items.find((i) => i.institutionId === id);
     return { institution: { institutionId: id, title: `Team ${n}`, status: "active", worldRef: world(n), revision: 1, digest: "d", revisions: [{ revision: 1, bindings }] }, plan: { blockers: [], canActivate: true }, cases: state.duties.filter((d) => d.institutionId === id).flatMap((d) => d.episodes.slice(0, 3)).map((e, k) => ({ caseId: e.caseId, revision: 1, status: k === 0 && item ? (item.kind === "stopped" ? "stopped" : "waiting") : "done", reason: "", facts: { area: n }, text: "Look", openedAt: e.at, ready: false, steps: [{ interaction: "look", role: "Analyst", participant: "Bo", substrate: "expert", status: "done", startedAt: e.at, endedAt: e.at, assignmentId: "as-1", output: "Nothing changed", verdict: null, tokens: 5, note: "", answers: [] }] })) }; };
-  const client = { invoke: async (capability: string, input: Record<string, unknown>) => {
+  const client = { readRows: async () => [{ key: "record/w", value: { title: "work" } }], invoke: async (capability: string, input: Record<string, unknown>) => {
     state.asked++;
     if (state.lost) throw new Error("connect refused");
     if (capability === "institution.list") return { institutions: list };
@@ -41,7 +41,7 @@ function standIn(count: number, needing: number) {
     if (capability === "institution.attention") return { items: state.changed ? state.items.map((i) => ({ ...i, digest: "newer" })) : state.items };
     if (capability === "institution.answer") { state.answered.push(String(input.item)); state.items = state.items.filter((i) => i.id !== input.item); return {}; }
     if (capability === "mandate.manage") { const d = state.duties.find((x) => x.mandateId === input.mandateId)!; Object.assign(d, input.action === "pause" ? { status: "paused", state: "paused", paused: { why: "person", words: "you asked for it", at: ago(0) } } : { status: "active", state: "dormant", paused: null }); return {}; }
-    if (capability === "workspace.list") return { workspaces: [{ id: "w", name: "work" }] };
+    if (capability === "cell.list") return { mayAskUs: [], weMayAsk: [] };
     return {};
   } };
   return { state, access: (): Access => ({ kind: "ready", client }) as unknown as Access };
@@ -74,8 +74,10 @@ const felt = (page: Page, act: "click" | "input", target: string, value: string,
 
 describe.skipIf(binary === null)("the organization in the browser", () => {
   let browser: Browser; beforeAll(async () => { browser = await chromium.launch({ executablePath: binary! }); }); afterAll(async () => { await browser?.close(); });
-  const measured: Record<string, number> = {};
-  const enter = async (d: Awaited<ReturnType<typeof desk>>, more: Parameters<Browser["newContext"]>[0] = {}): Promise<{ page: Page; context: BrowserContext }> => { const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, ...more }), page = await open(context, d.url, d.code()); await page.locator(".desk .status-bar").waitFor(); return { page, context }; };
+  const measured: Record<string, number> = {}, broke: string[] = [];
+  // A page that fell over by itself fails whatever it was that was being looked at.
+  afterEach(() => { expect(broke.splice(0)).toEqual([]); });
+  const enter = async (d: Awaited<ReturnType<typeof desk>>, more: Parameters<Browser["newContext"]>[0] = {}): Promise<{ page: Page; context: BrowserContext }> => { const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, ...more }), page = await open(context, d.url, d.code()); page.on("pageerror", (e) => broke.push(e.message)); await page.locator(".desk .status-bar").waitFor(); return { page, context }; };
 
   test("three thousand teams at work: found, opened, left and found again without waiting or losing the place", async () => {
     const d = await desk(3000, 40);

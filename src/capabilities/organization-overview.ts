@@ -66,6 +66,7 @@ export async function readOverview(ports: OrganizationPorts, access: Access): Pr
       readAttention(ports, () => access), call<{ changes: readonly Change[] }>(access, "change.list", {}, false).then((r) => (Array.isArray(r?.changes) ? r.changes : null), () => null),
     ]);
     if (attention.unasked) return lost(attention.unasked);
+    if (![listed?.institutions, standing?.mandates, standing?.resources].every(Array.isArray)) return lost("Workbench did not answer in a form this desk can read.");
     [rows, duties, resources, items, changes] = [listed.institutions, standing.mandates, standing.resources, attention.items, asked];
   } catch (error) { return lost(error instanceof NoteRefused ? error.message : "Workbench did not answer."); }
   const owner = new Map(mine.flatMap((o) => o.worlds.map((w) => [w, o.id] as const))), active = new Map<string, Row>();

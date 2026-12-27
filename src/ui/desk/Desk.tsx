@@ -38,6 +38,7 @@ import { StatusBar } from "./StatusBar.tsx";
 import { untilConfirmed, waitsForCode } from "./organization/client.ts";
 import { NEEDS } from "./organization/needs.ts";
 import { goTo } from "./organization/place.ts";
+import { BlockGuard } from "./blocks/guard.tsx";
 import { Decide } from "./views/Decide.tsx";
 import { Work } from "./views/Work.tsx";
 import { Explore } from "./views/Explore.tsx";
@@ -213,7 +214,7 @@ export function Desk(props: DeskProps): ReactNode {
     explore: <Explore {...viewProps} />,
     decide: <Decide {...viewProps} confirm={confirm} release={release} {...(props.nowMs === undefined ? {} : { nowMs: props.nowMs })} />,
     work: <Work {...viewProps} saveLabel={io.saveLabel} startCase={io.startCase} />,
-    organization: <Organization presenting={data?.status.presenting === true} waiting={waiting} toNeeds={(card) => { if (card) goTo({ card }); dispatch({ type: "view", view: "decide" }); }} />,
+    organization: <BlockGuard><Organization presenting={data?.status.presenting === true} waiting={waiting} toNeeds={(card) => { if (card) goTo({ card }); dispatch({ type: "view", view: "decide" }); }} /></BlockGuard>,
   };
   const compose = ui.composing;
   const composing = (on: boolean): void => {

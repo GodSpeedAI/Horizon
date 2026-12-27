@@ -10,6 +10,7 @@ import { MEASURES, type Compared, type Measure, type Scenario } from "../../../d
 import type { OverviewView } from "../../../capabilities/organization-overview.ts";
 import { ask, change, readWithAgent, untilConfirmed, waitWords, waitsForCode, type OrganizationView } from "../organization/client.ts";
 import { AtWork } from "../organization/AtWork.tsx";
+import { BlockGuard } from "../blocks/guard.tsx";
 import { Teams, Ties } from "../organization/Overview.tsx";
 import { depthKey, depthOf, goTo, keepDepth, usePlace } from "../organization/place.ts";
 import { Ask, Machinery, type Say, type Waiting } from "../organization/Together.tsx";
@@ -93,9 +94,9 @@ export function Organization({ presenting, waiting = NONE, toNeeds = () => undef
           {view.teams.some((t) => t.state !== "draft") && <Ask say={setSaid} view={view} waiting={waiting} toNeeds={toNeeds} describe={(words) => setMaking(words)} />}
           {!view.connected && view.words && <div className="org-lost" role="alert"><p>{view.words} What your teams are doing cannot be shown until it answers. Nothing you set up is lost.</p><p className="org-actions"><button type="button" onClick={() => void refresh()}>Try again</button></p></div>}
           <Teams view={view} />
-          <Ties view={view} toNeeds={toNeeds} />
+          <BlockGuard><Ties view={view} toNeeds={toNeeds} /></BlockGuard>
           <p className="org-actions org-foot"><button type="button" onClick={() => setMaking("")}>Describe another team</button></p>
-          {view.teams.some((t) => t.institution) && <Machinery say={setSaid} />}
+          {view.teams.some((t) => t.institution) && <BlockGuard><Machinery say={setSaid} /></BlockGuard>}
         </>}
     </Frame>
   );
