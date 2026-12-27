@@ -25,8 +25,10 @@ import { buildDesk } from "./build-desk.ts";
 
 const option = (name: string): string | undefined => { const n = process.argv.indexOf(`--${name}`); return n < 0 ? undefined : process.argv[n + 1]; };
 const [checkout] = process.argv.slice(2);
-if (!checkout || checkout.startsWith("--")) { console.error("usage: bun run organization:federation <Workbench checkout> [--out DIR] [--model URL --model-id ID]"); process.exit(2); }
+if (!checkout || checkout.startsWith("--")) { console.error("usage: bun run organization:federation <Workbench checkout> [--out DIR] [--model URL --model-id ID [--late-only]]"); process.exit(2); }
 const ROOT = join(import.meta.dir, ".."), CHARTERS = join(ROOT, "examples/organizations/godspeed-ai"), WORKBENCH = resolve(checkout), OUT = resolve(option("out") ?? join(ROOT, "tmp/organization-federation")), MODEL = option("model"), MODEL_ID = option("model-id") ?? "";
+/** Only what agents bring up by themselves: a proposal and a clash. */
+const LATE = process.argv.includes("--late-only");
 const DOMAINFORGE = process.env.HORIZON_DOMAINFORGE_BIN || "domainforge";
 for (const [ok, what] of [[binary, "Chromium"], [Bun.which("script"), "the `script` command"], [spawnSync(DOMAINFORGE, ["project", "--help"], { encoding: "utf8" }).stdout?.includes("institution"), "a DomainForge that reads organizations (set HORIZON_DOMAINFORGE_BIN)"]] as const)
   if (!ok) { console.error(`This needs ${what}.`); process.exit(2); }
@@ -297,6 +299,7 @@ try {
   tell(`Horizon noticed: “${found.words}” It drew the change from ${found.plan.split.found.length} cases and tested it on ${held.cases} others: ${held.person_steps} requests to a person before, ${held.still_asked} with it, ${held.missed_stops} of ${held.stops} refusals missed. Sam adopted it as version ${ops.approved!.version} with a code.\n\nThe same 40 invented measurements, before and after: Sam was asked **${first.asked}** times, then **${second.asked}**. Each time two refusals in a row had paused the responsibility, Sam also said to go on (${first.went_on} times, then ${second.went_on}). Every refusal was still asked for.`);
 
   if (!MODEL) tell("\nThe Experts' work in A, C, D and E was left out: no model was given. Fixed checks stood in for them.");
+  if (LATE) tell("\nA, C, D, E and the settling were left out on request (`--late-only`)."); else {
   part(MODEL ? "A. One person says what they want" : "A. One person gives a team a case");
   let given = "Make the desk's organization page open faster: say what the likely cause is and the smallest change worth trying.";
   if (MODEL) {
@@ -337,7 +340,7 @@ try {
   must(stepOf(await product(), "examine-problem").status === "working", "an unreachable cell changed the step");
   await hq.kill(); await hq.start(); await lab.start();
   tell("The lab was killed while it had the case. Headquarters said it could not be reached and kept the step open; nothing was approved or done in its place. Then headquarters was killed too, and both were started again.");
-  const theirsToSay = await until("the lab's steward is asked", async () => (await lab.items()).find((i) => i.step?.startsWith("publish")) ?? (await Promise.all((await lab.items()).filter((i) => i.kind === "stopped").map(async (i) => { tell(`- The lab's work stopped (“${i.because.slice(0, 160)}”); its steward tried again.`); await lab.answer(i, "again"); })), null), MODEL ? 600_000 : 60_000, 1000);
+  const theirsToSay = await until("the lab's steward is asked", async () => (await lab.items()).find((i) => i.step?.startsWith("publish")) ?? (await Promise.all((await lab.items()).filter((i) => i.kind === "stopped").map(async (i) => { tell(`- The lab's work stopped (“${i.because.slice(0, 160)}”); its steward tried again.`); await lab.answer(i, "again"); })), null), MODEL ? 1_200_000 : 60_000, 1000);
   must(!(await hq.items()).some((i) => i.step?.startsWith("publish")), "the lab's decision was offered at headquarters");
   await lab.answer(theirsToSay, "done", "Published for headquarters");
   const back = await until("the finding is back", async () => { const s = stepOf(await product(), "examine-problem"); return s.status === "done" ? s : null; }, 90_000);
@@ -360,6 +363,7 @@ try {
   const again = await post("/together", { op: "join", code, name: "Headquarters" });
   must(!again.ok, "the old invitation let headquarters back in");
   tell(`The old code does not bring it back: “${again.message}”`);
+  }
   await visit("organization"); await page.getByRole("button", { name: /GodSpeed AI operations/ }).first().click(); await page.getByRole("tab", { name: "At work" }).click(); await page.waitForTimeout(800); await picture("6-at-work");
 
   const improvementCases = async (): Promise<WorkingInstitution["cases"]> => (await workOf(org.improvement!.id)).institutions.find((i) => i.institution.institutionId === running.improvement)!.cases;
