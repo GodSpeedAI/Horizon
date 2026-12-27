@@ -225,8 +225,8 @@ try {
   tell("Operations measures with fixed checks and Sam verifies. Improvement gives its first step to Operations, on the same machine. Product gives its first step to the research lab, on the other one.");
 
   part("Standing responsibilities");
-  const duty = async (name: string, title: string, serves: Any, owner: string, direction: string, watches: Any[], done_when: string[], limits: Any, claims: Any[] = []): Promise<string> => {
-    const w = (await taken(post("/work", { op: "duty", id: org[name]!.id, institution: running[name], terms: { title, direction, serves, owner, watches, done_when, limits, claims, priority: 5, ends: new Date(Date.now() + 7 * 86_400_000).toISOString(), workspace: hq.folder, start_now: false } }), title)).work!;
+  const duty = async (name: string, title: string, serves: Any, owner: string, direction: string, watches: Any[], done_when: string[], limits: Any, claims: Any[] = [], may_look = false): Promise<string> => {
+    const w = (await taken(post("/work", { op: "duty", id: org[name]!.id, institution: running[name], terms: { title, direction, serves, owner, watches, done_when, limits, claims, priority: 5, ends: new Date(Date.now() + 7 * 86_400_000).toISOString(), workspace: hq.folder, start_now: false, may_look } }), title)).work!;
     const d = w.duties!.find((x) => x.terms.title === title && x.status === "proposed")!;
     await approving(() => post("/work", { op: "start_duty", id: org[name]!.id, institution: running[name], duty: d.mandateId, digest: d.digest, alongside: false }), `start ${title}`);
     return d.mandateId;
@@ -234,12 +234,7 @@ try {
   const heard = (type: string) => [{ kind: "event", source: "this-computer", type, when: null }, { kind: "calendar", recurrence: { kind: "daily", time: "04:00", timezone: "UTC" } }];
   const measureOf = (name: string): Any => { const m = org[name]!.approved!.institution.measures?.[0]; return m ? { kind: "measure", name: m.name } : { kind: "step", name: org[name]!.approved!.institution.interactions[0]!.id }; };
   const watching = await duty("operations", "Keep the disk from filling up", measureOf("operations"), "Founder", "Look at every reported measurement and close it, or bring it to a person.", heard("disk.measured"), ["The measured share is written down", "Somebody checked it"], { open: 5, perDay: 200, tokens: 1_000_000 });
-  const cost = await duty("improvement", "Keep the cost of running down", measureOf("improvement"), "Founder", "When a cost is reported, propose the smallest simplification that would lower it.", heard("cost.reported"), ["One simplification is written down with what it could let through"], { open: 1, perDay: 12, tokens: 4_000_000 });
-  // Without this its Experts cannot see their team's earlier cases, and so cannot cite any. Horizon has no place to say it, so it is said as in Workbench's own page.
-  const { terms: agreed, expiresAt } = ((await hq.go("mandate.list")).mandates as Any[]).find((m) => m.mandateId === cost)!;
-  await hq.go("mandate.manage", { mandateId: cost, action: "end" });
-  const seeing = await hq.go("mandate.propose", { institutionId: running.improvement, ...agreed, expiresAt, allows: ["organization.overview"] });
-  await hq.go("mandate.activate", { mandateId: seeing.mandateId, expectedDigest: seeing.digest });
+  await duty("improvement", "Keep the cost of running down", measureOf("improvement"), "Founder", "When a cost is reported, propose the smallest simplification that would lower it.", heard("cost.reported"), ["One simplification is written down with what it could let through"], { open: 1, perDay: 12, tokens: 4_000_000 }, [], true);
   const same = (await taken(post("/work", { op: "duty", id: org.operations!.id, institution: running.operations, terms: { title: "Watch the disk as well", direction: "Same", serves: measureOf("operations"), owner: "Founder", watches: heard("disk.measured"), done_when: ["Seen"], limits: { open: 1, perDay: 1, tokens: 1000 }, claims: [], priority: 5, ends: new Date(Date.now() + 86_400_000).toISOString(), workspace: hq.folder, start_now: false } }), "a second")).work!.duties!.find((d) => d.terms.title === "Watch the disk as well")!;
   must(same.overlaps.length > 0, "a duty for the same purpose was not noticed");
   await taken(post("/work", { op: "manage_duty", id: org.operations!.id, institution: running.operations, duty: same.mandateId, action: "end" }), "end the second");
