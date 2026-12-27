@@ -13,7 +13,7 @@ import { AtWork } from "../organization/AtWork.tsx";
 import { BlockGuard } from "../blocks/guard.tsx";
 import { Teams, Ties } from "../organization/Overview.tsx";
 import { depthKey, depthOf, goTo, keepDepth, usePlace } from "../organization/place.ts";
-import { Ask, Machinery, type Say, type Waiting } from "../organization/Together.tsx";
+import { Ask, Machinery, type Say, type Waiting, broughtWords } from "../organization/Together.tsx";
 import { Lanes } from "../organization/Lanes.tsx";
 import { documentId, resultName, slugOf, stepId } from "../organization/names.ts";
 import { firstScenario, shared, withAssumptions } from "../organization/scenario.ts";
@@ -90,13 +90,14 @@ export function Organization({ presenting, waiting = NONE, toNeeds = () => undef
   };
   if (presenting) return <Frame><p className="empty">Organizations are hidden while you present.</p></Frame>;
   const settle = (where: { readonly case?: string; readonly duty?: string }): void => toNeeds(waiting.find((w) => (where.case ? w.case === where.case : w.duty === where.duty))?.card);
-  if (showsCreate(making, view, team, open)) return <Frame><Said said={said} /><Create busy={busy} first={view?.teams.length === 0} words={making ?? ""} onCancel={() => setMaking(null)} onCreate={async (body) => { if (await act(body)) { goTo({ part: "documents", duty: null, case: null }); setMaking(null); } }} /></Frame>;
+  if (showsCreate(making, view, team, open)) return <Frame><Said said={said} /><Create busy={busy} first={view?.teams.length === 0} words={making ?? broughtWords()} onCancel={() => setMaking(null)} onCreate={async (body) => { if (await act(body)) { goTo({ part: "documents", duty: null, case: null }); setMaking(null); } }} /></Frame>;
   if (team === null || !open) return (
     <Frame page={page} {...(team !== null || at.institution !== null ? { back: () => goTo({ team: null, institution: null }) } : {})}>
       <Said said={said} />
       {team !== null || (at.institution !== null && view?.connected !== false) ? <p className="org-waiting" role="status">Opening the team…</p> : view === null ? (lost ? <div className="org-first"><p>{lost}</p><button type="button" onClick={() => void refresh()}>Try again</button></div> : <p className="org-waiting" role="status">Looking at how your teams are…</p>)
         : <>
           {view.teams.some((t) => t.state !== "draft") && <Ask say={setSaid} view={view} waiting={waiting} toNeeds={toNeeds} describe={(words) => setMaking(words)} />}
+          {view.teams.length > 0 && view.teams.every((t) => t.state === "draft") && broughtWords() && <div className="org-first"><p>You asked for: “{broughtWords()}”. No team is approved yet, so nobody can take it on. Approve one below, or describe a team for this.</p><p className="org-actions"><button type="button" className="primary" onClick={() => setMaking(broughtWords())}>Describe a team for this</button></p></div>}
           {lost && <div className="org-lost" role="alert"><p>{lost} What is shown is from before.</p><p className="org-actions"><button type="button" onClick={() => void refresh()}>Try again</button></p></div>}
           {!view.connected && view.words && <div className="org-lost" role="alert"><p>{view.words} What your teams are doing cannot be shown until it answers. Nothing you set up is lost.</p><p className="org-actions"><button type="button" onClick={() => void refresh()}>Try again</button></p></div>}
           <Teams view={view} waiting={waiting} toNeeds={toNeeds} />

@@ -213,7 +213,7 @@ export function Desk(props: DeskProps): ReactNode {
   // What lies under the open conversation is drawn as it was left.
   const centre = ui.view === "conversation" && ui.beneath !== null ? { ...ui, ...ui.beneath } : ui;
   const viewProps = { ui: centre, data, dispatch, onLink, ...(props.apps === undefined ? {} : { apps: props.apps }) };
-  const waiting = useMemo(() => (data?.decide.cards ?? []).filter((c) => c.held === null).map((c) => ({ card: c.id, title: c.title, team: c.organization?.institution ?? "", kind: c.organization ? NEEDS[c.organization.need].word : "A decision", about: c.organization?.happened ?? "", case: c.organization?.place.case ?? null, duty: c.organization?.place.duty ?? null })), [data?.decide.cards]);
+  const waiting = useMemo(() => (data?.decide.cards ?? []).filter((c) => c.held === null).map((c) => ({ card: c.id, title: c.title, team: c.organization?.institution ?? "", institution: c.organization?.place.institution ?? null, kind: c.organization ? NEEDS[c.organization.need].word : "A decision", about: c.organization?.happened ?? "", case: c.organization?.place.case ?? null, duty: c.organization?.place.duty ?? null })), [data?.decide.cards]);
   const view: Record<Exclude<ViewId, "conversation">, ReactNode> = {
     today: <Today {...viewProps} />,
     explore: <Explore {...viewProps} />,

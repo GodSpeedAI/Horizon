@@ -20,11 +20,11 @@ const PAGE = 30;
 export const dutyWords = (d: DutyGlance): string => (d.needs > 0 ? "a case waits for you" : (() => { const w = stateWords({ state: d.state, next: d.next, wait: d.wait, paused: d.paused === null ? null : { words: d.paused } }); return w[0]!.toLowerCase() + w.slice(1); })());
 export const openTeam = (t: Pick<TeamGlance, "id" | "state">, more: { readonly duty?: string; readonly case?: string } = {}): void => goTo({ team: t.id, institution: null, part: null, duty: more.duty ?? null, case: more.case ?? null, from: null });
 
-interface Asked { readonly card: string; readonly title: string; readonly team: string }
+interface Asked { readonly card: string; readonly title: string; /** The running institution it is about. */ readonly institution?: string | null }
 interface Asks { readonly waiting?: readonly Asked[]; readonly toNeeds?: (card?: string) => void }
 
 function Line({ t, waiting = [], toNeeds }: { readonly t: TeamGlance } & Asks): ReactNode {
-  const s = STATES[t.state], urgent = t.duties.toSorted((a, b) => b.needs - a.needs), asked = waiting.filter((w) => w.team !== "" && w.team === t.title);
+  const s = STATES[t.state], urgent = t.duties.toSorted((a, b) => b.needs - a.needs), asked = waiting.filter((w) => w.institution && t.institutions.includes(w.institution));
   return (
     <li data-team={t.id} data-state={t.state}>
       <button type="button" className="org-open" onClick={() => openTeam(t)}><b>{t.title}</b> <span className="org-state" data-tone={s.tone}>{t.needs > 1 ? `${t.needs} things wait for you` : s.word}</span></button>

@@ -153,7 +153,7 @@ export function Preview({ card, decision, onReason, onConfirm, onCancel, onRefre
         </button>
       </div>
       <p id="confirm-why" className="muted" role="status">
-        {off ?? "Nothing has been sent yet. The button applies to exactly the preview above."}
+        {off ?? `${decision.problem === null ? "Nothing has been sent yet. " : ""}The button applies to exactly the preview above.`}
       </p>
     </section>
   );

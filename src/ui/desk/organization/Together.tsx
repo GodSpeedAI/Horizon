@@ -35,6 +35,8 @@ interface Kept { readonly words: string; readonly plan: DirectionPlan | null; re
 let kept: Kept = { words: "", plan: null, shown: null, done: {} };
 let arrived = false;
 let bringing: ((words: string) => void) | null = null;
+/** Words brought here that nothing was done with yet. */
+export const broughtWords = (): string => (kept.plan === null && kept.shown === null ? kept.words : "");
 /** Words typed somewhere else that are meant for a team. They are put in the box here; the person still says Go. */
 export function bringWords(words: string): void { kept = { words, plan: null, shown: null, done: {} }; if (bringing) bringing(words); else arrived = true; }
 
