@@ -24,7 +24,8 @@ Every record also has `checksums` (each artifact file matches `SHA256SUMS`) and 
   sidecar smoke is their evidence, and a headless GUI launch is not attempted there.
 - **uninstall** requires that nothing remains under the install path. User data (for example `~/.local/share/ai.godspeed.horizon`)
   may remain; what remains is listed in the step's `evidence.user_data_remaining`.
-- **upgrade** is always `NOT_RUN`, reason "no previous release". It is never required.
+- **upgrade** is always `NOT_RUN`, reason "no previous release". It is never required. Two published headless
+  releases are checked by hand with `scripts/qualify-upgrade.py`; it is not part of the record.
 
 ## Statuses
 
