@@ -52,8 +52,8 @@ export function StatusBar({ status, onPresenting, remote = null }: StatusBarProp
           </li>
         ))}
         {parts.some(aside) ? (
-          <li>
-            <details className="settings">
+          <li data-connected="no">
+            <details className="settings parts-aside">
               <summary>{parts.filter(aside).length} not connected</summary>
               <div className="settings-body">
                 {parts.filter(aside).map((part) => <p key={part.name}>{part.words}</p>)}
