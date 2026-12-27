@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.1](https://github.com/GodSpeedAI/Horizon/compare/horizon-v0.8.0...horizon-v0.8.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **desk:** the top bar no longer contradicts what the teams are doing ([#160](https://github.com/GodSpeedAI/Horizon/issues/160)) ([31a237f](https://github.com/GodSpeedAI/Horizon/commit/31a237f0210083b6d8a804a7de7c600b78f8b674))
+* **desk:** words typed anywhere can be given to a team, and an unknown count is never shown as 0 ([#158](https://github.com/GodSpeedAI/Horizon/issues/158)) ([bd4d2d9](https://github.com/GodSpeedAI/Horizon/commit/bd4d2d9be21bf75b529e8e08be1a9323e671bd65))
+
 ## [0.8.0](https://github.com/GodSpeedAI/Horizon/compare/horizon-v0.7.0...horizon-v0.8.0) (2026-12-27)
 
 
