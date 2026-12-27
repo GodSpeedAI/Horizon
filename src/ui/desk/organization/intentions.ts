@@ -18,7 +18,8 @@ const DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", 
 export function whenSaid(words: string): { readonly weekday: number | null; readonly time: string | null } | null {
   const day = DAYS.findIndex((d) => new RegExp(`\\b(?:every|each|on)\\s+${d}s?\\b|\\b${d}s\\b`, "i").test(words)), weekly = /\b(?:every week|each week|weekly|once a week)\b/i.test(words), daily = /\b(?:every (?:day|morning|evening|night)|each (?:day|morning)|daily)\b/i.test(words);
   const at = /\bat\s+(\d{1,2})(?::([0-5]\d))?\s*(am|pm)?\b/i.exec(words), hour = at ? (Number(at[1]) % (at[3] ? 12 : 24)) + (at[3]?.toLowerCase() === "pm" ? 12 : 0) : null;
-  const time = at && hour !== null && Number(at[1]) < 24 && (at[2] || at[3]) ? `${String(hour).padStart(2, "0")}:${at[2] ?? "00"}` : null;
+  // "At 7" is a time once a day was named. Without one it may be anything: "at 3 teams".
+  const time = at && hour !== null && Number(at[1]) < 24 && (at[2] || at[3] || day >= 0 || weekly || daily) ? `${String(hour).padStart(2, "0")}:${at[2] ?? "00"}` : null;
   return day >= 0 ? { weekday: day, time } : weekly ? { weekday: 1, time } : daily || time ? { weekday: null, time } : null;
 }
 /** A short name out of a longer sentence: its first few words, without what says when. */

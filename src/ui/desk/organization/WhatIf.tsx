@@ -15,6 +15,24 @@ export function IfShown({ found }: { readonly found: IfAnswer }): ReactNode {
     </div>
   );
 }
+/** Each way a clash could be settled, tried out before it is chosen. */
+export function BothWays({ between: [a, b] }: { readonly between: readonly { readonly id: string; readonly title: string }[] }): ReactNode {
+  const [found, setFound] = useState<readonly IfAnswer[] | null>(null), [bad, setBad] = useState(""), [busy, setBusy] = useState(false);
+  if (!a) return null;
+  const ways: readonly (readonly [string, IfChange])[] = b ? [[a.id, { kind: "first", over: b.id }], [b.id, { kind: "first", over: a.id }]] : [[a.id, { kind: "pause" }]];
+  const look = async (): Promise<void> => {
+    setBusy(true); setBad("");
+    const all = await Promise.all(ways.map(([duty, what]) => change({ op: "what_if", duty, change: what }, "/together") as unknown as Promise<Answer<{ if: IfAnswer }>>)), wrong = all.find((x) => !x.ok);
+    setBusy(false);
+    if (wrong && !wrong.ok) setBad(wrong.message); else setFound(all.flatMap((x) => (x.ok ? [x.if] : [])));
+  };
+  return (
+    <div className="org-what-if" data-both-ways>
+      {!found && <p><button type="button" disabled={busy} onClick={() => void look()}>{b ? "See what each way would do" : `See what pausing “${a.title}” would do`}</button></p>}
+      <div role="status" aria-busy={busy}>{bad ? <p className="error">{bad}</p> : found ? found.map((f) => <IfShown key={f.title} found={f} />) : busy ? <p className="muted">Working it out…</p> : null}</div>
+    </div>
+  );
+}
 export function WhatIf({ duty, rivals, change: use }: { readonly duty: { readonly id: string; readonly perDay: number; readonly paused: boolean }; readonly rivals: readonly { readonly id: string; readonly title: string }[]; /** Goes on to the real change. */ readonly change?: (perDay: number) => void }): ReactNode {
   const [found, setFound] = useState<IfAnswer | null>(null), [bad, setBad] = useState(""), [busy, setBusy] = useState(false), [perDay, setPerDay] = useState(String(Math.max(1, Math.floor(duty.perDay / 2)))), turn = useRef(0);
   const look = async (what: IfChange): Promise<void> => {

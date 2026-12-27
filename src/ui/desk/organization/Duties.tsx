@@ -47,7 +47,7 @@ export function Duties({ organization = "", work, open, model, busy, send, start
     <section aria-labelledby="org-duties">
       <div className="org-head"><h2 id="org-duties">Standing responsibilities</h2>{add}</div>
       {writing && <Propose key={writing.from?.mandateId ?? "new"} organization={organization} work={work} open={open} model={model} busy={busy} teamName={teamName} holder={holder} from={writing.from} replaces={writing.replaces} {...(writing.perDay === undefined ? {} : { perDay: writing.perDay })} cancel={() => write(null)}
-        propose={async (terms, now) => { if (now && start ? await start(terms) : await send({ op: "duty", institution: id, terms }, writing.replaces ? "The change is written down. The old one goes on until you use the new one." : "Written down. It starts nothing until you start it.")) write(null); }} />}
+        propose={async (terms, now) => { if (now && start ? await start(terms) : await send({ op: "duty", institution: id, terms, ...(writing.from && writing.replaces ? { like: writing.from.mandateId } : {}) }, writing.replaces ? "The change is written down. The old one goes on until you use the new one." : "Written down. It starts nothing until you start it.")) write(null); }} />}
       <div className="org-rows">{mine.map(one)}</div>
       {ended.length > 0 && <details className="org-more"><summary>{ended.length} ended just now</summary><div className="org-rows">{ended.map(one)}</div></details>}
       {other}
@@ -154,6 +154,7 @@ function Propose({ organization, work, open, model, busy, teamName, holder, from
         {number("Priority (9 goes first)", "priority", 0, 9)}
         {!replaces && <label className="org-check"><input type="checkbox" checked={v.now} onChange={(e) => setV({ ...v, now: e.target.checked })} /> Open a first case as soon as it starts</label>}
       </div></details>
+      {!replaces && f && (f.intervene || f.endWhen || f.allows?.length || f.limits.payment) && <p className="org-quiet">What it could pay, when it asked you first and what it could do without asking are not taken over from the one that ended.</p>}
       <p className="org-actions">{replaces ? <button type="submit" className="primary" disabled={busy || !ready}>Write the change down</button> : <><button type="submit" className="primary" value="now" disabled={busy || !ready}>Start it</button><button type="submit" value="later" disabled={busy || !ready}>Keep it as a proposal</button></>}<button type="button" onClick={cancel}>Cancel</button></p>
     </form>
   );

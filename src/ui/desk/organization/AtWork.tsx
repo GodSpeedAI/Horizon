@@ -57,9 +57,9 @@ export function AtWork({ o, say, onOrganization, toNeeds, ties, needs }: { reado
   const open = work?.institutions.find((i) => i.institution.institutionId === chosen) ?? copies.find(holds) ?? copies.find((i) => i.current) ?? copies[0] ?? null;
   const moving = open?.cases.some((c) => !c.ready && (c.status === "running" || c.steps.some((s) => s.status === "working"))) ?? false;
   useEffect(() => { if (!moving) return; const timer = setInterval(() => void load(), 5000); return () => clearInterval(timer); }, [moving, load]);
-  if (lost) return <div className="org-first"><p>{lost}</p><button type="button" onClick={() => void load()}>Try again</button></div>;
+  if (lost) return <div className="org-first" role="alert"><p>{lost}</p><p className="org-quiet">What this team is doing is not known here until that works. Nothing you set up is lost.</p><button type="button" onClick={() => void load()}>Try again</button></div>;
   if (!work) return <div className="org-waiting" role="status">Asking Workbench how this team is…</div>;
-  if (!work.connected) return <div className="org-first"><h2>Put it to work</h2><p>{work.words}</p><p className="org-quiet">Once Workbench is connected, people, AI experts and fixed checks can hold the roles you approved, and carry real cases through the steps.</p></div>;
+  if (!work.connected) return <div className="org-first"><p>{work.words}</p><p className="org-quiet">Once Workbench is connected, people, AI experts and fixed checks can hold the roles you approved, and carry real cases through the steps.</p></div>;
   if (!open || setting) return <Assign teams={(work.teams ?? []).filter((t) => t.id !== open?.institution.institutionId)} base={base} busy={busy} {...(open ? { cancel: () => setSetting(false), from: open.institution.revisions.at(-1)!.bindings } : {})} propose={async (bindings) => { if (await send({ op: "propose", bindings })) { setSetting(false); choose(null); } }} />;
   const compare = (also?: readonly { system: string; text: string }[]) => send({ op: "records", institution: open.institution.institutionId, expected_rev: o.rev, ...(also ? { also } : {}) }, "Set beside the model. Look under Records.");
   const improve = async (): Promise<void> => {

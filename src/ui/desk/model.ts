@@ -187,6 +187,7 @@ export interface OrganizationMatter {
   readonly happened: string; readonly why: string | null; readonly asks: string; readonly stake: string | null; readonly if_nothing: string | null; readonly standing: Standing | null;
   /** Matters with the same key ask the same thing about the same responsibility. */ readonly joined: string; /** Others one answer settles. */ readonly alike: number;
   /** What a team asks to be changed, with what was looked up first. */ readonly change?: Change;
+  /** The responsibilities that clash. */ readonly between?: readonly { readonly id: string; readonly title: string }[];
   /** In the order of the card's accept and reject. */
   readonly choices: readonly { readonly id: string; readonly label: string; readonly then: string }[];
   /** Null when nothing checked gives a reason to advise anything. */

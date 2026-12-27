@@ -9,6 +9,7 @@ import { ageWords, type DecisionCardData, type OrganizationMatter } from "../mod
 import { NEEDS } from "./needs.ts";
 import { goTo } from "./place.ts";
 import { Proposal } from "./Terms.tsx";
+import { BothWays } from "./WhatIf.tsx";
 import { readable } from "./words.ts";
 
 /** What something rests on when it was not seen: said in words, never by colour alone. */
@@ -44,6 +45,7 @@ export function NeedBody({ card, matter, highlighted, dispatch }: { readonly car
       <details className="need-more"><summary>Why, and what it rests on</summary>
         <dl className="org-promise">{facts.map(([name, words]) => words && <div key={name}><dt>{name}</dt><dd>{words}</dd></div>)}
           <div><dt>Where each choice leads</dt><dd><ul>{matter.choices.map((c) => <li key={c.id}><strong>{c.label}</strong>: {c.then}</li>)}</ul></dd></div></dl>
+        {matter.between && <BothWays between={matter.between} />}
         {matter.change && <Proposal change={matter.change} />}
         {matter.evidence.length > 0 && <h3>The work behind it</h3>}
         {matter.evidence.map((e) => (

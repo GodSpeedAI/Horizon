@@ -46,6 +46,8 @@ export function stateWords(d: Pick<Duty, "state" | "next" | "wait"> & { readonly
 }
 
 type Row = readonly [string, ReactNode];
+/** What a team may do to itself without asking, in the order Workbench names it. */
+const ALLOWED: Readonly<Record<string, string>> = { "duty.revise": "make this smaller", "duty.retire": "end this", "routine.change": "change how it does it", "team.form": "set up a team for a while", "team.dissolve": "end such a team", "case.open": "open a case", "organization.overview": "look at the whole organization" };
 export function Promised({ terms: t, owner, teamName, more = [] }: { readonly terms: Partial<Terms>; readonly owner?: string | undefined; readonly teamName: (id: string) => string; readonly more?: readonly Row[] }): ReactNode {
   const rows: Row[] = [
     ...(t.direction ? [["Looks after", t.direction] as const] : []),
@@ -55,6 +57,12 @@ export function Promised({ terms: t, owner, teamName, more = [] }: { readonly te
     ...(t.limits?.open && t.limits.perDay ? [["Limits", `${limitWords({ limits: t.limits })}${t.expiresAt ? `, until ${day(t.expiresAt)}` : ""}${t.failuresBeforePause ? `. It pauses itself after ${t.failuresBeforePause} that go wrong` : ""}`] as const] : []),
     ...(t.serves ? [["Serves", readable(t.serves.name)] as const] : []),
     ...(Array.isArray(t.claims) && t.claims.length ? [["Needs", t.claims.map((c) => `${c.amount} of ${spoken(c.resource)}`).join(", ")] as const] : []),
+    ...(t.intervene ? [["Asks you first when", spoken(t.intervene.replace(/_/g, " "))] as const] : []),
+    ...(t.endWhen ? [["Is over when", spoken(t.endWhen.replace(/_/g, " "))] as const] : []),
+    ...(Array.isArray(t.allows) && t.allows.length ? [["May do without asking", t.allows.map((a) => ALLOWED[a] ?? spoken(a)).join(", ")] as const] : []),
+    ...(t.limits?.payment ? [["May pay", `${t.limits.payment} in all`] as const] : []),
+    ...(Array.isArray(t.effects) && t.effects.length ? [["Changes for others", t.effects.map((e) => spoken(e.subject)).join(", ")] as const] : []),
+    ...(Array.isArray(t.relies) && t.relies.length ? [["Counts on", t.relies.map((r) => `${spoken(r.subject)}: ${spoken(r.expects)}`).join(", ")] as const] : []),
     ...more,
   ];
   return <dl className="org-promise">{rows.map(([name, words]) => <div key={name}><dt>{name}</dt><dd>{words}</dd></div>)}</dl>;

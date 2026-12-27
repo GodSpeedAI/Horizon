@@ -309,7 +309,7 @@ function organizationCard(item: AttentionItem): DecisionCardData {
       happened: [step ? item.title : say(item.because), ...(known.length ? [`Known so far: ${known.join(", ")}`] : [])].map((w) => w.replace(/\.$/, "")).filter(Boolean).join(". "),
       why: item.who ? `${item.who.holder} answers for ${item.who.institution}` : step ? say(item.because) : null,
       asks: item.proposal ? `${by(item.proposal.by.holder)}, for ${item.institution}` : item.institution, stake: item.stake || null, if_nothing: item.ifNothing || null,
-      standing: item.standing && item.standing !== "observed" ? item.standing : null, ...(item.proposal ? { change: item.proposal } : {}),
+      standing: item.standing && item.standing !== "observed" ? item.standing : null, ...(item.proposal ? { change: item.proposal } : {}), ...(item.between?.length ? { between: item.between } : {}),
       choices: item.choices,
       recommend: recommended ? { label: recommended.label, because: say(item.recommend!.because.replace(/\b(?:facts\.\w+|inst-[\w-]+|cell:\w+)/g, by)) } : null,
       evidence: item.evidence.map((e) => ({ ...e, by: by(e.by) })),
