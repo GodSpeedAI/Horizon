@@ -2528,7 +2528,7 @@ export async function createApplication(
     const done = (await response.clone().json().catch(() => null)) as { ok?: boolean; code?: string; message?: string; receipt?: string | null } | null;
     // Waiting for the code is not a decision yet, so it leaves no row that reads like a refused one.
     if (done?.code === "awaiting_local_confirmation") return response;
-    const verb = sent.choice === "hold" ? "Held" : sent.choice === "release" ? "Released" : card.organization !== undefined ? `Answered "${card.organization.choices[sent.choice === "reject" ? 1 : 0]?.label ?? ""}"` : sent.choice === "reject" ? "Rejected" : card.kind === "human_step" ? "Marked done" : "Accepted";
+    const verb = sent.choice === "hold" ? "Held" : sent.choice === "release" ? "Released" : card.organization !== undefined ? `Answered "${(card.organization.choices.find((c) => `option:${c.id}` === sent.choice) ?? card.organization.choices[sent.choice === "reject" ? 1 : 0])?.label ?? ""}"` : sent.choice === "reject" ? "Rejected" : card.kind === "human_step" ? "Marked done" : "Accepted";
     const human = /^human:([^:]+):(.+)$/.exec(card.id);
     const recorded = await logRow({ source: "you", kind: "decision", words: `${verb}: ${card.title}`, outcome: done?.message ?? "", status: done?.ok === true ? "done" : "refused", refs: { ...(human ? { case_id: human[1]!, step_id: human[2]! } : {}), ...(typeof done?.receipt === "string" ? { intent_id: done.receipt } : {}) } });
     return withRecorded(response, recorded);

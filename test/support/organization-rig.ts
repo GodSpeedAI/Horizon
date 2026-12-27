@@ -11,6 +11,10 @@ import type { WorkView } from "../../src/capabilities/organization-work.ts";
 import { horizonDocument, writeConfig } from "./config.ts";
 import { binary } from "./desk-browser.ts";
 
+/** What the desk under test is started with. The store is named, because Bun reads `.env` again in the child and would put a person's own back. */
+export const horizonEnv = (env: Record<string, string | undefined>, root: string, config: string): Record<string, string | undefined> =>
+  ({ ...env, HORIZON_STORE: join(root, "horizon.sqlite"), HORIZON_CONFIG: config, HORIZON_SETUP: "", HORIZON_TERMINAL_SOCKET: "", HORIZON_SECRET_FILE: join(root, "launch.secret"), HORIZON_AGENT_KEY_FILE: join(root, "agent.key") });
+
 export type Any = Record<string, any>;
 export type Reply = { readonly ok: boolean; readonly message?: string; readonly organization?: OrganizationView; readonly work?: WorkView } & Any;
 const ROOT = join(import.meta.dir, "../.."), CHARTERS = join(ROOT, "examples/organizations/godspeed-ai");
@@ -63,7 +67,7 @@ export async function startRig(workbench: string, options: { readonly answers?: 
     await go("identity.connectHorizon");
 
     const config = await writeConfig(join(root, "horizon.toml"), { ...horizonDocument({ storePath: join(root, "horizon.sqlite"), secretPath: join(root, "launch.secret") }), server: { port: 0, bind_host: "127.0.0.1" }, workshop: { url: `http://127.0.0.1:${port}`, key_path: join(root, "secrets/workbench.key") } });
-    const horizon = Bun.spawn(["script", "-qfec", "bun run src/main.ts", "/dev/null"], { cwd: ROOT, stdin: "pipe", stdout: "pipe", stderr: "pipe", env: { ...env, HORIZON_CONFIG: config, HORIZON_SETUP: "", HORIZON_TERMINAL_SOCKET: "", HORIZON_SECRET_FILE: join(root, "launch.secret"), HORIZON_AGENT_KEY_FILE: join(root, "agent.key") } });
+    const horizon = Bun.spawn(["script", "-qfec", "bun run src/main.ts", "/dev/null"], { cwd: ROOT, stdin: "pipe", stdout: "pipe", stderr: "pipe", env: horizonEnv(env, root, config) });
     clean.push(async () => { horizon.kill(); await horizon.exited; });
     let printed = "";
     void (async () => { const text = new TextDecoder(); for await (const chunk of horizon.stdout) printed += text.decode(chunk).replaceAll("\r", ""); })();

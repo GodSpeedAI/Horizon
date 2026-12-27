@@ -66,6 +66,8 @@ export type Work = Answer<{ readonly work?: WorkView; readonly organization?: Or
 export const changeWork = (body: Record<string, unknown>): Promise<Work> => change(body, "/work") as unknown as Promise<Work>;
 /** Sends a change and, when it needs a code, says so and goes on once the code was typed. */
 export async function changeWithCode(body: Record<string, unknown>, waiting: (words: string) => void, still: () => boolean): Promise<Work> {
+  // Someone who has left asks for nothing more, so no code is put on the terminal for them.
+  if (!still()) return { ok: false, message: "Nothing was changed." };
   const first = await changeWork(body);
   if (first.ok || !waitsForCode(first.message)) return first;
   waiting(waitWords(first.message));
@@ -80,6 +82,7 @@ export async function startDuty(at: { readonly id: string; readonly institution:
   if (!made.ok) return { state: "refused", message: made.message, duty: null, work: null };
   const mine = made.work?.duties?.filter((d) => d.institutionId === at.institution && d.status === "proposed" && d.terms.title === terms.title).toSorted((a, b) => (b.at ?? "").localeCompare(a.at ?? ""))[0], work = made.work ?? null;
   if (!mine?.digest) return { state: "proposed", message: "Written down. Read it over, then start it.", duty: mine?.mandateId ?? null, work };
+  if (!still()) return { state: "proposed", message: "Written down, but not started.", duty: mine.mandateId, work };
   if (mine.overlaps.length > 0) return { state: "proposed", message: "Written down, but not started: another responsibility looks after the same. Settle that first.", duty: mine.mandateId, work };
   const started = await changeWithCode({ op: "start_duty", ...at, duty: mine.mandateId, digest: mine.digest, alongside: false }, waiting, still);
   return started.ok ? { state: "started", message: "Started.", duty: mine.mandateId, work: started.work ?? work } : { state: "proposed", message: `${started.message} It is kept as a proposal.`, duty: mine.mandateId, work };

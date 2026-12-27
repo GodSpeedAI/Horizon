@@ -146,7 +146,7 @@ describe("a standing responsibility", () => {
 });
 
 // ── all of it at once, and what would happen if ──
-const teams = (n: number): OverviewView => ({ connected: true, words: "", changes: null, clashes: [], ties: [], tiesInAll: 0, teams: Array.from({ length: n }, (_, i) => ({ id: `t${i}`, institution: `i${i}`, title: `Team ${i}`, about: "", synthetic: false, state: i % 3 ? "asleep" : "waiting", needs: i % 3 ? 0 : 1, duties: [], cases: 0 })) });
+const teams = (n: number): OverviewView => ({ connected: true, words: "", changes: null, clashes: [], ties: [], tiesInAll: 0, teams: Array.from({ length: n }, (_, i) => ({ id: `t${i}`, institution: `i${i}`, institutions: [`i${i}`], title: `Team ${i}`, about: "", synthetic: false, state: i % 3 ? "asleep" : "waiting", needs: i % 3 ? 0 : 1, duties: [], cases: 0 })) });
 describe("the overview", () => {
   test("three teams are three lines: no search, no groups, no empty parts", () => {
     const html = renderToStaticMarkup(<><Teams view={teams(3)} /><Ties view={teams(3)} toNeeds={() => undefined} /></>);
@@ -167,6 +167,9 @@ describe("the overview", () => {
     expect(words).toContain("there is not enough for everyone at once"); expect(words).toContain("(worked out, not seen)"); expect(words).toContain("Settle it in Needs You");
   });
 });
+import { keptEnd, keptWatch } from "../src/ui/desk/organization/Duties.tsx";
+import { showsCreate } from "../src/ui/desk/views/Organization.tsx";
+import { horizonEnv } from "./support/organization-rig.ts";
 
 const CHARTER = readFileSync(join(import.meta.dir, "../examples/organizations/research/documents/CHARTER.md"), "utf8");
 const step = (id: string, performed_by: string): Interaction => ({ id, semantic_ref: `r::${id}`, declaration_key: `concept:${id}`, resource: id, from: "A", to: "A", performed_by, kind: "work", after: [], reviews: null, when: null, requires_person: false, within_minutes: null, evidence: null, basis: "declared", source: [] });
@@ -314,5 +317,46 @@ describe("what the desk must not do", () => {
       await expect(decisionsMade(w.ports, w.access)).rejects.toThrow();
       expect((await readOverview(w.ports, w.access)).connected).toBe(false);
     } finally { w.clean(); }
+  });
+});
+
+describe("what a review of the pull request found", () => {
+  /** The same Workbench, with its own list of working copies. */
+  const listing = (access: Access, rows: readonly Record<string, unknown>[]): Access => {
+    const { client } = access as unknown as { client: { invoke: (c: string, i: unknown) => Promise<unknown> } };
+    return { kind: "ready", client: { invoke: async (c: string, i: unknown) => (c === "institution.list" ? { institutions: rows } : client.invoke(c, i)) } } as unknown as Access;
+  };
+  const copy = (id: string, worldRef: string) => ({ institutionId: id, title: "Operations", status: "active", revision: 1, worldRef, cases: 1 });
+
+  test("every working copy that runs is counted, and a team nobody checked is not called idle", async () => {
+    const w = await world((ref) => ({ mandates: [duty({ worldRef: ref, institutionId: "i-old" })] }));
+    try {
+      const ref = w.team.approved!.institution.world_ref;
+      const [team] = (await readOverview(w.ports, listing(w.access, [copy("i-old", ref), copy("i-1", ref)]))).teams;
+      expect([team!.institution, team!.institutions, team!.cases, team!.duties.length]).toEqual(["i-1", ["i-old", "i-1"], 2, 1]);
+    } finally { w.clean(); }
+    const many = await world(() => ({ mandates: [] }));
+    try {
+      const ref = many.team.approved!.institution.world_ref;
+      const [team] = (await readOverview(many.ports, listing(many.access, Array.from({ length: 21 }, (_, n) => copy(`i-${n}`, ref))))).teams;
+      expect(team!.state).toBe("unknown");
+    } finally { many.clean(); }
+  });
+  test("a first trigger and an end the person did not touch are kept", () => {
+    const start = { trigger: "weekly", time: "09:00", weekday: "", minutes: "60", source: "", event: "", team: "", outcome: "settled" };
+    const had = { weekdays: [1, 3, 5] }, built = { weekdays: [2] };
+    expect(keptWatch(had, start, start, built)).toBe(had);
+    expect(keptWatch(had, start, { ...start, weekday: "2" }, built)).toBe(built);
+    expect(keptEnd("2027-03-01T08:00:00.000Z", "2027-03-01")).toBe("2027-03-01T08:00:00.000Z");
+    expect(keptEnd("2027-03-01T08:00:00.000Z", "2027-04-01")).toBe("2027-04-01T23:59:00");
+  });
+  test("a team just made is opened, not the form again", () => {
+    expect(showsCreate(null, { teams: [] }, null, null)).toBe(true);
+    expect(showsCreate(null, { teams: [] }, "made", { id: "made" })).toBe(false);
+  });
+  test("the desk under test never uses the person's own store, and scheduled work goes to the drafter", () => {
+    expect(horizonEnv({ HORIZON_STORE: "/own/desk.sqlite" }, "/tmp/x", "/tmp/x/horizon.toml").HORIZON_STORE).toBe("/tmp/x/horizon.sqlite");
+    expect(shownFor("Show our commitments")).toBe("commitments");
+    expect(shownFor("Have the team monitor our responsibilities every Monday at 9 and report gaps")).toBeNull();
   });
 });

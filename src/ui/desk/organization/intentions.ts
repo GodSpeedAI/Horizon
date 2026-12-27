@@ -11,7 +11,8 @@ const ASKS: readonly (readonly [Shown, RegExp])[] = [
   ["new-team", /\b(?:establish|set up|create|make|form|start|build)\b.{0,20}\bteam\b/i],
   ["commitments", /\b(?:monitor|show|check|how are|see|list|review)\b.*\b(?:commitments?|responsibilit(?:y|ies)|promises?|duties)\b/i],
 ];
-export const shownFor = (words: string): Shown | null => ASKS.find(([, says]) => says.test(words))?.[0] ?? null;
+/** Words that say when something is to be done ask for work, not only to be shown the list of what is already kept up. */
+export const shownFor = (words: string): Shown | null => { const shown = ASKS.find(([, says]) => says.test(words))?.[0] ?? null; return shown === "commitments" && whenSaid(words) !== null ? null : shown; };
 
 const DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"] as const;
 /** When something is to be done, as far as the words say so. Null when they do not. */

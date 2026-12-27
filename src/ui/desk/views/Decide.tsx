@@ -33,11 +33,14 @@ export function Decide({ ui, data, dispatch, confirm, release, nowMs }: DecideVi
   useEffect(() => {
     if (wanted === null || data === null) return;
     const at = groups.findIndex((g) => g.lead.id === wanted || g.rest.some((c) => c.id === wanted));
-    goTo({ card: null, ...(at >= place.needUpTo ? { needUpTo: at + 1 } : {}) });
+    // What the person had narrowed to can leave out the card they were sent to: then everything is shown again.
+    if (at < 0 && (place.needFind !== "" || place.needOnly !== null) && all.some((g) => g.lead.id === wanted || g.rest.some((c) => c.id === wanted))) { goTo({ needFind: "", needOnly: null }); return; }
+    if (at >= place.needUpTo) goTo({ needUpTo: at + 1 });
+    requestAnimationFrame(() => goTo({ card: null }));
     if (at < 0) return;
     dispatch({ type: "cursor", delta: at - ui.cursor, length: groups.length });
     requestAnimationFrame(() => document.querySelector(`[data-card-id="${CSS.escape(groups[at]!.lead.id)}"]`)?.scrollIntoView({ block: "nearest" }));
-  }, [wanted, data === null]); // eslint-disable-line
+  }, [wanted, data === null, place.needFind, place.needOnly]); // eslint-disable-line
   if (data === null) {
     return (
       <section aria-labelledby="decide-h" className="view" data-view-id="decide">
@@ -125,6 +128,9 @@ export function Decide({ ui, data, dispatch, confirm, release, nowMs }: DecideVi
 
 /** The others that ask the same thing about the same responsibility. Each keeps its own answer, because each is its own case. */
 function Rest({ cards, draw }: { readonly cards: readonly DecisionCardData[]; readonly draw: (card: DecisionCardData) => ReactNode }): ReactNode {
-  const [open, setOpen] = useState(false);
-  return <details className="need-rest" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}><summary>{cards.length} more like this from the same responsibility</summary>{open && cards.slice(0, 20).map(draw)}{open && cards.length > 20 && <p className="muted">{cards.length - 20} more come up as you answer these.</p>}</details>;
+  const wanted = usePlace().card, at = cards.findIndex((c) => c.id === wanted);
+  const [open, setOpen] = useState(at >= 0), [upTo, setUpTo] = useState(Math.max(20, at + 1));
+  // The one asked for is brought into sight, also when it is further down than the list goes.
+  useEffect(() => { if (at < 0) return; setOpen(true); setUpTo((n) => Math.max(n, at + 1)); requestAnimationFrame(() => document.querySelector(`[data-card-id="${CSS.escape(wanted!)}"]`)?.scrollIntoView({ block: "nearest" })); }, [at]); // eslint-disable-line
+  return <details className="need-rest" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}><summary>{cards.length} more like this from the same responsibility</summary>{open && cards.slice(0, upTo).map(draw)}{open && cards.length > upTo && <p><button type="button" onClick={() => setUpTo(upTo + 20)}>Show more ({cards.length - upTo} left)</button></p>}</details>;
 }

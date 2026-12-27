@@ -26,6 +26,9 @@ interface Props { readonly presenting: boolean; /** What waits for the person, f
 type Act = (body: Record<string, unknown>, done?: string) => Promise<boolean>;
 
 const NONE: readonly never[] = [];
+/** The form for a new team: asked for, or nothing to show instead. A team just made is shown, whatever was last read. */
+export const showsCreate = (making: string | null, view: { readonly teams: readonly unknown[] } | null, team: string | null, open: unknown): boolean =>
+  making !== null || (view !== null && view.teams.length === 0 && team === null && open === null);
 /** What scrolls under this page: the nearest box that does. */
 const scroller = (from: HTMLElement | null): HTMLElement => { for (let at = from; at; at = at.parentElement) if (/auto|scroll/.test(getComputedStyle(at).overflowY) && at.scrollHeight > at.clientHeight) return at; return document.documentElement; };
 
@@ -45,8 +48,9 @@ export function Organization({ presenting, waiting = NONE, toNeeds = () => undef
   useEffect(() => { if (!moving || presenting) return; const timer = setInterval(() => { if (document.visibilityState === "visible") void refresh(); }, 15_000); return () => clearInterval(timer); }, [moving, presenting, refresh]);
   // Sent here for work of which only the working copy is known.
   useEffect(() => {
-    if (at.institution === null || view === null) return;
-    const team = view.teams.find((t) => t.institution === at.institution);
+    // A read that failed says nothing about whether the team is there, so where the person was going is kept.
+    if (at.institution === null || view === null || !view.connected) return;
+    const team = view.teams.find((t) => t.institutions.includes(at.institution!));
     if (team) goTo({ team: team.id, institution: null }); else { goTo({ institution: null, duty: null, case: null }); setSaid({ tone: "bad", words: "That team is no longer at work here." }); }
   }, [at.institution, view]);
   const team = at.team, load = useCallback(async (id: string): Promise<void> => {
@@ -86,13 +90,14 @@ export function Organization({ presenting, waiting = NONE, toNeeds = () => undef
   };
   if (presenting) return <Frame><p className="empty">Organizations are hidden while you present.</p></Frame>;
   const settle = (where: { readonly case?: string; readonly duty?: string }): void => toNeeds(waiting.find((w) => (where.case ? w.case === where.case : w.duty === where.duty))?.card);
-  if (making !== null || (view !== null && view.teams.length === 0)) return <Frame><Said said={said} /><Create busy={busy} first={view?.teams.length === 0} words={making ?? ""} onCancel={() => setMaking(null)} onCreate={async (body) => { if (await act(body)) { goTo({ part: "documents", duty: null, case: null }); setMaking(null); } }} /></Frame>;
+  if (showsCreate(making, view, team, open)) return <Frame><Said said={said} /><Create busy={busy} first={view?.teams.length === 0} words={making ?? ""} onCancel={() => setMaking(null)} onCreate={async (body) => { if (await act(body)) { goTo({ part: "documents", duty: null, case: null }); setMaking(null); } }} /></Frame>;
   if (team === null || !open) return (
     <Frame page={page} {...(team !== null || at.institution !== null ? { back: () => goTo({ team: null, institution: null }) } : {})}>
       <Said said={said} />
-      {team !== null || at.institution !== null ? <p className="org-waiting" role="status">Opening the team…</p> : view === null ? (lost ? <div className="org-first"><p>{lost}</p><button type="button" onClick={() => void refresh()}>Try again</button></div> : <p className="org-waiting" role="status">Looking at how your teams are…</p>)
+      {team !== null || (at.institution !== null && view?.connected !== false) ? <p className="org-waiting" role="status">Opening the team…</p> : view === null ? (lost ? <div className="org-first"><p>{lost}</p><button type="button" onClick={() => void refresh()}>Try again</button></div> : <p className="org-waiting" role="status">Looking at how your teams are…</p>)
         : <>
           {view.teams.some((t) => t.state !== "draft") && <Ask say={setSaid} view={view} waiting={waiting} toNeeds={toNeeds} describe={(words) => setMaking(words)} />}
+          {lost && <div className="org-lost" role="alert"><p>{lost} What is shown is from before.</p><p className="org-actions"><button type="button" onClick={() => void refresh()}>Try again</button></p></div>}
           {!view.connected && view.words && <div className="org-lost" role="alert"><p>{view.words} What your teams are doing cannot be shown until it answers. Nothing you set up is lost.</p><p className="org-actions"><button type="button" onClick={() => void refresh()}>Try again</button></p></div>}
           <Teams view={view} />
           <BlockGuard><Ties view={view} toNeeds={toNeeds} /></BlockGuard>

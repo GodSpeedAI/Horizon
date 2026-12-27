@@ -42,7 +42,7 @@ export function Duties({ organization = "", work, open, model, busy, send, start
   const add = open.institution.status === "active" && !writing && <button type="button" disabled={busy} onClick={() => write({ from: null, replaces: false })}>Add</button>;
   const other = elsewhere > 0 && <p className="org-quiet">{elsewhere} more on another working copy.</p>;
   if (all.length === 0 && !writing) return <><p className="org-quiet">No standing responsibilities yet: cases start only when you give one. {add}</p>{other}</>;
-  const one = (d: Duty): ReactNode => <One key={d.mandateId} d={d} owed={d.episodes.filter((e) => open.cases.some((c) => c.caseId === e.caseId && c.status === "waiting")).length} was={d.status === "proposed" ? mine.find((x) => x.mandateId !== d.mandateId && x.status !== "proposed" && x.terms.title === d.terms.title) ?? null : null} siblings={mine} team={title || d.institution} owner={holder(d.terms.owner)} teamName={teamName} busy={busy} change={(perDay) => write({ from: d, replaces: d.status !== "ended", ...(perDay === undefined ? {} : { perDay }) })} send={async (body, done) => { const ok = await send({ institution: id, duty: d.mandateId, ...body }, done); if (ok && body.action === "end" && d.status !== "proposed") endedHere.set(id, [{ ...d, status: "ended" as const, state: "ended" as const, overlaps: [], digest: null }, ...(endedHere.get(id) ?? [])].slice(0, 10)); return ok; }} />;
+  const one = (d: Duty): ReactNode => <One key={d.mandateId} folderName={(id) => work.folders?.find((f) => f.id === id)?.name ?? id} d={d} owed={d.episodes.filter((e) => open.cases.some((c) => c.caseId === e.caseId && c.status === "waiting")).length} was={d.status === "proposed" ? mine.find((x) => x.mandateId !== d.mandateId && x.status !== "proposed" && x.terms.title === d.terms.title) ?? null : null} siblings={mine} team={title || d.institution} owner={holder(d.terms.owner)} teamName={teamName} busy={busy} change={(perDay) => write({ from: d, replaces: d.status !== "ended", ...(perDay === undefined ? {} : { perDay }) })} send={async (body, done) => { const ok = await send({ institution: id, duty: d.mandateId, ...body }, done); if (ok && body.action === "end" && d.status !== "proposed") endedHere.set(id, [{ ...d, status: "ended" as const, state: "ended" as const, overlaps: [], digest: null }, ...(endedHere.get(id) ?? [])].slice(0, 10)); return ok; }} />;
   return (
     <section aria-labelledby="org-duties">
       <div className="org-head"><h2 id="org-duties">Standing responsibilities</h2>{add}</div>
@@ -56,11 +56,11 @@ export function Duties({ organization = "", work, open, model, busy, send, start
   );
 }
 
-function One({ d, was, siblings, team, owner, teamName, busy, change, send, owed }: { /** Its cases that a person has to answer. */ readonly owed: number; readonly d: Duty; /** The one at work that this proposal would change. */ readonly was: Duty | null; readonly siblings: readonly Duty[]; readonly team: string; readonly owner: string; readonly teamName: (id: string) => string; readonly busy: boolean; readonly change: (perDay?: number) => void; readonly send: Send }): ReactNode {
+function One({ folderName, d, was, siblings, team, owner, teamName, busy, change, send, owed }: { readonly folderName: (id: string) => string; /** Its cases that a person has to answer. */ readonly owed: number; readonly d: Duty; /** The one at work that this proposal would change. */ readonly was: Duty | null; readonly siblings: readonly Duty[]; readonly team: string; readonly owner: string; readonly teamName: (id: string) => string; readonly busy: boolean; readonly change: (perDay?: number) => void; readonly send: Send }): ReactNode {
   const place = usePlace(), [alongside, setAlongside] = useState(false), [asking, ask] = useState<"end" | "if" | null>(null), row = useRef<HTMLDetailsElement>(null);
   const t = d.terms, chosen = place.duty === d.mandateId, open = chosen || (d.status === "proposed" && (place.duty === null || place.duty === was?.mandateId)), health = healthOf(d, owed), stays = d.paused?.why !== "tokens" && d.paused?.why !== "expired";
   useEffect(() => { if (chosen && !place.case) row.current?.scrollIntoView({ block: "nearest" }); if (chosen) look({ duty: d.mandateId, institution: d.institutionId, title: t.title, words: `the standing responsibility "${t.title}" (${t.direction}) of ${team}: ${d.settled} settled, ${d.stopped} stopped` }); }, [chosen]);
-  const changes = was ? differences(was.terms, t, teamName) : [], overlaps = d.overlaps.filter((o) => o.mandateId !== was?.mandateId);
+  const changes = was ? differences(was.terms, t, teamName, folderName) : [], overlaps = d.overlaps.filter((o) => o.mandateId !== was?.mandateId);
   const act = (body: Record<string, unknown>, done: string): void => { ask(null); goTo({ duty: d.mandateId }); void send(body, done); };
   return (
     <details ref={row} id={`duty-${d.mandateId}`} className="org-duty" data-state={d.state} open={open} onToggle={(e) => { const now = e.currentTarget.open; if (now && !open) goTo({ duty: d.mandateId, case: null }); else if (!now && chosen) goTo({ duty: "" }); }}>
@@ -90,6 +90,12 @@ function One({ d, was, siblings, team, owner, teamName, busy, change, send, owed
   );
 }
 
+const WATCH_FIELDS = ["trigger", "time", "weekday", "minutes", "source", "event", "team", "outcome"] as const;
+type WatchFields = Readonly<Record<(typeof WATCH_FIELDS)[number], string>>;
+/** A first trigger the person did not touch is kept as it was: the form cannot say all that one can hold. */
+export const keptWatch = <W,>(had: W | undefined, start: WatchFields, now: WatchFields, built: W): W => (had !== undefined && WATCH_FIELDS.every((k) => start[k] === now[k]) ? had : built);
+/** The end keeps its hour when the date was not changed. */
+export const keptEnd = (had: string | undefined, date: string): string => (had?.slice(0, 10) === date ? had : `${date}T23:59:00`);
 const inDays = (days: number): string => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
 /** The rule, measure or step whose own words are nearest to what was typed. Only a first choice: it is shown and can be changed. */
 function nearest(words: string, serves: readonly (readonly [string, string])[]): number {
@@ -103,24 +109,25 @@ function Propose({ organization, work, open, model, busy, teamName, holder, from
   const serves = useMemo(() => [...model.policies.map((p) => ["policy", p.name] as const), ...model.measures.map((m) => ["measure", m.name] as const), ...model.interactions.map((i) => ["step", i.id] as const)], [model]);
   const others = (work.teams ?? []).filter((t) => t.id !== open.institution.institutionId), folders = work.folders ?? [], f = from?.terms, first = f?.watches[0], r = first?.kind === "calendar" ? first.recurrence : null;
   const [v, setV] = useState(() => ({ title: f?.title ?? "", direction: f?.direction ?? usedWords(organization), serves: f ? String(Math.max(0, serves.findIndex(([k, n]) => k === f.serves.kind && n === f.serves.name))) : "", owner: f?.owner ?? people[0]?.role ?? "",
-    trigger: !first ? "" : first.kind === "repository" ? "folder" : first.kind === "calendar" ? (r!.kind === "weekly" ? "weekly" : "daily") : first.source.startsWith("institution:") ? "team" : "event", time: r && "time" in r ? r.time : "", weekday: r?.kind === "weekly" ? String(r.weekdays[0]) : "", minutes: first?.kind === "repository" ? String(first.everyMinutes) : "60",
+    trigger: !first ? "" : first.kind === "repository" ? "folder" : first.kind === "calendar" ? (r!.kind === "weekly" ? "weekly" : "daily") : first.source.startsWith("institution:") ? "team" : "event", time: r && "time" in r ? r.time : "", weekday: "", minutes: first?.kind === "repository" ? String(first.everyMinutes) : "60",
     source: first?.kind === "event" && !first.source.startsWith("institution:") ? first.source : "", event: first?.kind === "event" ? first.type : "", team: first?.kind === "event" && first.source.startsWith("institution:") ? first.source.slice("institution:".length) : others[0]?.id ?? "", outcome: first?.kind === "event" && first.source.startsWith("institution:") ? first.type : "settled",
     done: f?.doneWhen.join("\n") ?? "", open: String(f?.limits.open ?? 1), perDay: String(perDay ?? f?.limits.perDay ?? 5), tokens: String(f?.limits.tokens ?? 200_000), ends: from && Date.parse(from.expiresAt) > Date.now() + 86_400_000 ? from.expiresAt.slice(0, 10) : inDays(90), resource: f?.claims[0]?.resource ?? "", amount: String(f?.claims[0]?.amount ?? 1), priority: String(f?.priority ?? 0), workspace: f?.workspaceId ?? folders[0]?.id ?? "", now: false }));
+  const [start] = useState(() => v);
   const set = (name: keyof typeof v) => (e: { readonly target: { readonly value: string } }): void => { const value = e.target.value; setV((was) => ({ ...was, [name]: value })); };
   if (people.length === 0) return <p className="org-quiet">Someone has to answer for it: give a person one of the roles first. <button type="button" onClick={cancel}>Cancel</button></p>;
   if (folders.length === 0) return <p className="org-quiet">Open a folder in Workbench first; the cases are worked in it. <button type="button" onClick={cancel}>Cancel</button></p>;
   // What was not chosen is taken from the words as they are typed, and shown below before anything is approved.
   const said = whenSaid(v.direction), timezone = r && "timezone" in r ? r.timezone : Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const title = v.title.trim() || shortName(v.direction), trigger = v.trigger || (said && said.weekday !== null ? "weekly" : "daily"), time = v.time || said?.time || "09:00", weekday = v.weekday || String(said?.weekday ?? 1), at = v.serves === "" ? nearest(v.direction, serves) : Number(v.serves), done = (v.done.trim() || WENT_WELL).split("\n").map((l) => l.trim()).filter(Boolean);
+  const title = v.title.trim() || shortName(v.direction), trigger = v.trigger || (said && said.weekday !== null ? "weekly" : "daily"), time = v.time || said?.time || "09:00", weekday = v.weekday || String((r?.kind === "weekly" ? r.weekdays[0] : said?.weekday) ?? 1), at = v.serves === "" ? nearest(v.direction, serves) : Number(v.serves), done = (v.done.trim() || WENT_WELL).split("\n").map((l) => l.trim()).filter(Boolean);
   const watch: Watch = trigger === "daily" ? { kind: "calendar", recurrence: { kind: "daily", time, timezone } }
     : trigger === "weekly" ? { kind: "calendar", recurrence: { kind: "weekly", time, timezone, weekdays: r?.kind === "weekly" && !v.weekday ? r.weekdays : [Number(weekday)] } }
     : trigger === "folder" ? { kind: "repository", everyMinutes: Number(v.minutes) }
     : trigger === "event" ? { kind: "event", source: v.source.trim(), type: v.event.trim(), when: first?.kind === "event" ? first.when : null }
     : { kind: "event", source: `institution:${v.team}`, type: v.outcome, when: null };
   // One that has more than this form can show keeps the rest: only the first trigger and the first need are changed here.
-  const watches = [watch, ...(f?.watches.slice(1) ?? [])], claims = [...(v.resource.trim() ? [{ resource: v.resource.trim(), amount: Number(v.amount) }] : []), ...(f?.claims.slice(1) ?? [])];
+  const watches = [keptWatch(first, start, v, watch), ...(f?.watches.slice(1) ?? [])], claims = [...(v.resource.trim() ? [{ resource: v.resource.trim(), amount: Number(v.amount) }] : []), ...(f?.claims.slice(1) ?? [])];
   const [kind, called] = serves[at] ?? serves[0]!, limits = { open: Number(v.open), perDay: Number(v.perDay), tokens: Number(v.tokens) }, ready = v.direction.trim() !== "" && title !== "" && (trigger !== "event" || (v.source.trim() !== "" && v.event.trim() !== ""));
-  const terms: Terms = { title, direction: v.direction.trim(), serves: { kind: kind as "policy", name: called }, owner: v.owner, watches, doneWhen: done, facts: f?.facts ?? {}, workspaceId: v.workspace, startNow: v.now, limits, failuresBeforePause: f?.failuresBeforePause ?? 2, claims, priority: Number(v.priority), expiresAt: `${v.ends}T23:59:00` };
+  const terms: Terms = { title, direction: v.direction.trim(), serves: { kind: kind as "policy", name: called }, owner: v.owner, watches, doneWhen: done, facts: f?.facts ?? {}, workspaceId: v.workspace, startNow: v.now, limits, failuresBeforePause: f?.failuresBeforePause ?? 2, claims, priority: Number(v.priority), expiresAt: keptEnd(from?.expiresAt, v.ends) };
   const name = "[A-Za-z0-9][A-Za-z0-9_.:\\/\\-]*";
   const number = (label: string, field: "open" | "perDay" | "tokens" | "priority" | "minutes" | "amount", min: number, max: number): ReactNode => <label>{label}<input type="number" required min={min} max={max} value={v[field]} onChange={set(field)} /></label>;
   return (
@@ -131,7 +138,7 @@ function Propose({ organization, work, open, model, busy, teamName, holder, from
     }}>
       <h3>{replaces ? "Change it" : "What should be looked after?"}</h3>
       <label>{replaces ? "What it looks after" : "Say it in your own words, with when it should happen"}<textarea autoFocus required rows={3} maxLength={2000} value={v.direction} onChange={set("direction")} placeholder="Every Monday look at the open defects and name the three that hurt customers most." /></label>
-      {ready && (from && replaces ? <div aria-live="polite">{(() => { const changes = differences(from.terms, { ...terms, expiresAt: v.ends === from.expiresAt.slice(0, 10) ? from.expiresAt : terms.expiresAt }, teamName); return changes.length ? <ul className="org-diff">{changes.map((c) => <li key={c.what}><b>{c.what}</b>: {c.now} <small>(was {c.was || "nothing"})</small></li>)}</ul> : <p className="org-quiet">Nothing is different yet.</p>; })()}</div>
+      {ready && (from && replaces ? <div aria-live="polite">{(() => { const changes = differences(from.terms, terms, teamName, (id) => folders.find((f) => f.id === id)?.name ?? id); return changes.length ? <ul className="org-diff">{changes.map((c) => <li key={c.what}><b>{c.what}</b>: {c.now} <small>(was {c.was || "nothing"})</small></li>)}</ul> : <p className="org-quiet">Nothing is different yet.</p>; })()}</div>
         : <div className="org-reads"><h3>{title}</h3><Promised terms={{ ...terms, direction: "" }} owner={holder(v.owner)} teamName={teamName} /></div>)}
       <details className="org-more" open={replaces || undefined}><summary>{replaces ? "All of it" : "Change the details"}</summary><div className="org-fields">
         {!replaces && <label>Short name<input maxLength={100} value={v.title} onChange={set("title")} placeholder={title} /></label>}

@@ -68,11 +68,13 @@ export function whatIf(d: Duty, change: IfChange, all: readonly Duty[], resource
   } else {
     const other = all.find((o) => o.mandateId === change.over), both = other && d.terms.claims.filter((c) => other.terms.claims.some((x) => x.resource === c.resource));
     if (!other || other.mandateId === d.mandateId) return null;
-    const limit = both?.[0] && resources.find((r) => r.resource === both[0]!.resource);
-    add("set", `“${d.terms.title}” would start its next case as soon as it is due${limit ? `, using ${both![0]!.amount} of ${limit.amount} of ${limit.resource}` : ""}.`, d.institution);
-    const wants = limit ? other.terms.claims.find((c) => c.resource === limit.resource)!.amount : 0;
-    if (limit) add("set", both![0]!.amount + wants <= limit.amount ? `There is enough for “${other.terms.title}” as well, so it would not wait.` : `“${other.terms.title}” would wait until that case ends.`, other.institution);
-    else unknown.push("Whether the other one would have to wait: they share nothing that is counted here.");
+    // Every shared thing has to be enough, not only the first: any one that runs short makes the other wait.
+    const shared = (both ?? []).map((c) => ({ c, limit: resources.find((r) => r.resource === c.resource), wants: other.terms.claims.find((x) => x.resource === c.resource)!.amount }));
+    const using = shared.flatMap(({ c, limit }) => (limit ? [`${c.amount} of ${limit.amount} of ${limit.resource}`] : []));
+    add("set", `“${d.terms.title}” would start its next case as soon as it is due${using.length ? `, using ${using.join(" and ")}` : ""}.`, d.institution);
+    if (shared.some(({ c, limit, wants }) => limit && c.amount + wants > limit.amount)) add("set", `“${other.terms.title}” would wait until that case ends.`, other.institution);
+    else if (shared.length && shared.every((x) => x.limit)) add("set", `There is enough for “${other.terms.title}” as well, so it would not wait.`, other.institution);
+    else unknown.push(shared.length ? "Whether the other one would have to wait: not everything they share is counted here." : "Whether the other one would have to wait: they share nothing that is counted here.");
     const waiting = pace(other);
     if (waiting) add("guess", `“${other.terms.title}” has started ${often(waiting.perDay)}, so about that much would be put off for each day it waits.`, other.institution);
     else unknown.push(`How much “${other.terms.title}” would be held up: it has not run long enough to tell.`);

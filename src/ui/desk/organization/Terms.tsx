@@ -69,8 +69,8 @@ export function Promised({ terms: t, owner, teamName, more = [] }: { readonly te
 }
 
 /** What is different between two versions of the same promise, in the words both are shown in. */
-export function differences(was: Terms, now: Terms, teamName: (id: string) => string): readonly { readonly what: string; readonly was: string; readonly now: string }[] {
-  const each = (t: Terms): Readonly<Record<string, string>> => ({ "Looks after": t.direction, "Starts a case when": t.watches.map((w) => watchWords(w, teamName)).join("; "), "Went well when": t.doneWhen.join("; "), "Answers for it": personName(t.owner), "Cases at a time": String(t.limits.open), "Cases a day": String(t.limits.perDay), "AI allowance": t.limits.tokens.toLocaleString(), Ends: day(t.expiresAt), Serves: readable(t.serves.name), Needs: t.claims.map((c) => `${c.amount} of ${spoken(c.resource)}`).join(", ") || "Nothing shared", Priority: String(t.priority) });
+export function differences(was: Terms, now: Terms, teamName: (id: string) => string, folderName: (id: string) => string = (id) => id): readonly { readonly what: string; readonly was: string; readonly now: string }[] {
+  const each = (t: Terms): Readonly<Record<string, string>> => ({ "Looks after": t.direction, "Starts a case when": t.watches.map((w) => watchWords(w, teamName)).join("; "), "Went well when": t.doneWhen.join("; "), "Answers for it": personName(t.owner), "Cases at a time": String(t.limits.open), "Cases a day": String(t.limits.perDay), "AI allowance": t.limits.tokens.toLocaleString(), Ends: day(t.expiresAt), Serves: readable(t.serves.name), Needs: t.claims.map((c) => `${c.amount} of ${spoken(c.resource)}`).join(", ") || "Nothing shared", Priority: String(t.priority), "Works in the folder": folderName(t.workspaceId) });
   const a = each(was), b = each(now);
   return Object.keys(a).filter((k) => a[k] !== b[k]).map((what) => ({ what, was: a[what]!, now: b[what]! }));
 }

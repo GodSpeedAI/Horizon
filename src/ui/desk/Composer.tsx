@@ -5,6 +5,8 @@
  * reference library. Hand off turns your words into a step in a case: it shows a preview first, and nothing is sent until you confirm. Typing @ offers a link to a case, a day or a recent note. A line starting with / runs a command (find, handoff, note, done, hold).
  * This is the one composer for every view: the conversation (the stored record of moves) is drawn by Conversation.tsx and shares this box.
  */
+import { needsShown } from "./organization/needs.ts";
+import { placeNow } from "./organization/place.ts";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { MODES, START, conversationWaiting, type Action, type Mode, type UiState } from "./attention.ts";
 import { NOT_CONNECTED, VIEWS, parseFind } from "./model.ts";
@@ -589,7 +591,8 @@ export function Composer({
   const decideCommand = (name: "done" | "hold", arg: string): void => {
     const cards = (data?.decide.cards ?? []).filter((c) => c.held === null);
     const n = /^\d+$/.test(arg) ? Number(arg) : 0;
-    const card = arg === "" ? undefined : n > 0 ? cards[n - 1] : cards.find((c) => c.id === arg || c.title.toLowerCase().includes(arg.toLowerCase()));
+    // A number means the card with that number in Needs You, which joins and narrows the list.
+    const card = arg === "" ? undefined : n > 0 ? needsShown(cards, placeNow())[n - 1]?.lead : cards.find((c) => c.id === arg || c.title.toLowerCase().includes(arg.toLowerCase()));
     if (card === undefined) {
       notify(arg === "" ? `Say which step, like /${name} 1. Open Needs You to see what is waiting.` : `Nothing waiting matches "${arg}". Open Needs You to see what is waiting.`);
       return;

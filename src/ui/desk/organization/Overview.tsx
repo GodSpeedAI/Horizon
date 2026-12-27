@@ -58,10 +58,12 @@ export function Teams({ view }: { readonly view: OverviewView }): ReactNode {
 const TIED = 6;
 /** How teams hang together, one plain sentence each. For one team only what touches it. */
 export function Ties({ view, team, toNeeds }: { readonly view: OverviewView; readonly team?: string; readonly toNeeds: (card: string) => void }): ReactNode {
-  const place = usePlace(), by = useMemo(() => new Map(view.teams.flatMap((t) => (t.institution ? [[t.institution, t] as const] : []))), [view.teams]);
-  const mine = team === undefined ? null : view.teams.find((t) => t.id === team)?.institution ?? "";
-  const ties = view.ties.filter((t) => mine === null || t.from === mine || t.to === mine), clashes = view.clashes.filter((c) => mine === null || c.institution === mine), all = place.shown.ties === 1, name = team === undefined ? "org-ties" : "org-team-ties";
-  if (ties.length === 0 && clashes.length === 0) return null;
+  const place = usePlace(), by = useMemo(() => new Map(view.teams.flatMap((t) => t.institutions.map((i) => [i, t] as const))), [view.teams]);
+  const mine = team === undefined ? null : new Set(view.teams.find((t) => t.id === team)?.institutions ?? []);
+  const ties = view.ties.filter((t) => mine === null || mine.has(t.from) || mine.has(t.to)), clashes = view.clashes.filter((c) => mine === null || mine.has(c.institution)), all = place.shown.ties === 1, name = team === undefined ? "org-ties" : "org-team-ties";
+  // The list is cut before it is narrowed to one team, so an empty one may only mean that team's ties were cut.
+  const cut = view.tiesInAll > view.ties.length;
+  if (ties.length === 0 && clashes.length === 0 && !(mine !== null && cut)) return null;
   const link = (institution: string, duty: string | null): ReactNode => { const t = by.get(institution); return !t ? "a team that is not here" : t.id === team ? "This team" : <button type="button" className="link" onClick={() => openTeam(t, duty ? { duty } : {})}>{t.title}</button>; };
   const said = (t: Tie): ReactNode => t.kind === "waits-for" ? <>{link(t.from, t.duty)} waits for {link(t.to, null)}: “{t.dutyTitle}” starts when a case there is {t.what}.</>
     : t.kind === "counts-on" ? <>{link(t.from, t.duty)} counts on {link(t.to, t.toDuty)}: “{t.dutyTitle}” needs {t.what.replace(/[-_.]/g, " ")}.</>
@@ -74,7 +76,8 @@ export function Ties({ view, team, toNeeds }: { readonly view: OverviewView; rea
         {(all ? ties : ties.slice(0, TIED)).map((t, n) => <li key={`${t.kind}:${t.duty}:${t.to}:${t.what}:${n}`} data-tight={t.tight || undefined}>{said(t)}</li>)}
       </ul>
       {ties.length > TIED && !all && <p><button type="button" onClick={() => goTo({ shown: { ...place.shown, ties: 1 } })}>Show all {ties.length}</button></p>}
-      {all && mine === null && view.tiesInAll > view.ties.length && <p className="org-quiet">{view.tiesInAll - view.ties.length} more are not listed here.</p>}
+      {all && mine === null && cut && <p className="org-quiet">{view.tiesInAll - view.ties.length} more are not listed here.</p>}
+      {mine !== null && cut && <p className="org-quiet">Not every tie between teams is listed, so this may not be all of them.</p>}
     </section>
   );
 }

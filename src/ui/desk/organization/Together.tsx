@@ -52,7 +52,7 @@ export function Ask({ say, view, waiting, toNeeds, describe }: { readonly say: S
   };
   const go = (e: FormEvent): void => { e.preventDefault(); if (!words.trim() || busy) return; const at = shownFor(words); if (at) { setBad(""); say(null); put({ shown: at, plan: null, done: {} }); } else void draft(); };
   const terms = (p: PlanPart): Record<string, unknown> => ({ title: p.title, direction: p.text, serves: p.serves, owner: p.owner, watches: [{ kind: "calendar", recurrence: { ...(typeof p.weekday === "number" ? { kind: "weekly", weekdays: [p.weekday] } : { kind: "daily" }), time: p.daily_at ?? "09:00", timezone: Intl.DateTimeFormat().resolvedOptions().timeZone } }], done_when: p.done_when, limits: FIRST_LIMITS, claims: [], priority: 5, ends: new Date(Date.now() + FIRST_DAYS * 86_400_000).toISOString(), workspace: folder, start_now: false });
-  const folder = useFolder(plan?.parts.find((p) => p.kind === "duty")?.organization ?? null);
+  const { folder, problem: folderProblem, retry: readFolder } = useFolder(plan?.parts.find((p) => p.kind === "duty")?.organization ?? null);
   const start = async (p: PlanPart, n: number): Promise<void> => {
     const mine = ++turn.current, still = (): boolean => alive.current && mine === turn.current, at = { id: p.organization, institution: p.institution };
     setBusy("starting"); say(null);
@@ -84,6 +84,7 @@ export function Ask({ say, view, waiting, toNeeds, describe }: { readonly say: S
         <p><button type="button" className="link" onClick={() => void draft()}>{shown === "commitments" ? "Have a team keep watch over it instead" : "Not what you meant? Ask which team could do something about it"}</button></p></div>}
       {plan && <div className="org-shown">
         {plan.parts.length === 0 && <p>None of your teams fits this.</p>}
+        {folderProblem && <p role="alert">{folderProblem} <button type="button" onClick={readFolder}>Try again</button></p>}
         <ul className="org-plan">{plan.parts.map((p, n) => <li key={n}>
           <h3>{p.title}</h3><p className="org-quiet">{p.kind === "case" ? "One piece of work" : "Something to keep up"} for {p.team}{p.because ? `. Why this team: ${p.because.replace(/\.$/, "")}` : ""}.</p>
           {p.kind === "case" ? <><p>{p.text}</p><p className="org-quiet">Done when: {p.done_when.join("; ")}</p></>
@@ -96,11 +97,18 @@ export function Ask({ say, view, waiting, toNeeds, describe }: { readonly say: S
     </section>
   );
 }
-/** The folder a team's work is done in, read from the team when there is something to start. */
-function useFolder(organization: string | null): string {
-  const [folder, setFolder] = useState("");
-  useEffect(() => { if (!organization) return; let here = true; void fetch(`/desk/organization/work?id=${encodeURIComponent(organization)}`, { cache: "no-store" }).then((r) => r.json() as Promise<{ folders?: readonly { id: string }[] }>).then((w) => { if (here) setFolder(w.folders?.[0]?.id ?? ""); }).catch(() => undefined); return () => { here = false; }; }, [organization]);
-  return folder;
+/** The folder a team's work is done in, read from the team when there is something to start. A failed read says so. */
+function useFolder(organization: string | null): { readonly folder: string; readonly problem: string; readonly retry: () => void } {
+  const [read, setRead] = useState({ folder: "", problem: "" }), [again, setAgain] = useState(0);
+  useEffect(() => {
+    if (!organization) return;
+    let here = true; setRead({ folder: "", problem: "" });
+    void fetch(`/desk/organization/work?id=${encodeURIComponent(organization)}`, { cache: "no-store" }).then((r) => r.json() as Promise<{ ok?: boolean; message?: string; folders?: readonly { id: string }[] }>)
+      .then((w) => { if (!here) return; const folder = w.folders?.[0]?.id ?? ""; setRead({ folder, problem: w.ok === false ? w.message || "The folder could not be read." : folder ? "" : "Open a folder in Workbench first; the cases are worked in it." }); })
+      .catch(() => { if (here) setRead({ folder: "", problem: "The folder could not be read." }); });
+    return () => { here = false; };
+  }, [organization, again]);
+  return { ...read, retry: () => setAgain((n) => n + 1) };
 }
 
 function Answered({ shown, words, view, waiting, toNeeds, describe }: { readonly shown: Shown; readonly words: string; readonly view: OverviewView | null; readonly waiting: readonly Waiting[]; readonly toNeeds: (card?: string) => void; readonly describe: (words: string) => void }): ReactNode {

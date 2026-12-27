@@ -15,7 +15,7 @@ export interface DutyGlance {
   readonly settled: number; readonly stopped: number; readonly needs: number; readonly ends: string; readonly last: { readonly case: string; readonly at: string; readonly status: "open" | "settled" | "stopped" } | null;
 }
 export interface TeamGlance {
-  /** The organization on this desk, and its running working copy in Workbench. */ readonly id: string; readonly institution: string | null; readonly title: string; readonly about: string; readonly synthetic: boolean;
+  /** The organization on this desk, and its running working copy in Workbench. */ readonly id: string; readonly institution: string | null; /** Every working copy that runs, the one that stands for it among them. */ readonly institutions: readonly string[]; readonly title: string; readonly about: string; readonly synthetic: boolean;
   readonly state: TeamState; /** Matters of it that wait for this person. */ readonly needs: number; readonly duties: readonly DutyGlance[]; /** Cases ever opened. */ readonly cases: number;
 }
 /** One team depends on another, or both need the same thing. */
@@ -55,7 +55,7 @@ export function tiesOf(duties: readonly Duty[], resources: readonly Resource[]):
 const RANK: readonly TeamState[] = ["waiting", "held", "paused", "working", "asleep", "idle", "ready", "draft", "unknown"];
 export async function readOverview(ports: OrganizationPorts, access: Access): Promise<OverviewView> {
   const mine = await summaries(ports), empty = { ties: [], tiesInAll: 0, clashes: [], changes: null };
-  const bare = (o: OrganizationSummary, state: TeamState): TeamGlance => ({ id: o.id, institution: null, title: o.title, about: o.about, synthetic: o.synthetic, state, needs: 0, duties: [], cases: 0 });
+  const bare = (o: OrganizationSummary, state: TeamState): TeamGlance => ({ id: o.id, institution: null, institutions: [], title: o.title, about: o.about, synthetic: o.synthetic, state, needs: 0, duties: [], cases: 0 });
   const lost = (words: string): OverviewView => ({ connected: false, words, teams: mine.map((o) => bare(o, o.approved ? "unknown" : "draft")), ...empty });
   if (!mine.some((o) => o.approved)) return { connected: access.kind === "ready", words: access.kind === "ready" ? "" : access.words, teams: mine.map((o) => bare(o, "draft")), ...empty };
   if (access.kind !== "ready") return lost(access.words);
@@ -69,32 +69,32 @@ export async function readOverview(ports: OrganizationPorts, access: Access): Pr
     if (![listed?.institutions, standing?.mandates, standing?.resources, asked?.changes].every(Array.isArray)) return lost("Workbench did not answer in a form this desk can read.");
     [rows, duties, resources, items, changes] = [listed.institutions, standing.mandates, standing.resources, attention.items, asked.changes];
   } catch (error) { return lost(error instanceof NoteRefused ? error.message : "Workbench did not answer."); }
-  const owner = new Map(mine.flatMap((o) => o.worlds.map((w) => [w, o.id] as const))), active = new Map<string, Row>();
+  const owner = new Map(mine.flatMap((o) => o.worlds.map((w) => [w, o.id] as const))), active = new Map<string, Row[]>();
   // One organization can have an older working copy still running beside the newer one. The newest that runs stands for it.
-  for (const r of rows) { const id = owner.get(r.worldRef); if (id && r.status === "active") active.set(id, r); }
+  for (const r of rows) { const id = owner.get(r.worldRef); if (id && r.status === "active") active.set(id, [...(active.get(id) ?? []), r]); }
   const by = <T extends { institutionId: string }>(all: readonly T[]): Map<string, T[]> => { const m = new Map<string, T[]>(); for (const x of all) { const had = m.get(x.institutionId); if (had) had.push(x); else m.set(x.institutionId, [x]); } return m; };
   const dutiesOf = by(duties), needsOf = by(items), quiet: { at: number; institution: string }[] = [];
   const teams = mine.map((o, at): TeamGlance => {
-    const row = active.get(o.id);
-    if (!row) return bare(o, o.approved ? "ready" : "draft");
-    const own = dutiesOf.get(row.institutionId) ?? [], needs = needsOf.get(row.institutionId) ?? [], live = own.filter((d) => d.status === "active" || d.status === "paused");
+    const copies = active.get(o.id), row = copies?.at(-1);
+    if (!copies || !row) return bare(o, o.approved ? "ready" : "draft");
+    const own = copies.flatMap((c) => dutiesOf.get(c.institutionId) ?? []), needs = copies.flatMap((c) => needsOf.get(c.institutionId) ?? []), cases = copies.reduce((n, c) => n + (c.cases ?? 0), 0), live = own.filter((d) => d.status === "active" || d.status === "paused");
     const has = (s: Duty["state"]): boolean => live.some((d) => d.state === s);
     const state: TeamState = needs.length ? "waiting" : has("working") ? "working" : has("held") ? "held" : has("paused") ? "paused" : live.length ? "asleep" : "idle";
-    if (state === "idle" && (row.cases ?? 0) > 0) quiet.push({ at, institution: row.institutionId });
-    return { id: o.id, institution: row.institutionId, title: o.title, about: o.about, synthetic: o.synthetic, state, needs: needs.length, cases: row.cases ?? 0,
+    if (state === "idle") for (const c of copies) if ((c.cases ?? 0) > 0) quiet.push({ at, institution: c.institutionId });
+    return { id: o.id, institution: row.institutionId, institutions: copies.map((c) => c.institutionId), title: o.title, about: o.about, synthetic: o.synthetic, state, needs: needs.length, cases,
       duties: own.filter((d) => d.status !== "ended").map((d) => glance(d, needs.filter((i) => i.mandateId === d.mandateId).length)) };
   });
-  // A case a person gave by hand is not in any list, so the few teams that could have one running are looked at.
-  if (quiet.length <= LOOK_INTO) {
-    try {
-      await Promise.all(quiet.map(async ({ at, institution }) => {
-        const read = await call<WorkingInstitution>(access, "institution.read", { institutionId: institution }, false);
-        if (!Array.isArray(read?.cases)) throw new NoteRefused("Workbench did not answer in a form this desk can read.");
-        if (read.cases.some((c) => c.status === "running")) teams[at] = { ...teams[at]!, state: "working" };
-      }));
-    } catch (error) { return lost(error instanceof NoteRefused ? error.message : "Workbench did not answer."); }
-  }
-  const here = new Set(teams.flatMap((t) => (t.institution ? [t.institution] : []))), ties = tiesOf(duties.filter((d) => here.has(d.institutionId)), resources);
+  // A case a person gave by hand is not in any list, so teams that could have one running are looked at. Only so many are
+  // looked at; the others are not called idle, because nobody checked.
+  for (const { at } of quiet.slice(LOOK_INTO)) teams[at] = { ...teams[at]!, state: "unknown" };
+  try {
+    await Promise.all(quiet.slice(0, LOOK_INTO).map(async ({ at, institution }) => {
+      const read = await call<WorkingInstitution>(access, "institution.read", { institutionId: institution }, false);
+      if (!Array.isArray(read?.cases)) throw new NoteRefused("Workbench did not answer in a form this desk can read.");
+      if (read.cases.some((c) => c.status === "running")) teams[at] = { ...teams[at]!, state: "working" };
+    }));
+  } catch (error) { return lost(error instanceof NoteRefused ? error.message : "Workbench did not answer."); }
+  const here = new Set(teams.flatMap((t) => t.institutions)), ties = tiesOf(duties.filter((d) => here.has(d.institutionId)), resources);
   return {
     connected: true, words: "", teams: teams.map((t, n) => [t, n] as const).sort(([a, x], [b, y]) => RANK.indexOf(a.state) - RANK.indexOf(b.state) || x - y).map(([t]) => t), ties: ties.slice(0, TIES), tiesInAll: ties.length, changes,
     clashes: items.filter((i) => i.kind === "conflict").map((i) => ({ item: i.id, title: i.title, because: i.because, standing: i.standing ?? null, institution: i.institutionId })),

@@ -129,7 +129,7 @@ try {
   await walk("C", "Notice that two teams would do the same", "today", async () => { await rig.duty("operations", "Watch the disk as well", "Look at the same disk.", {}, false); await openDuty("Watch the disk as well"); await see(page.getByText(/already looks after this/)); await shot("8-overlap"); });
   await walk("D", "Let another machine give us work", "today", async (cost) => {
     await start(); await press(page.getByText("Teams on other machines")); await press(button("Let another machine give you work"));
-    await type(page.getByLabel("Who is it for"), "Research lab"); await type(page.getByLabel("Where they reach this machine"), "http://127.0.0.1:9"); await withCode(() => button("Make the code")); cost.remember.push("the address of this machine"); await see(page.getByLabel("Invitation code").or(page.locator('.org-said[data-tone="bad"]')));
+    await type(page.getByLabel("Who is it for"), "Research lab"); await type(page.getByLabel("Where they reach this machine"), "http://127.0.0.1:9"); await withCode(() => button("Make the code")); cost.remember.push("the address of this machine"); const code = page.getByLabel("Invitation code"), bad = page.locator('.org-said[data-tone="bad"]'); await see(code.or(bad)); if (await bad.count()) throw new Error(await bad.first().innerText()); if (!(await code.inputValue().catch(() => code.innerText())).trim()) throw new Error("No invitation code was made.");
   });
   await walk("F", "Have the organization find a simpler way", "today", async () => { await start(); await press(team("operations")); pageTurned(); await press(button("Look for a simpler way")); await see(page.locator('.org-said[data-tone="ok"]')); });
   await walk("G", "See what the whole organization is doing", "today", async () => { await start(); await see(page.locator("[data-sum]")); });
@@ -138,7 +138,9 @@ try {
     await rig.startWorkbench(); await press(button("Try again").first()); await see(page.locator("#org-duties"), 40_000);
   });
 } catch (error) { console.error(error); process.exitCode = 1; await page.screenshot({ path: join(OUT, "stopped.png") }).catch(() => undefined); } finally {
-  writeFileSync(join(OUT, "walk.json"), `${JSON.stringify({ at: new Date().toISOString(), times, results }, null, 1)}\n`); console.log(JSON.stringify(times)); if (noise.length) console.log(`the page complained ${noise.length} times: ${[...new Set(noise)].slice(0, 6).join(" | ").slice(0, 1200)}`);
-  await rig.stop(); console.log(`${Date.now() - t0} ms in all`);
+  try {
+    writeFileSync(join(OUT, "walk.json"), `${JSON.stringify({ at: new Date().toISOString(), times, results }, null, 1)}\n`); console.log(JSON.stringify(times)); if (noise.length) console.log(`the page complained ${noise.length} times: ${[...new Set(noise)].slice(0, 6).join(" | ").slice(0, 1200)}`);
+  
+  } finally { await rig.stop(); console.log(`${Date.now() - t0} ms in all`); }
 }
 process.exit(process.exitCode ?? 0);
