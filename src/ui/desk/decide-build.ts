@@ -273,7 +273,7 @@ function humanStepCard(step: HumanStepInput): DecisionCardData {
  * has changed is refused, here and again by Workbench.
  */
 function organizationCard(item: AttentionItem): DecisionCardData {
-  const say = (sentence: string): string => inWords(sentence, [...new Set([...item.evidence.map((e) => e.step), ...(item.step ? [item.step] : [])])], item.role ? [item.role] : []);
+  const say = (sentence: string): string => inWords(sentence, [...new Set([...item.evidence.map((e) => e.step), ...(item.step ? [item.step] : [])])], [...new Set([...(item.role ? [item.role] : []), .../^([A-Z][a-z]+(?:[A-Z][a-z]+)+) (?=did not|could not|has not)/.exec(sentence)?.slice(1) ?? []])]);
   const known = Object.entries(item.facts ?? {}).map(([name, value]) => `${name.replace(/_/g, " ")}: ${value === true ? "yes" : value === false ? "no" : value}`);
   // Who did it, for somebody who never saw how Workbench names its fixed checks and its teams.
   const by = (name: string): string => (/^facts\.\w+$/.test(name) ? "a fixed check" : /^inst-/.test(name) ? "another team" : /^cell:/.test(name) ? "a team on another machine" : name);
@@ -306,7 +306,7 @@ function organizationCard(item: AttentionItem): DecisionCardData {
     reason_for_accept: false,
     organization: {
       need, institution: item.institution, place: { institution: item.institutionId, duty: item.mandateId, case: item.caseId }, joined: joinedBy(item), alike: Math.max(0, (item.count ?? 1) - 1),
-      happened: step ? [item.title, known.join(", ")].filter(Boolean).join(": ") : [say(item.because), known.join(", ")].filter(Boolean).join(". "),
+      happened: [step ? item.title : say(item.because), ...(known.length ? [`Known so far: ${known.join(", ")}`] : [])].map((w) => w.replace(/\.$/, "")).filter(Boolean).join(". "),
       why: item.who ? `${item.who.holder} answers for ${item.who.institution}` : step ? say(item.because) : null,
       asks: item.proposal ? `${by(item.proposal.by.holder)}, for ${item.institution}` : item.institution, stake: item.stake || null, if_nothing: item.ifNothing || null,
       standing: item.standing && item.standing !== "observed" ? item.standing : null, ...(item.proposal ? { change: item.proposal } : {}),

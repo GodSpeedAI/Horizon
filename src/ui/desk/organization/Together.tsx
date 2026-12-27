@@ -70,9 +70,9 @@ export function Ask({ say, view, waiting, toNeeds, describe }: { readonly say: S
   };
   const seeDone = (d: { readonly team: string; readonly duty?: string }): void => openTeam({ id: d.team, state: "working" }, d.duty ? { duty: d.duty } : {});
   return (
-    <section className="org-ask" aria-labelledby="org-want">
+    <section className="org-ask" aria-label="Ask for something">
       <form onSubmit={go}>
-        <label id="org-want" htmlFor="org-want-words">What do you want to happen?</label>
+        <label htmlFor="org-want-words">What do you want to happen?</label>
         <textarea id="org-want-words" rows={2} maxLength={4000} value={words} placeholder="Say it in your own words" onChange={(e) => put({ words: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) go(e); }} />
         <p className="org-actions"><button type="submit" className="primary" disabled={busy !== "" || !words.trim()}>Go</button>
           {!words.trim() && EXAMPLES.map((x) => <button key={x} type="button" className="quiet" onClick={() => { put({ words: x, shown: null, plan: null, done: {} }); document.getElementById("org-want-words")?.focus(); }}>{x}</button>)}

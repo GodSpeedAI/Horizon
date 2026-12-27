@@ -29,8 +29,9 @@ const answers = async (question: string): Promise<string> => {
 
 interface Cost { actions: number; fields: number; letters: number; pages: number; codes: number; remember: string[]; firstSign: number[]; waits: number[]; ms: number; ok: boolean; note: string }
 await buildDesk();
-const t0 = Date.now(), rig = await startRig(checkout, { answers }), { page } = rig, results: Record<string, Cost & { title: string }> = {}, times: Record<string, number> = {};
+const t0 = Date.now(), rig = await startRig(checkout, { answers }), { page } = rig, noise: string[] = [], results: Record<string, Cost & { title: string }> = {}, times: Record<string, number> = {};
 let now: Cost | null = null;
+page.on("pageerror", (e) => noise.push(e.message)); page.on("console", (m) => { if (m.type() === "error") noise.push(`${m.text()} ${m.location().url.replace(/^https?:..[^/]+/, "")}`); });
 // When the page first changed after the last thing the person did.
 await page.addInitScript(() => {
   const w = window as unknown as { __did: number; __sign: number };
@@ -57,8 +58,8 @@ const shot = async (name: string): Promise<void> => {
   }
   await page.setViewportSize({ width: 1440, height: 900 }); await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
 };
-/** Something that needs a code: pressed, the code typed on the terminal, pressed again. */
-const withCode = async (what: () => Locator): Promise<void> => { const from = rig.mark(); await press(what()); await rig.typeCode(from); if (now) now.codes++; await press(what()); };
+/** Something that needs a code: pressed, then the code typed on the terminal. It goes on by itself. */
+const withCode = async (what: () => Locator): Promise<void> => { const from = rig.mark(); await press(what()); await rig.typeCode(from); if (now) now.codes++; };
 const walk = async (id: string, title: string, from: string, steps: (cost: Cost) => Promise<void>): Promise<void> => {
   if (only && !only.includes(id)) return;
   await home(from);
@@ -73,16 +74,17 @@ const timed = async (name: string, act: () => Promise<unknown>, shown: Locator):
 try {
   await seed(rig);
   console.log(`ready after ${Date.now() - t0} ms`);
-  const team = (name: string): Locator => button(new RegExp(`GodSpeed AI ${name}`)).first(), tab = (name: string): Locator => page.getByRole("tab", { name });
-  const openWork = async (name: string): Promise<void> => { await press(page.locator('.nav [data-view="organization"]')); pageTurned(); await see(team(name)); await press(team(name)); pageTurned(); await see(tab("At work")); await press(tab("At work")); pageTurned(); await see(page.locator("#org-who")); };
+  const team = (name: string): Locator => page.locator(".org-open", { hasText: `GodSpeed AI ${name}` }).first(), line = (title: string): Locator => page.locator(".org-teams .link", { hasText: title }).first(), row = (title: string): Locator => page.locator(".org-duty", { hasText: title }).first(), inRow = (title: string, name: string): Locator => row(title).getByRole("button", { name, exact: true });
+  const start = async (): Promise<void> => { await press(page.locator('.nav [data-view="organization"]')); pageTurned(); await see(page.locator("#org-teams")); };
+  /** A responsibility from anywhere: the organization, then its own line there. */
+  const openDuty = async (title: string): Promise<void> => { await start(); await press(line(title)); pageTurned(); await see(row(title).locator(".org-promise")); };
 
   // ── how long things take ──
   await timed("open the desk", () => page.reload(), page.locator(".desk .status-bar"));
   await timed("switch to Needs you", () => page.locator('.nav [data-view="decide"]').click(), page.locator("#decide-h"));
   await timed("switch to Organization", () => page.locator('.nav [data-view="organization"]').click(), team("operations"));
   await shot("1-organization-start");
-  await timed("open a team", () => team("operations").click(), tab("At work"));
-  await timed("open its work", () => tab("At work").click(), page.locator("#org-who"));
+  await timed("open a team, at its work", () => team("operations").click(), page.locator("#org-duties"));
   await shot("2-team-at-work");
   await home("decide"); await page.locator(".decision-card").first().waitFor(); await shot("3-needs-you");
   await page.locator('.decision-card [data-choice="accept"]').first().click(); await page.locator(".preview").waitFor(); await shot("4-needs-you-preview");
@@ -95,59 +97,48 @@ try {
     await press(card.locator('[data-choice="accept"]')); await see(page.locator("[data-confirm]")); await press(page.locator("[data-confirm]"));
     await page.locator(`[data-card-id="${id}"]`).waitFor({ state: "detached", timeout: 20_000 });
   });
-  await walk("R2", "Set up a standing responsibility", "today", async (cost) => {
-    await openWork("product"); await press(button("Add"));
-    await type(page.getByLabel("Short name"), "Weekly look at open defects"); await type(page.getByLabel("What it looks after"), "Every Monday look at the open defects and name the oldest three.");
-    await pick(page.getByLabel(/Which of your approved rules/), "0"); await pick(page.getByLabel("What sets it off"), "weekly"); await type(page.getByLabel("A case went well when"), "Three defects are named");
-    cost.remember.push("which team should do it", "which approved rule, measure or step it serves");
-    await shot("5-new-responsibility");
-    await press(button("Propose it")); await see(button("Start it")); await withCode(() => button("Start it")); await see(page.getByText("Started."));
+  await walk("R2", "Set up a standing responsibility", "today", async () => {
+    await start(); await press(team("product")); pageTurned(); await see(button("Add")); await press(button("Add"));
+    await type(page.getByLabel(/^Say it in your own words/), "Every Monday at 9 look at the open defects and name the oldest three."); await see(page.locator(".org-reads")); await shot("5-new-responsibility");
+    await withCode(() => button("Start it")); await see(page.getByText("Started."));
   });
-  await walk("R3", "See what a responsibility promises and whether it is well", "today", async () => {
-    await openWork("operations"); await see(page.locator("#org-duties"));
-    await press(page.locator("#org-duties ~ details summary").first()); await see(page.getByText("Answers for it"));
-    await shot("6-responsibility");
+  await walk("R3", "See what a responsibility promises and whether it is well", "today", async () => { await openDuty("Keep the disk from filling up"); await shot("6-responsibility"); });
+  await walk("R4", "Pause a responsibility and let it go on", "today", async () => { await openDuty("Keep the disk from filling up"); await press(inRow("Keep the disk from filling up", "Pause")); await see(inRow("Keep the disk from filling up", "Resume")); await press(inRow("Keep the disk from filling up", "Resume")); await see(inRow("Keep the disk from filling up", "Pause")); });
+  await walk("R5", "Change a responsibility", "today", async () => {
+    await openDuty("Keep the disk from filling up"); await press(inRow("Keep the disk from filling up", "Change")); await type(page.getByLabel("Cases a day"), "2"); await see(page.locator(".org-diff")); await shot("10-change");
+    await press(button("Write the change down")); await see(button("Use the new one")); await shot("11-change-proposed"); await withCode(() => button("Use the new one")); await see(page.getByText(/^Changed\./), 30_000);
   });
-  await walk("R4", "Pause a responsibility and let it go on", "today", async () => {
-    await openWork("operations"); await press(page.locator("#org-duties ~ details summary").first()); await press(button("Pause")); await see(button("Resume")); await press(button("Resume")); await see(button("Pause"));
-  });
-  await walk("R5", "Change a responsibility", "today", async (cost) => {
-    await openWork("operations"); await press(page.locator("#org-duties ~ details summary").first());
-    cost.note = "There is no way to change one: it has to be ended and written again.";
-    if ((await button(/^Change/).filter({ hasText: /limits|responsib|it$/ }).count()) === 0) throw new Error("Not possible");
-  });
+  await walk("R6", "See what would happen if one were paused", "today", async () => { await openDuty("Keep the disk from filling up"); await press(inRow("Keep the disk from filling up", "What if…")); await press(button("it were paused")); await see(page.locator("[data-hypothetical]")); await shot("12-what-if"); });
   await walk("R7", "Understand what went wrong and get going again", "today", async () => {
     await press(page.locator('.nav [data-view="decide"]')); pageTurned(); const card = page.locator(".decision-card", { hasText: /Try|stopped|again/i }).first(); await see(card);
     await press(card.locator('[data-choice="accept"]')); await see(page.locator("[data-confirm]")); await press(page.locator("[data-confirm]")); await see(page.locator("[data-decide-note]"));
   });
-  await walk("R9", "Go from a decision to the team, its work and evidence, and back", "decide", async (cost) => {
-    await see(page.locator(".decision-card")); cost.remember.push("the team's name", "the case");
-    if ((await page.locator(".decision-card a, .decision-card button", { hasText: /team|case|GodSpeed/i }).count()) === 0) { cost.note = "The card leads nowhere."; throw new Error("Not possible"); }
+  await walk("R8", "End a responsibility, and set it up again", "today", async () => {
+    await openDuty("Keep the disk from filling up"); await press(inRow("Keep the disk from filling up", "End it")); await press(button("End it for good")); await see(page.getByText(/^1 ended|^2 ended/));
+    await press(page.getByText(/^\d ended$/)); await press(page.locator('.org-duty[data-state="ended"] summary').first()); await press(button("Set it up again").first()); await see(page.locator(".org-reads"));
+  });
+  await walk("R9", "Go from a decision to the team, its work and evidence, and back", "decide", async () => {
+    const card = page.locator(".decision-card", { has: page.locator("[data-to-work]") }).first(); await see(card); const id = await card.getAttribute("data-card-id");
+    await press(card.locator("[data-to-work]")); pageTurned(); await see(page.locator(".org-case[open], .org-duty[open]")); await shot("13-from-decision"); await press(button("Back to Needs You")); pageTurned(); await see(page.locator(`[data-card-id="${id}"][data-highlight="true"]`));
   });
   // ── the seven ──
   await walk("A", "Say what I want and have a team take it (stand-in for the AI worker)", "today", async () => {
-    await press(page.locator('.nav [data-view="organization"]')); pageTurned(); const box = page.getByLabel("Say it in your own words"); await see(box);
-    await type(box, "The organization page feels slow. I want to know why, and one small change proposed."); await press(button("Find who could do it")); await see(button("Give it to them"), 40_000); await shot("7-direction"); await press(button("Give it to them")); await see(page.getByText(/^Given to/));
+    await start(); await type(page.locator("#org-want-words"), "The organization page feels slow. I want to know why, and one small change proposed."); await press(button("Go")); await see(button("Give it to them"), 40_000); await shot("7-direction"); await press(button("Give it to them")); await see(page.getByText(/^Given to/));
   });
-  await walk("C", "Notice that two teams would do the same", "today", async (cost) => {
-    await rig.duty("operations", "Watch the disk as well", "Look at the same disk.", {}, false);
-    await openWork("operations"); await see(page.getByText(/already looks after this/)); cost.remember.push("what the other responsibility says"); await shot("8-overlap");
-  });
+  await walk("B", "Ask what needs me, in my own words", "today", async () => { await start(); await type(page.locator("#org-want-words"), "Tell me what needs my attention"); await press(button("Go")); await see(page.locator(".org-shown h3")); await shot("14-needs-me"); });
+  await walk("C", "Notice that two teams would do the same", "today", async () => { await rig.duty("operations", "Watch the disk as well", "Look at the same disk.", {}, false); await openDuty("Watch the disk as well"); await see(page.getByText(/already looks after this/)); await shot("8-overlap"); });
   await walk("D", "Let another machine give us work", "today", async (cost) => {
-    await press(page.locator('.nav [data-view="organization"]')); pageTurned(); await press(page.getByText("Teams on other machines")); await press(button("Let another machine give you work"));
+    await start(); await press(page.getByText("Teams on other machines")); await press(button("Let another machine give you work"));
     await type(page.getByLabel("Who is it for"), "Research lab"); await type(page.getByLabel("Where they reach this machine"), "http://127.0.0.1:9"); await withCode(() => button("Make the code")); cost.remember.push("the address of this machine"); await see(page.getByLabel("Invitation code").or(page.locator('.org-said[data-tone="bad"]')));
   });
-  await walk("F", "Have the organization find a simpler way", "today", async () => { await openWork("operations"); await press(button("Look for a simpler way")); await see(page.locator('.org-said[data-tone="ok"]')); });
-  await walk("G", "See what the whole organization is doing", "today", async (cost) => {
-    await press(page.locator('.nav [data-view="organization"]')); pageTurned(); await see(team("operations")); cost.remember.push("what each team is doing, one team at a time"); cost.note = "Shows names only; each team has to be opened.";
-    if ((await page.getByText(/working|asleep|waiting for you/i).count()) === 0) throw new Error("Not possible from one place");
-  });
+  await walk("F", "Have the organization find a simpler way", "today", async () => { await start(); await press(team("operations")); pageTurned(); await press(button("Look for a simpler way")); await see(page.locator('.org-said[data-tone="ok"]')); });
+  await walk("G", "See what the whole organization is doing", "today", async () => { await start(); await see(page.locator("[data-sum]")); });
   await walk("E", "Workbench stops, and comes back", "organization", async () => {
-    await rig.killWorkbench(); await press(team("operations")); await see(tab("At work")); await press(tab("At work")); await see(page.getByText(/Try again|not connected|did not answer/i), 40_000); await shot("9-lost");
-    await rig.startWorkbench(); await press(button("Try again")); await see(page.locator("#org-who"), 40_000);
+    await rig.killWorkbench(); await press(team("operations")); await see(button("Try again"), 40_000); await shot("9-lost");
+    await rig.startWorkbench(); await press(button("Try again").first()); await see(page.locator("#org-duties"), 40_000);
   });
 } catch (error) { console.error(error); process.exitCode = 1; await page.screenshot({ path: join(OUT, "stopped.png") }).catch(() => undefined); } finally {
-  writeFileSync(join(OUT, "walk.json"), `${JSON.stringify({ at: new Date().toISOString(), times, results }, null, 1)}\n`); console.log(JSON.stringify(times));
+  writeFileSync(join(OUT, "walk.json"), `${JSON.stringify({ at: new Date().toISOString(), times, results }, null, 1)}\n`); console.log(JSON.stringify(times)); if (noise.length) console.log(`the page complained ${noise.length} times: ${[...new Set(noise)].slice(0, 6).join(" | ").slice(0, 1200)}`);
   await rig.stop(); console.log(`${Date.now() - t0} ms in all`);
 }
 process.exit(process.exitCode ?? 0);

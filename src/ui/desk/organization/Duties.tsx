@@ -18,9 +18,9 @@ export type Send = (body: Record<string, unknown>, done?: string) => Promise<boo
 export type Start = (terms: Record<string, unknown>) => Promise<boolean>;
 
 /** How one is doing, in a word a person can act on. Asleep is well: it means nothing has happened that it looks after. */
-export function healthOf(d: Duty): { readonly tone: Tone; readonly words: string } {
+export function healthOf(d: Duty, owed = 0): { readonly tone: Tone; readonly words: string } {
   const last = d.episodes.toSorted((a, b) => b.at.localeCompare(a.at))[0];
-  if (d.status === "active" && d.waiting > 0) return { tone: "wait", words: "A case waits for you" };
+  if (owed > 0) return { tone: "wait", words: owed === 1 ? "A case waits for you" : `${owed} cases wait for you` };
   if (d.state === "held" || d.state === "paused") return { tone: "wait", words: stateWords(d) };
   if (d.status === "active" && last?.status === "stopped") return { tone: "bad", words: "The last case did not go well" };
   return { tone: d.state === "working" ? "good" : "calm", words: stateWords(d) };
@@ -40,7 +40,7 @@ export function Duties({ organization = "", work, open, model, busy, send, start
   const add = open.institution.status === "active" && !writing && <button type="button" disabled={busy} onClick={() => write({ from: null, replaces: false })}>Add</button>;
   const other = elsewhere > 0 && <p className="org-quiet">{elsewhere} more on another working copy.</p>;
   if (all.length === 0 && !writing) return <><p className="org-quiet">No standing responsibilities yet: cases start only when you give one. {add}</p>{other}</>;
-  const one = (d: Duty): ReactNode => <One key={d.mandateId} d={d} was={d.status === "proposed" ? mine.find((x) => x.mandateId !== d.mandateId && x.status !== "proposed" && x.terms.title === d.terms.title) ?? null : null} siblings={mine} team={title || d.institution} owner={holder(d.terms.owner)} teamName={teamName} busy={busy} change={(perDay) => write({ from: d, replaces: d.status !== "ended", ...(perDay === undefined ? {} : { perDay }) })} send={(body, done) => send({ institution: id, duty: d.mandateId, ...body }, done)} />;
+  const one = (d: Duty): ReactNode => <One key={d.mandateId} d={d} owed={d.episodes.filter((e) => open.cases.some((c) => c.caseId === e.caseId && c.status === "waiting")).length} was={d.status === "proposed" ? mine.find((x) => x.mandateId !== d.mandateId && x.status !== "proposed" && x.terms.title === d.terms.title) ?? null : null} siblings={mine} team={title || d.institution} owner={holder(d.terms.owner)} teamName={teamName} busy={busy} change={(perDay) => write({ from: d, replaces: d.status !== "ended", ...(perDay === undefined ? {} : { perDay }) })} send={(body, done) => send({ institution: id, duty: d.mandateId, ...body }, done)} />;
   return (
     <section aria-labelledby="org-duties">
       <div className="org-head"><h2 id="org-duties">Standing responsibilities</h2>{add}</div>
@@ -54,9 +54,9 @@ export function Duties({ organization = "", work, open, model, busy, send, start
   );
 }
 
-function One({ d, was, siblings, team, owner, teamName, busy, change, send }: { readonly d: Duty; /** The one at work that this proposal would change. */ readonly was: Duty | null; readonly siblings: readonly Duty[]; readonly team: string; readonly owner: string; readonly teamName: (id: string) => string; readonly busy: boolean; readonly change: (perDay?: number) => void; readonly send: Send }): ReactNode {
+function One({ d, was, siblings, team, owner, teamName, busy, change, send, owed }: { /** Its cases that a person has to answer. */ readonly owed: number; readonly d: Duty; /** The one at work that this proposal would change. */ readonly was: Duty | null; readonly siblings: readonly Duty[]; readonly team: string; readonly owner: string; readonly teamName: (id: string) => string; readonly busy: boolean; readonly change: (perDay?: number) => void; readonly send: Send }): ReactNode {
   const place = usePlace(), [alongside, setAlongside] = useState(false), [asking, ask] = useState<"end" | "if" | null>(null), row = useRef<HTMLDetailsElement>(null);
-  const t = d.terms, chosen = place.duty === d.mandateId, open = chosen || (d.status === "proposed" && place.duty === null), health = healthOf(d), stays = d.paused?.why !== "tokens" && d.paused?.why !== "expired";
+  const t = d.terms, chosen = place.duty === d.mandateId, open = chosen || (d.status === "proposed" && place.duty === null), health = healthOf(d, owed), stays = d.paused?.why !== "tokens" && d.paused?.why !== "expired";
   useEffect(() => { if (chosen && !place.case) row.current?.scrollIntoView({ block: "nearest" }); if (chosen) look({ duty: d.mandateId, institution: d.institutionId, title: t.title, words: `the standing responsibility "${t.title}" (${t.direction}) of ${team}: ${d.settled} settled, ${d.stopped} stopped` }); }, [chosen]);
   const changes = was ? differences(was.terms, t, teamName) : [], overlaps = d.overlaps.filter((o) => o.mandateId !== was?.mandateId);
   const act = (body: Record<string, unknown>, done: string): void => { ask(null); goTo({ duty: d.mandateId }); void send(body, done); };
@@ -68,7 +68,7 @@ function One({ d, was, siblings, team, owner, teamName, busy, change, send }: { 
           {changes.length > 0 ? <div className="org-results"><table><thead><tr><th>What changes</th><th>Now</th><th>Then</th></tr></thead><tbody>{changes.map((c) => <tr key={c.what}><th scope="row">{c.what}</th><td>{c.was}</td><td>{c.now}</td></tr>)}</tbody></table></div> : <p className="org-quiet">Nothing is different.</p>}</>}
         <Promised terms={{ ...t, expiresAt: d.expiresAt }} owner={owner} teamName={teamName} more={d.status === "proposed" ? [["AI allowance", `${d.allowed.toLocaleString()} tokens in all`]] : [
           ["May do", "Its AI workers read and answer. They cannot act outside Workbench"],
-          ["Results", `${d.settled} settled, ${d.stopped} stopped${d.waiting ? `, ${d.waiting} waiting for you` : ""}`],
+          ["Results", `${d.settled} settled, ${d.stopped} stopped${d.waiting ? `, ${d.waiting} waiting to start` : ""}`],
           ["AI allowance", <>{shareUsed(d.used, d.allowed)} <small>({d.used} of {d.allowed} allowed tokens)</small></>],
         ]} />
         {d.episodes.length > 0 && <ul className="org-told">{d.episodes.toSorted((a, b) => b.at.localeCompare(a.at)).slice(0, 5).map((e) => <li key={e.caseId}><button type="button" className="org-cite" onClick={() => goTo({ duty: d.mandateId, case: e.caseId })}>{e.status === "open" ? "Open case" : e.status === "settled" ? "Settled case" : "Stopped case"}</button> {when(e.at)}: {whyWords(e.why)}</li>)}</ul>}
