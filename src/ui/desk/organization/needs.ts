@@ -21,7 +21,7 @@ export function needKind(item: Pick<AttentionItem, "kind" | "choices"> & { reado
   }
 }
 /** Matters that ask the same thing about the same responsibility stand together, so a burst reads as one thing that happened. */
-export const joinedBy = (item: AttentionItem): string => (item.mandateId === null || item.kind === "conflict" || item.kind === "change" ? item.id : JSON.stringify([item.institutionId, item.mandateId, item.kind, item.step, item.asks]));
+export const joinedBy = (item: AttentionItem): string => (item.mandateId === null || item.kind === "conflict" || item.kind === "change" ? item.id : JSON.stringify([item.institutionId, item.mandateId, item.kind, item.step, item.asks, item.choices.map((c) => c.id)]));
 
 export interface NeedGroup<C> { readonly lead: C; readonly rest: readonly C[] }
 type CardLike = { readonly id: string; readonly title: string; readonly held: unknown; readonly organization?: { readonly need: NeedKind; readonly joined: string; readonly institution: string; readonly happened: string } };
