@@ -297,7 +297,7 @@ try {
   let given = "Make the desk's organization page open faster: say what the likely cause is and the smallest change worth trying.";
   if (MODEL) {
     await visit("organization");
-    await page.getByLabel("Say it in your own words").fill("The organization page of Horizon feels slow to open when there are many teams. I want to know why, and I want one small change proposed for it.");
+    await page.locator("#org-want-words").fill("The organization page of Horizon feels slow to open when there are many teams. I want to know why, and I want one small change proposed for it.");
     const t0 = Date.now(), read = page.waitForResponse((r) => r.url().endsWith("/desk/organization/together") && (r.request().postData() ?? "").includes('"op":"read"'), { timeout: 200_000 });
     await page.getByRole("button", { name: "Find who could do it" }).click();
     const got = await read, { plan } = (await got.json()) as { plan?: DirectionPlan };
