@@ -233,6 +233,13 @@ operations:
         The institutions in Workbench that were made from a version of one of the caller's own approved
         organizations, with their holders and cases. It writes nothing. It is refused to an agent on the
         page and while presenting.
+    - id: horizon.organization.overview
+      binding: verified
+      routes: ["GET /desk/organization/overview"]
+      params_schema: params.horizon_organization_overview
+      note: >-
+        Every one of the caller's teams at a glance: what is under way, what waits for the person, and
+        how teams are tied. It writes nothing. It is refused to an agent on the page and while presenting.
     - id: horizon.claim.read
       binding: verified
       routes: ["GET /desk/claims"]
@@ -1717,6 +1724,11 @@ live_enforcement:
       caller_path: human_session
       enforced_today: true
       enforced_by: "The paired desk session cookie; only institutions made from the caller's own approved organization are read."
+      missing: []
+    - id: horizon.organization.overview
+      caller_path: human_session
+      enforced_today: true
+      enforced_by: "The paired desk session cookie; only the caller's own organizations and the institutions made from them are read."
       missing: []
     - id: horizon.institution.save
       caller_path: human_session

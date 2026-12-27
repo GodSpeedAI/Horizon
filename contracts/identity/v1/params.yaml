@@ -106,6 +106,7 @@ operation_specific:
   horizon.organization.read: params.horizon_organization_read
   horizon.organization.save: params.horizon_organization_save
   horizon.institution.read: params.horizon_institution_read
+  horizon.organization.overview: params.horizon_organization_overview
   horizon.institution.save: params.horizon_institution_save
   horizon.organization.together: params.horizon_organization_together
   horizon.institution.answer: params.horizon_institution_answer
@@ -1085,6 +1086,10 @@ schemas:
       - { name: id, type: string }
     rule: >-
       Names one of the caller's own approved organizations.
+  params.horizon_organization_overview:
+    fields: []
+    allows_empty: true
+    rule: "It takes no parameters. The teams read are the caller's own."
   params.horizon_institution_save:
     fields:
       - { name: id, type: string }
@@ -1109,9 +1114,11 @@ schemas:
       - { name: resource, type: string, optional: true }
       - { name: amount, type: integer, optional: true }
       - { name: why, type: string, optional: true }
+      - { name: like, type: string, optional: true }
+      - { name: replaces, type: string, optional: true }
     rule: >-
       `op` is one of propose, activate, rebind, open, decide, advance, retire, records, duty, start_duty,
-      manage_duty, resource and improve. All but propose name an institution made from the organization `id`. The body's
+      replace_duty, manage_duty, resource and improve. All but propose name an institution made from the organization `id`. The body's
       exact form is `WorkInput`.
   params.horizon_organization_together:
     fields:
@@ -1126,6 +1133,7 @@ schemas:
       - { name: days, type: integer, optional: true }
       - { name: code, type: string, optional: true }
       - { name: cell, type: string, optional: true }
+      - { name: about, type: string, optional: true }
     rule: >-
       `op` is one of ask, read, cells, invite, join and withdraw. The body's exact form is `Input` in
       `organization-direction.ts` for ask and read, and `CellsInput` in `organization-cells.ts` for the rest.
