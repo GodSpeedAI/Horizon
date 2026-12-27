@@ -50,7 +50,12 @@ export function Today({ ui, data, dispatch, onLink, apps }: ViewProps): ReactNod
         ) : null}
       </p>
       {data.home.receipt !== null ? <Receipt receipt={data.home.receipt} dispatch={dispatch} /> : null}
-      {data.home.wizard?.visible === true ? <SetupWizard wizard={data.home.wizard} /> : null}
+      {data.home.wizard?.visible === true
+        ? // Somebody whose teams already wait for an answer is past the first day. What is left to set up is there, and out of the way.
+          data.status.waiting > 0 && data.home.wizard.error === null
+          ? <details className="getting-started"><summary>Finish setting up this desk ({data.home.wizard.steps.filter((s) => !s.done).length} left)</summary><SetupWizard wizard={data.home.wizard} /></details>
+          : <SetupWizard wizard={data.home.wizard} />
+        : null}
       {data.home.onboarding.visible && data.home.wizard?.visible !== true ? <GettingStarted home={data.home} firstMove={ui.firstMove} /> : null}
       {stepsOfferCase(data.home) ? null : (
         <details id="open-case" className="getting-started" open={data.status.openCase === null || data.home.caseError !== null}>

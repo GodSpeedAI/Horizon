@@ -46,6 +46,8 @@ export interface DeskStatus {
   readonly rules: string;
   readonly openCase: { readonly case_ref: string; readonly purpose: string } | null;
   readonly waiting: number;
+  /** The organization could not be asked, so `waiting` may be too low. */
+  readonly waitingUnknown?: boolean;
   readonly parts: readonly DeskPart[];
   /** Days left on the workshop access key, only when 7 or fewer (or it has run out). */
   readonly keyWarning: string | null;

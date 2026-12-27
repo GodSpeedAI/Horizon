@@ -33,11 +33,22 @@ export function Machinery({ say }: { readonly say: Say }): ReactNode {
 /** The words, the plan and what was done with it stay while the person looks at a team and comes back. */
 interface Kept { readonly words: string; readonly plan: DirectionPlan | null; readonly shown: Shown | null; readonly done: Readonly<Record<number, { readonly words: string; readonly team: string; readonly duty?: string }>> }
 let kept: Kept = { words: "", plan: null, shown: null, done: {} };
+let arrived = false;
+let bringing: ((words: string) => void) | null = null;
+/** Words typed somewhere else that are meant for a team. They are put in the box here; the person still says Go. */
+export function bringWords(words: string): void { kept = { words, plan: null, shown: null, done: {} }; if (bringing) bringing(words); else arrived = true; }
 
 export function Ask({ say, view, waiting, toNeeds, describe }: { readonly say: Say; readonly view: OverviewView | null; readonly waiting: readonly Waiting[]; readonly toNeeds: (card?: string) => void; /** Goes on to describing a team that does not exist yet. */ readonly describe: (words: string) => void }): ReactNode {
   const [now, setNow] = useState(kept), [busy, setBusy] = useState<"" | "drafting" | "starting">(""), [since, setSince] = useState(0), [bad, setBad] = useState(""), alive = useRef(true), turn = useRef(0);
   const put = (to: Partial<Kept>): void => setNow((was) => (kept = { ...was, ...to }));
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  useEffect(() => {
+    const focus = (): void => document.getElementById("org-want-words")?.focus();
+    const take = (): void => { turn.current++; setBusy(""); setBad(""); setNow(kept); setTimeout(focus, 0); };
+    bringing = take;
+    if (arrived) { arrived = false; focus(); }
+    return () => { if (bringing === take) bringing = null; };
+  }, []);
   useEffect(() => { if (busy !== "drafting") return; const at = Date.now(), timer = setInterval(() => setSince(Math.round((Date.now() - at) / 1000)), 1000); setSince(0); return () => clearInterval(timer); }, [busy]);
   const { words, plan, shown, done } = now, about = /\b(?:this|it)\b/i.test(words) ? lastLookedAt() : null, working = view?.teams.filter((t) => t.institution) ?? [];
   const stop = (): void => { turn.current++; setBusy(""); say(null); };

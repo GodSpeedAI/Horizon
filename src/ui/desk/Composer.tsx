@@ -7,6 +7,7 @@
  */
 import { needsShown } from "./organization/needs.ts";
 import { placeNow } from "./organization/place.ts";
+import { bringWords } from "./organization/Together.tsx";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { MODES, START, conversationWaiting, type Action, type Mode, type UiState } from "./attention.ts";
 import { NOT_CONNECTED, VIEWS, parseFind } from "./model.ts";
@@ -486,9 +487,7 @@ export function Composer({
           : mode === "ask"
             ? "Type your question first."
             : "Type what to look for first."
-      : handoff && keeperCases.length === 0 && typed.kind === "plain"
-        ? "Cases are not connected or none is running, so there is no case to add a step to."
-        : null;
+      : null;
 
   const hint = empty && !triedEmpty ? null : reasonOff;
 
@@ -615,13 +614,21 @@ export function Composer({
     } else if (name === "note") await saveWords(arg);
     else {
       if (keeperCases.length === 0) {
-        notify("Cases are not connected or none is running, so there is no case to add a step to.");
+        giveToTeam(arg);
         return;
       }
       dispatch({ type: "mode", mode: "handoff" });
       dispatch({ type: "typing", text: arg, selStart: arg.length, selEnd: arg.length });
       await showPreview(arg);
     }
+  };
+
+  /** Work for a team is asked for in Organization, where the teams are. The words go along; nothing is given to anybody yet. */
+  const giveToTeam = (words: string): void => {
+    bringWords(words);
+    dispatch({ type: "sent" });
+    dispatch({ type: "view", view: "organization" });
+    notify("Say Go, and you are shown which team fits before anything starts.");
   };
 
   const send = async (): Promise<void> => {
@@ -636,6 +643,10 @@ export function Composer({
     if (reasonOff !== null) {
       if (empty) setTriedEmpty(true);
       if (!askBlocked) notify(mode === "write" ? "A note needs some words. Type something, then press Enter." : "Type what to look for first.");
+      return;
+    }
+    if (handoff && keeperCases.length === 0) {
+      giveToTeam(text.trim());
       return;
     }
     if (handoff) {
@@ -871,6 +882,9 @@ export function Composer({
             </button>
           </div>
         </div>
+        {(mode === "write" || mode === "handoff") && typed.kind === "plain" && !empty ? (
+          <p className="cv-hints"><button type="button" onClick={() => giveToTeam(text.trim())}>Give this to a team</button></p>
+        ) : null}
         {hints.length > 0 ? (
           <ul className="cv-hints" aria-label="Commands you can type">
             {hints.map((h) => (

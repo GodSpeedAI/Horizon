@@ -2195,6 +2195,7 @@ export async function createApplication(
         rules: world.worldRef === "" ? "" : statusOf({ worldRef: world.worldRef, governed: status.governed, realitytrace: status.realitytrace, approvals: status.approvals, operator: caller.actor.id }).world,
         openCase: keeperOpen ? { case_ref: keeperOpen.case_ref, purpose: keeperOpen.purpose } : openCaseNow ? { case_ref: openCaseNow.case_ref, purpose: openCaseNow.purpose } : null,
         waiting: waitingCount(decide),
+        ...(decide.unasked ? { waitingUnknown: true } : {}),
         parts: health.parts,
         keyWarning: health.keyWarning,
         owner: JSON.stringify([caller.tenant, caller.actor.id]),
