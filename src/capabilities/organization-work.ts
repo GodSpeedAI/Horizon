@@ -187,7 +187,7 @@ export async function readAttention(ports: OrganizationPorts, access: () => Acce
       if (!Array.isArray(changes)) throw new NoteRefused("Workbench did not answer in a form this desk can read.");
       items = items.map((i) => {
         const proposal = i.kind === "change" ? changes.find((c: Change) => i.id === c.id || i.id === `change:${c.id}`) : undefined;
-        return proposal && (proposal.digest === undefined || proposal.digest === i.digest) ? { ...i, proposal } : i;
+        return proposal && proposal.digest === i.digest ? { ...i, proposal } : i;
       });
     }
   } catch (error) {
