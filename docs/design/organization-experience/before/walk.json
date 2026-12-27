@@ -1,0 +1,332 @@
+{
+ "at": "2026-12-27T01:27:50.383Z",
+ "times": {
+  "open the desk": [
+   381,
+   124
+  ],
+  "switch to Needs you": [
+   147,
+   69
+  ],
+  "switch to Organization": [
+   120,
+   96
+  ],
+  "open a team": [
+   152,
+   183
+  ],
+  "open its work": [
+   151,
+   125
+  ]
+ },
+ "results": {
+  "R1": {
+   "title": "Answer something that needs me",
+   "actions": 3,
+   "fields": 0,
+   "letters": 0,
+   "pages": 1,
+   "codes": 0,
+   "remember": [],
+   "firstSign": [
+    8,
+    11,
+    4
+   ],
+   "waits": [
+    3,
+    3
+   ],
+   "ms": 286,
+   "ok": true,
+   "note": ""
+  },
+  "R2": {
+   "title": "Set up a standing responsibility",
+   "actions": 12,
+   "fields": 3,
+   "letters": 114,
+   "pages": 3,
+   "codes": 1,
+   "remember": [
+    "which team should do it",
+    "which approved rule, measure or step it serves"
+   ],
+   "firstSign": [
+    5,
+    2,
+    2,
+    8,
+    6,
+    3,
+    2
+   ],
+   "waits": [
+    11,
+    80,
+    34,
+    196,
+    190
+   ],
+   "ms": 2619,
+   "ok": true,
+   "note": ""
+  },
+  "R3": {
+   "title": "See what a responsibility promises and whether it is well",
+   "actions": 4,
+   "fields": 0,
+   "letters": 0,
+   "pages": 3,
+   "codes": 0,
+   "remember": [],
+   "firstSign": [
+    7,
+    1,
+    3,
+    3
+   ],
+   "waits": [
+    14,
+    85,
+    79,
+    3,
+    6
+   ],
+   "ms": 1526,
+   "ok": true,
+   "note": ""
+  },
+  "R4": {
+   "title": "Pause a responsibility and let it go on",
+   "actions": 6,
+   "fields": 0,
+   "letters": 0,
+   "pages": 3,
+   "codes": 0,
+   "remember": [],
+   "firstSign": [
+    8,
+    1,
+    2,
+    2,
+    2,
+    3
+   ],
+   "waits": [
+    7,
+    79,
+    38,
+    187
+   ],
+   "ms": 20722,
+   "ok": false,
+   "note": "waitFor: Timeout 20000ms exceeded."
+  },
+  "R5": {
+   "title": "Change a responsibility",
+   "actions": 4,
+   "fields": 0,
+   "letters": 0,
+   "pages": 3,
+   "codes": 0,
+   "remember": [],
+   "firstSign": [
+    16,
+    10,
+    3,
+    3
+   ],
+   "waits": [
+    27,
+    208,
+    82
+   ],
+   "ms": 881,
+   "ok": false,
+   "note": "There is no way to change one: it has to be ended and written again. Not possible"
+  },
+  "R7": {
+   "title": "Understand what went wrong and get going again",
+   "actions": 3,
+   "fields": 0,
+   "letters": 0,
+   "pages": 1,
+   "codes": 0,
+   "remember": [],
+   "firstSign": [
+    14,
+    5,
+    3
+   ],
+   "waits": [
+    5,
+    5,
+    77
+   ],
+   "ms": 281,
+   "ok": true,
+   "note": ""
+  },
+  "R9": {
+   "title": "Go from a decision to the team, its work and evidence, and back",
+   "actions": 0,
+   "fields": 0,
+   "letters": 0,
+   "pages": 0,
+   "codes": 0,
+   "remember": [
+    "the team's name",
+    "the case"
+   ],
+   "firstSign": [],
+   "waits": [
+    7
+   ],
+   "ms": 97,
+   "ok": false,
+   "note": "The card leads nowhere. Not possible"
+  },
+  "A": {
+   "title": "Say what I want and have a team take it (stand-in for the AI worker)",
+   "actions": 4,
+   "fields": 1,
+   "letters": 84,
+   "pages": 1,
+   "codes": 0,
+   "remember": [],
+   "firstSign": [
+    16,
+    2,
+    6
+   ],
+   "waits": [
+    6,
+    3338,
+    309
+   ],
+   "ms": 4847,
+   "ok": true,
+   "note": ""
+  },
+  "C": {
+   "title": "Notice that two teams would do the same",
+   "actions": 3,
+   "fields": 0,
+   "letters": 0,
+   "pages": 3,
+   "codes": 0,
+   "remember": [
+    "what the other responsibility says"
+   ],
+   "firstSign": [
+    15,
+    8,
+    2
+   ],
+   "waits": [
+    34,
+    117,
+    193,
+    12
+   ],
+   "ms": 1746,
+   "ok": true,
+   "note": ""
+  },
+  "D": {
+   "title": "Let another machine give us work",
+   "actions": 7,
+   "fields": 2,
+   "letters": 30,
+   "pages": 1,
+   "codes": 1,
+   "remember": [
+    "the address of this machine"
+   ],
+   "firstSign": [
+    8,
+    3,
+    2,
+    4,
+    2
+   ],
+   "waits": [
+    84
+   ],
+   "ms": 505,
+   "ok": true,
+   "note": ""
+  },
+  "F": {
+   "title": "Have the organization find a simpler way",
+   "actions": 4,
+   "fields": 0,
+   "letters": 0,
+   "pages": 3,
+   "codes": 0,
+   "remember": [],
+   "firstSign": [
+    6,
+    2,
+    5,
+    164
+   ],
+   "waits": [
+    12,
+    85,
+    102,
+    11
+   ],
+   "ms": 696,
+   "ok": true,
+   "note": ""
+  },
+  "G": {
+   "title": "See what the whole organization is doing",
+   "actions": 1,
+   "fields": 0,
+   "letters": 0,
+   "pages": 1,
+   "codes": 0,
+   "remember": [
+    "what each team is doing, one team at a time"
+   ],
+   "firstSign": [
+    9
+   ],
+   "waits": [
+    13
+   ],
+   "ms": 115,
+   "ok": true,
+   "note": "Shows names only; each team has to be opened."
+  },
+  "E": {
+   "title": "Workbench stops, and comes back",
+   "actions": 3,
+   "fields": 0,
+   "letters": 0,
+   "pages": 0,
+   "codes": 0,
+   "remember": [],
+   "firstSign": [
+    4,
+    12,
+    573
+   ],
+   "waits": [
+    119,
+    40,
+    821
+   ],
+   "ms": 13913,
+   "ok": true,
+   "note": ""
+  }
+ },
+ "note": "Two runs on one laptop, before any change. The answers in A came from a stand-in on this computer, not from an AI model."
+}

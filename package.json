@@ -8,6 +8,7 @@
     "dev": "bun run src/main.ts",
     "ignite": "bun run scripts/ignite.ts",
     "organization:lifecycle": "bun run scripts/organization-lifecycle.ts",
+    "organization:walk": "bun run scripts/organization-walk.ts",
     "organization:federation": "bun run scripts/organization-federation.ts",
     "check": "bun run scripts/check.ts",
     "build:desk": "bun run scripts/build-desk.ts",
