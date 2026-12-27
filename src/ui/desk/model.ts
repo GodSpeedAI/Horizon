@@ -13,12 +13,15 @@ import type { WorkspaceBlocked, WorkspaceChoice, WorkspaceDebugger, WorkspaceMov
 export const NOT_CONNECTED = "Not connected";
 export const POLL_MS = 2000;
 
+import type { Change, Standing } from "../../capabilities/organization-work.ts";
+import { needsShown, type NeedKind } from "./organization/needs.ts";
+import { placeNow } from "./organization/place.ts";
 export type ViewId = "today" | "conversation" | "explore" | "decide" | "work" | "organization";
 export const VIEWS: readonly { readonly id: ViewId; readonly label: string; readonly asks: string; readonly key: string }[] = [
   { id: "today", label: "Today", asks: "What am I doing?", key: "1" },
   { id: "conversation", label: "Conversation", asks: "What has been done, and what is waiting for me?", key: "5" },
   { id: "explore", label: "Explore", asks: "What is here?", key: "2" },
-  { id: "decide", label: "Decide", asks: "What needs me?", key: "3" },
+  { id: "decide", label: "Needs You", asks: "What needs me?", key: "3" },
   { id: "work", label: "Work", asks: "What is running and how did it go?", key: "4" },
   { id: "organization", label: "Organization", asks: "How do we work, and how could we?", key: "6" },
 ];
@@ -141,6 +144,8 @@ export interface DecisionPreview {
   readonly accept: ChoicePreview | null;
   readonly reject: ChoicePreview | null;
   readonly hold: ChoicePreview;
+  /** Choices beyond the first two, for a matter that has more. */
+  readonly more?: readonly { readonly id: string; readonly choice: ChoicePreview }[];
   /** The versions (from the case keeper) this preview was built from. Sent back with the decision so the case keeper can refuse a stale one. */
   readonly records: readonly RecordPin[];
 }
@@ -177,6 +182,11 @@ export interface DecisionCardData {
   readonly organization?: OrganizationMatter;
 }
 export interface OrganizationMatter {
+  /** What it is, told apart in eight kinds, and whose team and work it is about. */
+  readonly need: NeedKind; readonly institution: string; readonly place: { readonly institution: string; readonly duty: string | null; readonly case: string | null };
+  readonly happened: string; readonly why: string | null; readonly asks: string; readonly stake: string | null; readonly if_nothing: string | null; readonly standing: Standing | null;
+  /** Matters with the same key ask the same thing about the same responsibility. */ readonly joined: string; /** Others one answer settles. */ readonly alike: number;
+  /** What a team asks to be changed, with what was looked up first. */ readonly change?: Change;
   /** In the order of the card's accept and reject. */
   readonly choices: readonly { readonly id: string; readonly label: string; readonly then: string }[];
   /** Null when nothing checked gives a reason to advise anything. */
@@ -367,7 +377,7 @@ export function itemsOf(view: ViewId, state: DeskState | null, results: SearchRe
       ...results.tags.map((t): ListItem => ({ id: `tag:${t.name}`, kind: "tag", label: t.name })),
     ];
   }
-  if (view === "decide" && state) return state.decide.cards.map((c): ListItem => ({ id: c.id, kind: "card", label: c.title }));
+  if (view === "decide" && state) return needsShown(state.decide.cards, placeNow()).map(({ lead }): ListItem => ({ id: lead.id, kind: "card", label: lead.title }));
   return [];
 }
 

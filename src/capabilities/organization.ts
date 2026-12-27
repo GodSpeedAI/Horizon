@@ -112,6 +112,9 @@ async function save(ports: OrganizationPorts, version: number, value: Stored): P
     const now = await ports.store.getRecord(ORGANIZATION_COLLECTION, keyOf(ports, value.id));
     if ((now?.version ?? 0) !== version) throw new NoteRefused(CHANGED);
     throw error;
+  } finally {
+    // Also after one that failed half way: what is known in short is read again.
+    known.delete(ports.store);
   }
 }
 const clausesIn = (o: Stored): readonly Clause[] => o.documents.flatMap(clausesOf);
@@ -132,9 +135,34 @@ async function view(ports: OrganizationPorts, o: Stored): Promise<OrganizationVi
   };
 }
 
-export async function listOrganizations(ports: OrganizationPorts): Promise<readonly { readonly id: string; readonly title: string; readonly origin: string; readonly synthetic: boolean; readonly approved: string | null; readonly at: string }[]> {
-  const rows = await ports.store.listRecords(ORGANIZATION_COLLECTION);
-  return rows.filter((r) => r.value.tenant === ports.who.tenant && r.value.operator === ports.who.operator).map((r) => r.value.organization as unknown as Stored).map((o) => ({ id: o.id, title: o.title, origin: o.origin, synthetic: o.synthetic, approved: o.approved?.institution.world_ref ?? null, at: o.at })).sort((a, b) => b.at.localeCompare(a.at));
+/** One organization in short: what a list, a count or a search needs, without its documents and models. */
+export interface OrganizationSummary {
+  readonly id: string; readonly title: string; readonly origin: string; readonly synthetic: boolean; readonly approved: string | null; readonly at: string;
+  /** Every model of it that was ever approved. */ readonly worlds: readonly string[];
+  /** The first words of its documents, which is where a charter says what it covers. */ readonly about: string;
+}
+/**
+ * The desk asks for these every few seconds and an organization holds all its documents, so with many of them reading each one
+ * again takes seconds. They are read once for as long as this store is open: only `save` writes them, and it drops what is kept.
+ */
+const known = new WeakMap<object, Map<string, Promise<readonly OrganizationSummary[]>>>();
+export function summaries(ports: OrganizationPorts): Promise<readonly OrganizationSummary[]> {
+  const kept = known.get(ports.store) ?? new Map<string, Promise<readonly OrganizationSummary[]>>(), who = JSON.stringify([ports.who.tenant, ports.who.operator]);
+  known.set(ports.store, kept);
+  const had = kept.get(who);
+  if (had) return had;
+  const read = (async () => (await ports.store.listRecords(ORGANIZATION_COLLECTION))
+    .filter((r) => r.value.tenant === ports.who.tenant && r.value.operator === ports.who.operator).map((r) => r.value.organization as unknown as Stored)
+    .map((o): OrganizationSummary => ({ id: o.id, title: o.title, origin: o.origin, synthetic: o.synthetic, approved: o.approved?.institution.world_ref ?? null, at: o.at,
+      worlds: o.approved ? [o.approved, ...o.earlier].map((v) => v.institution.world_ref) : [],
+      about: (o.documents[0] ? clausesOf(o.documents[0]) : []).slice(0, 3).map((c) => c.text).join(" ").replace(/\s+/g, " ").trim().slice(0, 300) }))
+    .sort((a, b) => b.at.localeCompare(a.at)))();
+  kept.set(who, read);
+  read.catch(() => kept.delete(who));
+  return read;
+}
+export async function listOrganizations(ports: OrganizationPorts): Promise<readonly Omit<OrganizationSummary, "worlds" | "about">[]> {
+  return (await summaries(ports)).map(({ worlds: _worlds, about: _about, ...o }) => o);
 }
 export const readOrganization = async (ports: OrganizationPorts, organization: string): Promise<OrganizationView> => view(ports, (await load(ports, organization)).value);
 /** What leaves this desk for whoever realizes the approved organization. */

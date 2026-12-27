@@ -42,3 +42,20 @@ export async function askAgent(words: string, still: () => boolean): Promise<Ans
     return { ok: false, message: "The agent took too long." };
   } catch { return { ok: false, message: LOST }; }
 }
+
+export const waitsForCode = (message: string): boolean => /^Confirm this on/.test(message);
+/** A code in Horizon's terminal is good for a few minutes. This asks again for less than that, so it never calls up a new one. */
+const CODE_MS = 100_000, ASK_AGAIN_MS = 1500;
+/**
+ * Sends the same request again until the person has typed its code in the terminal, so they need not come back and press the
+ * button twice. The server lets it through only once that code was typed there. Null: they stopped waiting, or time ran out.
+ */
+export async function untilConfirmed<T extends { readonly ok: boolean; readonly message?: string }>(send: () => Promise<T>, still: () => boolean): Promise<T | null> {
+  for (const end = Date.now() + CODE_MS; Date.now() < end; ) {
+    await new Promise((done) => setTimeout(done, ASK_AGAIN_MS));
+    if (!still()) return null;
+    const got = await send();
+    if (got.ok || !waitsForCode(got.message ?? "")) return got;
+  }
+  return null;
+}

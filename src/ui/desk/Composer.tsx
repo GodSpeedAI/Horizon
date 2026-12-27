@@ -591,7 +591,7 @@ export function Composer({
     const n = /^\d+$/.test(arg) ? Number(arg) : 0;
     const card = arg === "" ? undefined : n > 0 ? cards[n - 1] : cards.find((c) => c.id === arg || c.title.toLowerCase().includes(arg.toLowerCase()));
     if (card === undefined) {
-      notify(arg === "" ? `Say which step, like /${name} 1. Open Decide to see what is waiting.` : `Nothing waiting matches "${arg}". Open Decide to see what is waiting.`);
+      notify(arg === "" ? `Say which step, like /${name} 1. Open Needs You to see what is waiting.` : `Nothing waiting matches "${arg}". Open Needs You to see what is waiting.`);
       return;
     }
     dispatch({ type: "view", view: "decide" });

@@ -71,7 +71,7 @@ export function resolveKey(info: KeyInfo, context: KeyContext = { decisionCard: 
 export const KEY_TABLE: readonly { readonly keys: string; readonly does: string }[] = [
   { keys: "Ctrl/Cmd+K", does: "Go to the composer" },
   { keys: "Ctrl/Cmd+P", does: "Quick menu: jump to a day, case or tag, or run any action" },
-  { keys: "Ctrl/Cmd+1 / 2 / 3 / 4 / 5", does: "Today, Explore, Decide, Work, Conversation" },
+  { keys: "Ctrl/Cmd+1 / 2 / 3 / 4 / 5 / 6", does: "Today, Explore, Needs You, Work, Conversation, Organization" },
   { keys: "Ctrl/Cmd+[ and ]", does: "Previous / next day" },
   { keys: "F6 / Shift+F6", does: "Next / previous part of the desk: the work, the composer, the details" },
   { keys: "J / K", does: "Next / previous item" },

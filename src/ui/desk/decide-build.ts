@@ -11,7 +11,8 @@ import type { WorkspaceMove } from "../workspace/model.ts";
 import type { AgentRunView } from "./agent-run.ts";
 import { decidedLine } from "./decision-words.ts";
 import type { AttentionItem } from "../../capabilities/organization-work.ts";
-import { inWords } from "./organization/words.ts";
+import { inWords, plainAsk } from "./organization/words.ts";
+import { joinedBy, needKind } from "./organization/needs.ts";
 import { plainWords, type CaseApprovalRow, type ChoicePreview, type DecideState, type DecisionCardData, type DecisionPreview, type RecordPin } from "./model.ts";
 
 export type CaseApprovals = { readonly kind: "none" } | { readonly kind: "listed"; readonly approvals: readonly CaseApprovalRow[]; readonly unreadable: string | null } | { readonly kind: "notice"; readonly words: string };
@@ -278,29 +279,37 @@ function organizationCard(item: AttentionItem): DecisionCardData {
   const by = (name: string): string => (/^facts\.\w+$/.test(name) ? "a fixed check" : /^inst-/.test(name) ? "another team" : /^cell:/.test(name) ? "a team on another machine" : name);
   const choice = (c: AttentionItem["choices"][number] | undefined): ChoicePreview | null =>
     c === undefined ? null : { kind: "changes things", button: c.label, effects: [{ text: `${say(c.then)}.`, certainty: "follows from the rules" }], undo: "An answer cannot be taken back here.", next: say(c.then) };
-  const answerable = item.choices.length === 2;
-  const about = item.kind === "step" || item.kind === "stopped" ? "Case" : "Standing responsibility";
+  const first = item.choices[0], answerable = first !== undefined;
+  const about = item.caseId !== null ? "Case" : item.mandateId !== null || item.kind === "paused" || item.kind === "resource" ? "Standing responsibility" : "Team", need = needKind({ kind: item.kind, choices: item.choices, change: item.proposal?.kind ?? null });
+  // A step says what is known and asks for a judgment. Everything else says what happened as its reason.
+  const step = item.kind === "step", more = item.choices.slice(2).flatMap((c) => { const p = choice(c); return p ? [{ id: c.id, choice: p }] : []; });
   const body: Omit<PreviewBody, "hold"> = {
     touches: [`The organization "${item.institution}"`, `${about}: ${item.title}`],
     who: "You. Only a person can answer this.",
     stops_if: "What is shown here changes before your answer arrives. Then nothing is done and you are told so.",
     limits: "This one matter only.",
-    accept: answerable ? choice(item.choices[0]) : null,
-    reject: answerable ? choice(item.choices[1]) : null,
+    accept: choice(first),
+    reject: choice(item.choices[1]),
+    ...(more.length ? { more } : {}),
     records: [{ ref: item.id, expected_digest: item.digest }],
   };
   const recommended = item.recommend && item.choices.find((c) => c.id === item.recommend!.choice);
   return {
     id: `organization:${item.id}`,
     kind: "organization",
-    title: say(item.asks),
+    title: plainAsk(say(item.asks)),
     facts: [`Organization: ${item.institution}`, `${about}: ${item.title}`, `Why: ${say(item.because)}`, ...(known.length ? [`What is known: ${known.join(", ")}`] : [])],
-    requested_at: item.at,
+    requested_at: item.since ?? item.at,
     preview: preview(body),
     held: null,
-    blocked: answerable ? null : "This has choices this screen cannot show. Answer it in Workbench.",
+    blocked: answerable ? null : "Workbench gave no choices for this. Look at it there.",
     reason_for_accept: false,
     organization: {
+      need, institution: item.institution, place: { institution: item.institutionId, duty: item.mandateId, case: item.caseId }, joined: joinedBy(item), alike: Math.max(0, (item.count ?? 1) - 1),
+      happened: step ? [item.title, known.join(", ")].filter(Boolean).join(": ") : [say(item.because), known.join(", ")].filter(Boolean).join(". "),
+      why: item.who ? `${item.who.holder} answers for ${item.who.institution}` : step ? say(item.because) : null,
+      asks: item.proposal ? `${by(item.proposal.by.holder)}, for ${item.institution}` : item.institution, stake: item.stake || null, if_nothing: item.ifNothing || null,
+      standing: item.standing && item.standing !== "observed" ? item.standing : null, ...(item.proposal ? { change: item.proposal } : {}),
       choices: item.choices,
       recommend: recommended ? { label: recommended.label, because: say(item.recommend!.because.replace(/\b(?:facts\.\w+|inst-[\w-]+|cell:\w+)/g, by)) } : null,
       evidence: item.evidence.map((e) => ({ ...e, by: by(e.by) })),

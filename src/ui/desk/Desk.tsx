@@ -35,6 +35,7 @@ import { Elastic } from "./Elastic.tsx";
 import { CaseBoard, keepPlace } from "./CaseBoard.tsx";
 import { RevisionList, type NoteIo, type OpenLink } from "./NoteEditor.tsx";
 import { StatusBar } from "./StatusBar.tsx";
+import { untilConfirmed, waitsForCode } from "./organization/client.ts";
 import { Decide } from "./views/Decide.tsx";
 import { Work } from "./views/Work.tsx";
 import { Explore } from "./views/Explore.tsx";
@@ -44,7 +45,7 @@ import type { LinkKind } from "../../domain/note.ts";
 
 export interface DecideInput {
   readonly card_id: string;
-  readonly choice: "accept" | "reject" | "hold" | "release";
+  readonly choice: OpenDecision["choice"] | "release";
   readonly preview_code: string;
   readonly records: readonly RecordPin[];
   readonly reason: string;
@@ -140,14 +141,23 @@ function QuickMenu({ ui, dispatch, io }: DeskProps): ReactNode {
 
 export function Desk(props: DeskProps): ReactNode {
   const { ui, dispatch, io } = props;
+  const live = useRef(ui);
+  live.current = ui;
   const confirm = (): void => {
     const open = ui.decision;
     const card = open === null ? undefined : ui.data?.decide.cards.find((c) => c.id === open.cardId);
     if (open === null || card === undefined || confirmOffReason(card, open) !== null) return;
+    const send = () => io.decide({ card_id: card.id, choice: open.choice, preview_code: open.code, records: open.records, reason: open.reason, ...(open.because === undefined ? {} : { because: open.because.on }) });
     dispatch({ type: "decision-busy" });
-    void io
-      .decide({ card_id: card.id, choice: open.choice, preview_code: open.code, records: open.records, reason: open.reason, ...(open.because === undefined ? {} : { because: open.because.on }) })
-      .then((result) => dispatch({ type: "decision-result", ok: result.ok, message: result.message }));
+    void send().then(async (result) => {
+      dispatch({ type: "decision-result", ok: result.ok, message: result.message });
+      // The code is typed in Horizon's terminal. For an organization's matter the answer goes on by itself once it is, for as
+      // long as the same preview stays open; closing it takes the answer back.
+      if (card.organization === undefined || !waitsForCode(result.message)) return;
+      const same = (): boolean => { const now = live.current.decision; return now !== null && now.cardId === open.cardId && now.choice === open.choice && now.code === open.code; };
+      const last = await untilConfirmed(send, same);
+      if (last && same()) dispatch({ type: "decision-result", ok: last.ok, message: last.message });
+    });
   };
   const release = (cardId: string): void => {
     void io.decide({ card_id: cardId, choice: "release", preview_code: "", records: [], reason: "" }).then((result) => dispatch({ type: "decision-result", ok: result.ok, message: result.message }));

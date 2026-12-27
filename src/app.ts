@@ -10,6 +10,7 @@ import { artifactCell } from "./adapters/sea-forge-artifacts.ts";
 import { domainforgeCompiler, type OrganizationCompiler } from "./adapters/domainforge-cli.ts";
 import { MatterChanged, answerMatter, changeWork, readAttention, readWork } from "./capabilities/organization-work.ts";
 import { changeTogether } from "./capabilities/organization-direction.ts";
+import { readOverview } from "./capabilities/organization-overview.ts";
 import { changeOrganization, listOrganizations, readingRequest, readOrganization, type OrganizationPorts } from "./capabilities/organization.ts";
 import { LOCAL_ENVIRONMENT, configuredDeskRoots, serveDeskFiles } from "./desk/workspace-files.ts";
 import { reconcilePending } from "./capabilities/pending-reconcile.ts";
@@ -2490,7 +2491,7 @@ export async function createApplication(
     }
     const proposed = await proposeLesson(runtime.runtime.store, { tenant: caller.tenant, text: typeof body.text === "string" ? body.text : "", source: typeof body.source === "string" && body.source !== "" ? body.source.slice(0, 200) : null, proposed_by: caller.actor.id, now: clock() });
     if (!proposed.ok) return Response.json({ ok: false, message: proposed.message }, { status: 400, headers });
-    return Response.json({ ok: true, message: "Lesson proposed. It waits in Decide until you accept it.", lesson_id: proposed.lesson.lesson_id, status: proposed.lesson.status }, { headers });
+    return Response.json({ ok: true, message: "Lesson proposed. It waits in Needs You until you accept it.", lesson_id: proposed.lesson.lesson_id, status: proposed.lesson.status }, { headers });
   }
 
   /** Mark done, approve, reject, hold: the same operation as before, and one conversation row for what came of it. */
@@ -2937,7 +2938,9 @@ export async function createApplication(
       return fail(400, "unreadable", "That decision could not be read. Nothing was done.");
     }
     const cardId = typeof body.card_id === "string" ? body.card_id : "";
-    const choice = body.choice;
+    // A matter with more than two choices names the one that was pressed. To every rule here it is an acceptance.
+    const option = typeof body.choice === "string" && body.choice.startsWith("option:") ? body.choice.slice("option:".length) : null;
+    const choice = option === null ? body.choice : "accept";
     const previewCode = typeof body.preview_code === "string" ? body.preview_code : "";
     if (cardId === "" || (choice !== "accept" && choice !== "reject" && choice !== "hold" && choice !== "release")) return fail(400, "unreadable", "Choose accept, reject or hold on a card. Nothing was done.");
     const store = runtime.runtime.store;
@@ -2945,6 +2948,7 @@ export async function createApplication(
     const state = looked ?? (await decideState(await recentMoves()));
     const card = state.cards.find((candidate) => candidate.id === cardId);
     if (card === undefined) return fail(404, "gone", "That decision is no longer waiting. It may have been answered somewhere else. Nothing was done.");
+    if (option !== null && !card.preview.more?.some((m) => m.id === option)) return fail(400, "unreadable", "That is not one of the choices. Nothing was done.");
     // The route is a dispatcher: the server resolves what kind of card this is, and the catalog
     // says which operation that kind together with the chosen action performs. A pair the catalog
     // does not list is Px and is refused before any effect runs, so no card is ever downgraded to
@@ -2976,7 +2980,7 @@ export async function createApplication(
     const reason = reasonCheck.ok ? reasonCheck.reason : null;
     const audit = async (outcome: string): Promise<void> => {
       try {
-        await recordDecision(store, { tenant: caller.tenant, operator: caller.actor.id, card_id: card.id, choice, reason, preview_code: previewCode, outcome, now });
+        await recordDecision(store, { tenant: caller.tenant, operator: caller.actor.id, card_id: card.id, choice: option === null ? choice : `option:${option}`, reason, preview_code: previewCode, outcome, now });
       } catch {
         // The decision itself is already recorded where it counts; a missing audit row is not hidden by failing the answer.
       }
@@ -3040,7 +3044,7 @@ export async function createApplication(
     }
 
     if (operation === "horizon.institution.answer") {
-      const answered = card.organization?.choices[choice === "accept" ? 0 : 1];
+      const answered = option === null ? card.organization?.choices[choice === "accept" ? 0 : 1] : card.organization?.choices.find((c) => c.id === option);
       const pinned = card.preview.records[0];
       const outOfDate = "Preview out of date. This changed after you looked at it. Nothing was done. Look at the new preview and decide again.";
       if (answered === undefined || pinned === undefined) return fail(400, "unreadable", "That is not one of the choices. Nothing was done.");
@@ -5077,6 +5081,10 @@ export async function createApplication(
           if (url.pathname === "/desk/organization/work" && request.method === "POST") {
             if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
             return unlessPresenting(deskJson(request, (body) => changeWork(organizationPorts(), organizationWorkshop(), body)));
+          }
+          if (url.pathname === "/desk/organization/overview" && request.method === "GET") {
+            if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
+            return unlessPresenting((async () => Response.json({ ok: true, ...(await readOverview(organizationPorts(), organizationWorkshop())) }, { headers: { "cache-control": "no-store" } }))());
           }
           // Every team at once: which could do what the person wants, and teams on other machines.
           if (url.pathname === "/desk/organization/together" && request.method === "POST") {

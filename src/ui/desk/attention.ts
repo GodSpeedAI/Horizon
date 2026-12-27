@@ -8,7 +8,7 @@ import type { Because, ConnectionView } from "../../domain/connection.ts";
 import { NOT_RECORDED } from "../workspace/compare-model.ts";
 import type { ConversationRow } from "./conversation-model.ts";
 import { isOpenAsk, type Panel } from "./panels-model.ts";
-import type { DeskState, InspectionAnswer, NextState, RecordPin, SearchResult, ViewId } from "./model.ts";
+import type { ChoicePreview, DecisionPreview, DeskState, InspectionAnswer, NextState, RecordPin, SearchResult, ViewId } from "./model.ts";
 import type { WorkData } from "./work-build.ts";
 
 // ---- Rule 6: every state in words (design section 2) ----
@@ -132,7 +132,7 @@ export function interruptionsOf(data: DeskState | null): Interruptions {
 /** What the operator is looking at before confirming a choice on a decision card. */
 export interface OpenDecision {
   readonly cardId: string;
-  readonly choice: "accept" | "reject" | "hold";
+  readonly choice: "accept" | "reject" | "hold" | `option:${string}`;
   /** The preview code that was on screen when the preview opened. The confirm button works only while the card still has this code. */
   readonly code: string;
   readonly records: readonly RecordPin[];
@@ -143,6 +143,9 @@ export interface OpenDecision {
   /** The condition a proposal rests on, with the words that say so. */
   readonly because?: { readonly on: Because; readonly words: string };
 }
+/** What one choice of a card would do, or null when the card does not offer it. */
+export const choiceOf = (preview: DecisionPreview, choice: OpenDecision["choice"]): ChoicePreview | null =>
+  choice === "accept" || choice === "reject" || choice === "hold" ? preview[choice] : (preview.more?.find((m) => `option:${m.id}` === choice)?.choice ?? null);
 export interface DecideNote {
   readonly ok: boolean;
   readonly message: string;
@@ -400,7 +403,7 @@ function step(ui: UiState, action: Action): UiState {
       const card = ui.data?.decide.cards.find((c) => c.id === action.cardId);
       if (!card) return ui;
       // A choice the card does not offer cannot be opened (a key press must not get past a button that is not drawn).
-      if (action.choice !== "hold" && (card.preview[action.choice] === null || card.blocked !== null)) return { ...ui, decideNote: { ok: false, message: card.blocked ?? (action.choice === "accept" ? "Accepting is not available here." : "Rejecting is not available here.") } };
+      if (action.choice !== "hold" && (choiceOf(card.preview, action.choice) === null || card.blocked !== null)) return { ...ui, decideNote: { ok: false, message: card.blocked ?? (action.choice === "accept" ? "Accepting is not available here." : "Rejecting is not available here.") } };
       return { ...ui, decision: { cardId: card.id, choice: action.choice, code: card.preview.code, records: card.preview.records, reason: "", busy: false, problem: null }, decideNote: null, focus: "decision" };
     }
     case "propose": {
