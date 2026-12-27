@@ -425,9 +425,9 @@ try {
     for (const [name, title] of [["operations", "Review the disk weekly"], ["improvement", "Review the cost weekly"]] as const)
       await duty(name, title, { kind: "step", name: org[name]!.approved!.institution.interactions.at(-1)!.id }, "Founder", "Look once and write down what you see.", [{ kind: "event", source: "this-computer", type: `${name}.review`, when: null }], ["It is written down"], { open: 1, perDay: 2, tokens: 1_000_000 }, [{ resource: "founder-hours", amount: 1 }]);
     // Improvement's Experts take a while over it, and hold the hour as long. Operations would be done at once and hold nobody up.
-    await observe("improvement.review", "review-1", { used_percent: 40, severity: "low" });
+    await observe("improvement.review", "cost-review-1", { used_percent: 40, severity: "low" });
     await until("the first review is under way", async () => (await improvementCases()).some((c) => !["done", "stopped"].includes(c.status)));
-    await observe("operations.review", "review-1", { used_percent: 40, severity: "low" });
+    await observe("operations.review", "disk-review-1", { used_percent: 40, severity: "low" });
     item = await until("the clash is put to a person", async () => (await hq.items()).find((i) => i.kind === "conflict" || (i.kind === "resource" && i.choices.some((c) => c.id === "first"))), 90_000);
     await answerOnScreen(item.institution, "accept", "8-clash", item.id);
     return `The person was asked: “${item.asks}” (${item.because}) and answered “${item.choices[0]?.label}”.`;
