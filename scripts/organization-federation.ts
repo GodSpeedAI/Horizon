@@ -65,6 +65,7 @@ const counter = MODEL ? Bun.serve({ port: 0, hostname: "127.0.0.1", idleTimeout:
 const policy = (resources: readonly string[]): string => `version: "0.1"
 rules:
 ${resources.map((r, n) => `  - { name: named-${n}, verdict: allow, actor_role: service, operation_kind: cognate_capability, resources: ["${r}"] }\n`).join("")}  - { name: workbench-capabilities, verdict: allow, actor_role: service, operation_kind: cognate_capability, subjects: ["actor:local/operator", "actor:local/system"] }
+  - { name: experts, verdict: allow, actor_role: service, operation_kind: cognate_capability, resource_prefix: "expert." }
   - { name: workbench-actions, verdict: allow, actor_role: service, operation_kind: cognate_action }
   - { name: evidence, verdict: allow, actor_role: service, operation_kind: evidence_mutation }
   - { name: settlement, verdict: allow, actor_role: service, operation_kind: settlement_declaration }
