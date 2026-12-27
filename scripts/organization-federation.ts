@@ -25,10 +25,12 @@ import { buildDesk } from "./build-desk.ts";
 
 const option = (name: string): string | undefined => { const n = process.argv.indexOf(`--${name}`); return n < 0 ? undefined : process.argv[n + 1]; };
 const [checkout] = process.argv.slice(2);
-if (!checkout || checkout.startsWith("--")) { console.error("usage: bun run organization:federation <Workbench checkout> [--out DIR] [--model URL --model-id ID [--late-only]]"); process.exit(2); }
+if (!checkout || checkout.startsWith("--")) { console.error("usage: bun run organization:federation <Workbench checkout> [--out DIR] [--model URL --model-id ID [--late-only | --hold FILE]]"); process.exit(2); }
 const ROOT = join(import.meta.dir, ".."), CHARTERS = join(ROOT, "examples/organizations/godspeed-ai"), WORKBENCH = resolve(checkout), OUT = resolve(option("out") ?? join(ROOT, "tmp/organization-federation")), MODEL = option("model"), MODEL_ID = option("model-id") ?? "";
 /** Only what agents bring up by themselves: a proposal and a clash. */
-const LATE = process.argv.includes("--late-only");
+/** Leaves the organization at work with things waiting for a person, says in FILE where it is, and ends when FILE is gone. For somebody who wants to try it. */
+const HOLD = option("hold");
+const LATE = process.argv.includes("--late-only") || !!HOLD;
 const DOMAINFORGE = process.env.HORIZON_DOMAINFORGE_BIN || "domainforge";
 for (const [ok, what] of [[binary, "Chromium"], [Bun.which("script"), "the `script` command"], [spawnSync(DOMAINFORGE, ["project", "--help"], { encoding: "utf8" }).stdout?.includes("institution"), "a DomainForge that reads organizations (set HORIZON_DOMAINFORGE_BIN)"]] as const)
   if (!ok) { console.error(`This needs ${what}.`); process.exit(2); }
@@ -386,7 +388,20 @@ try {
     tell(`${words}\n\n**${outcome === "passed" ? "Passed" : "Failed"}.** ${model} model calls answered while it ran.`);
   };
 
-  if (MODEL) await journey("G", "G. An agent proposes a change with evidence, and a person answers it", async () => {
+  if (HOLD) {
+    await lab.go("cell.withdraw", { id: guest });
+    await taken(post("/work", { op: "open", id: org.product!.id, institution: running.product, text: "Find out why the organization page is slow with many teams", facts: { topic: "speed", size: 1 }, done_when: ["One cause is named"] }), "open");
+    await observe("disk.measured", "disk-tonight", { used_percent: 93, severity: "high" });
+    await observe("cost.reported", "cost-tonight", { used_percent: 92, severity: "low", note: "Almost all of the cost is writing every disk measurement to the record." });
+    await until("something waits for a person", async () => (await hq.items()).length >= 2, 120_000);
+    await lab.stop(); // it withdrew, and is no part of what follows
+    // What lets another browser in stays in the run's own folder, for this user only, and goes with it.
+    const paired = join(root, "paired.json"); writeFileSync(paired, JSON.stringify(await page.context().storageState()), { mode: 0o600 });
+    writeFileSync(HOLD, JSON.stringify({ paired, horizon: url, workbench: hq.url }));
+    console.log("held");
+    await until("it is let go", async () => !existsSync(HOLD), 7_200_000, 1000);
+  }
+  if (MODEL && !HOLD) await journey("G", "G. An agent proposes a change with evidence, and a person answers it", async () => {
     const note = "The same as last time: almost all of the cost is writing every disk measurement to the record, and nobody reads the ordinary ones.";
     for (let k = 2; k <= 5 && !(await matter("change")); k++) {
       const before = (await improvementCases()).length;
@@ -416,7 +431,7 @@ try {
     return `${said}\n\nThe person was asked: “${item.asks}” and answered “${item.choices[0]!.label}”. It is now ${after.status}. ${after.because}`;
   });
 
-  if (MODEL) await journey("H", "H. Two responsibilities clash, and a person settles it", async () => {
+  if (MODEL && !HOLD) await journey("H", "H. Two responsibilities clash, and a person settles it", async () => {
     let item = await matter("conflict");
     if (item) {
       await answerOnScreen(item.institution, "accept", "8-clash", item.id);

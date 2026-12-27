@@ -13,6 +13,8 @@ export interface StatusBarProps {
   readonly remote?: RemoteIo | null;
 }
 
+/** Never a plain 0 when somebody who may be waiting could not be asked. */
+export const waitingWords = (s: { readonly waiting: number; readonly waitingUnknown?: boolean }): string => (!s.waitingUnknown ? String(s.waiting) : s.waiting > 0 ? `${s.waiting}, maybe more` : "not known just now");
 export function StatusBar({ status, onPresenting, remote = null }: StatusBarProps): ReactNode {
   if (status === null) {
     return (
@@ -36,7 +38,7 @@ export function StatusBar({ status, onPresenting, remote = null }: StatusBarProp
         <span data-field="rules">{rulebookWords(status.rules)}</span>
         <span data-field="case">Case: {status.openCase ? status.openCase.purpose : "none open"}</span>
         <span data-field="waiting" className={status.waiting > 0 ? "needs-you" : undefined}>
-          Needs you: {status.waiting}
+          Needs you: {waitingWords(status)}
         </span>
       </div>
       <ul className="status-line parts" aria-label="Health of each connected part">

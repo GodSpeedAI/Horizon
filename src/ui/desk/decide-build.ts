@@ -363,7 +363,7 @@ export function buildDecide(input: DecideInput): DecideState {
   const notices: string[] = [];
   const cards: DecisionCardData[] = [];
   const moveOfApproval = new Map(input.moves.flatMap((m) => (m.approval_id ? [[m.approval_id, m] as const] : [])));
-  if (input.inbox.state === "not_configured") notices.push("No approver is set up, so decisions that need an approver cannot be answered here.");
+  if (input.inbox.state === "not_configured") notices.push("No approver is set up, so decisions that need an approver cannot be answered here." + ((input.matters?.length ?? 0) > 0 ? " What your organization asks you can be." : ""));
   else if (input.inbox.state === "unreachable") notices.push(plainWords(`The case keeper did not list the decisions waiting for you, so some may be missing. ${input.inbox.message}`));
   else {
     if (input.inbox.inbox.excluded > 0) notices.push(`${input.inbox.inbox.excluded} entries from the case keeper could not be read and are not shown.`);

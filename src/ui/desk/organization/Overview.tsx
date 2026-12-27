@@ -20,22 +20,26 @@ const PAGE = 30;
 export const dutyWords = (d: DutyGlance): string => (d.needs > 0 ? "a case waits for you" : (() => { const w = stateWords({ state: d.state, next: d.next, wait: d.wait, paused: d.paused === null ? null : { words: d.paused } }); return w[0]!.toLowerCase() + w.slice(1); })());
 export const openTeam = (t: Pick<TeamGlance, "id" | "state">, more: { readonly duty?: string; readonly case?: string } = {}): void => goTo({ team: t.id, institution: null, part: null, duty: more.duty ?? null, case: more.case ?? null, from: null });
 
-function Line({ t }: { readonly t: TeamGlance }): ReactNode {
-  const s = STATES[t.state], urgent = t.duties.toSorted((a, b) => b.needs - a.needs);
+interface Asked { readonly card: string; readonly title: string; /** The running institution it is about. */ readonly institution?: string | null }
+interface Asks { readonly waiting?: readonly Asked[]; readonly toNeeds?: (card?: string) => void }
+
+function Line({ t, waiting = [], toNeeds }: { readonly t: TeamGlance } & Asks): ReactNode {
+  const s = STATES[t.state], urgent = t.duties.toSorted((a, b) => b.needs - a.needs), asked = waiting.filter((w) => w.institution && t.institutions.includes(w.institution));
   return (
     <li data-team={t.id} data-state={t.state}>
       <button type="button" className="org-open" onClick={() => openTeam(t)}><b>{t.title}</b> <span className="org-state" data-tone={s.tone}>{t.needs > 1 ? `${t.needs} things wait for you` : s.word}</span></button>
+      {asked.length > 0 && toNeeds && <ul>{asked.slice(0, 2).map((w) => <li key={w.card}>Asks you: <button type="button" className="link" onClick={() => toNeeds(w.card)}>{w.title}</button></li>)}{asked.length > 2 && <li>and {asked.length - 2} more</li>}</ul>}
       {t.duties.length > 0 ? <ul>{urgent.slice(0, 2).map((d) => <li key={d.id}><button type="button" className="link" onClick={() => openTeam(t, { duty: d.id })}>{d.title}</button>, {dutyWords(d)}</li>)}{t.duties.length > 2 && <li>and {t.duties.length - 2} more</li>}</ul>
         : <small>{t.synthetic ? "Made-up example. " : ""}{t.about ? `${t.about.slice(0, 120).replace(/\s+\S*$/, "")}${t.about.length > 120 ? "…" : ""}` : ""}</small>}
     </li>
   );
 }
-function Some({ of, name }: { readonly of: readonly TeamGlance[]; readonly name: string }): ReactNode {
+function Some({ of, name, ...asks }: { readonly of: readonly TeamGlance[]; readonly name: string } & Asks): ReactNode {
   const upTo = usePlace().shown[name] ?? PAGE;
-  return <><ul className="org-teams">{of.slice(0, upTo).map((t) => <Line key={t.id} t={t} />)}</ul>{of.length > upTo && <p><button type="button" onClick={() => goTo({ shown: { ...placeNow().shown, [name]: upTo + PAGE } })}>Show {Math.min(PAGE, of.length - upTo)} more of {(of.length - upTo).toLocaleString()}</button></p>}</>;
+  return <><ul className="org-teams">{of.slice(0, upTo).map((t) => <Line key={t.id} t={t} {...asks} />)}</ul>{of.length > upTo && <p><button type="button" onClick={() => goTo({ shown: { ...placeNow().shown, [name]: upTo + PAGE } })}>Show {Math.min(PAGE, of.length - upTo)} more of {(of.length - upTo).toLocaleString()}</button></p>}</>;
 }
 
-export function Teams({ view }: { readonly view: OverviewView }): ReactNode {
+export function Teams({ view, ...asks }: { readonly view: OverviewView } & Asks): ReactNode {
   const place = usePlace(), words = useDeferredValue(place.find).trim().toLowerCase(), many = view.teams.length > FEW;
   const index = useMemo(() => view.teams.map((t) => [t, `${t.title} ${t.about} ${t.duties.map((d) => d.title).join(" ")}`.toLowerCase()] as const), [view.teams]);
   const found = useMemo(() => (words ? index.filter(([, has]) => words.split(/\s+/).every((w) => has.includes(w))).map(([t]) => t) : view.teams), [index, words, view.teams]);
@@ -47,9 +51,9 @@ export function Teams({ view }: { readonly view: OverviewView }): ReactNode {
       {view.teams.length > 1 && <p className="org-quiet" data-sum>{sum.join(", ")}.</p>}
       {many && <input type="search" className="org-find" aria-label="Find a team or a responsibility" placeholder="Find a team or a responsibility" value={place.find} onChange={(e) => goTo({ find: e.target.value, shown: { ...place.shown, found: PAGE } })} />}
       {words ? <div role="status" className="org-quiet">{found.length === 0 ? <>No team matches “{place.find.trim()}”. <button type="button" onClick={() => goTo({ find: "" })}>Show all</button></> : `${found.length.toLocaleString()} ${found.length === 1 ? "matches" : "match"}`}</div> : null}
-      {words ? <Some of={found} name="found" /> : !many ? <Some of={view.teams} name="all" /> : groups.map((g) => {
+      {words ? <Some {...asks} of={found} name="found" /> : !many ? <Some {...asks} of={view.teams} name="all" /> : groups.map((g) => {
         const name = `group:${g.state}`, first = g.state === groups[0]!.state, open = place.shown[`open:${g.state}`] === undefined ? first : place.shown[`open:${g.state}`] === 1;
-        return <details key={g.state} className="org-group" open={open} onToggle={(e) => { const now = e.currentTarget.open; if (now !== open) goTo({ shown: { ...placeNow().shown, [`open:${g.state}`]: now ? 1 : 0 } }); }}><summary><h3>{STATES[g.state].word}</h3> <span>{g.teams.length.toLocaleString()}</span></summary>{open && <Some of={g.teams} name={name} />}</details>;
+        return <details key={g.state} className="org-group" open={open} onToggle={(e) => { const now = e.currentTarget.open; if (now !== open) goTo({ shown: { ...placeNow().shown, [`open:${g.state}`]: now ? 1 : 0 } }); }}><summary><h3>{STATES[g.state].word}</h3> <span>{g.teams.length.toLocaleString()}</span></summary>{open && <Some {...asks} of={g.teams} name={name} />}</details>;
       })}
     </section>
   );

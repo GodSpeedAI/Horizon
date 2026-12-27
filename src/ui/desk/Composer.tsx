@@ -6,7 +6,8 @@
  * This is the one composer for every view: the conversation (the stored record of moves) is drawn by Conversation.tsx and shares this box.
  */
 import { needsShown } from "./organization/needs.ts";
-import { placeNow } from "./organization/place.ts";
+import { goTo, placeNow } from "./organization/place.ts";
+import { bringWords } from "./organization/Together.tsx";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { MODES, START, conversationWaiting, type Action, type Mode, type UiState } from "./attention.ts";
 import { NOT_CONNECTED, VIEWS, parseFind } from "./model.ts";
@@ -486,9 +487,7 @@ export function Composer({
           : mode === "ask"
             ? "Type your question first."
             : "Type what to look for first."
-      : handoff && keeperCases.length === 0 && typed.kind === "plain"
-        ? "Cases are not connected or none is running, so there is no case to add a step to."
-        : null;
+      : null;
 
   const hint = empty && !triedEmpty ? null : reasonOff;
 
@@ -594,7 +593,7 @@ export function Composer({
     // A number means the card with that number in Needs You, which joins and narrows the list.
     const card = arg === "" ? undefined : n > 0 ? needsShown(cards, placeNow())[n - 1]?.lead : cards.find((c) => c.id === arg || c.title.toLowerCase().includes(arg.toLowerCase()));
     if (card === undefined) {
-      notify(arg === "" ? `Say which step, like /${name} 1. Open Needs You to see what is waiting.` : `Nothing waiting matches "${arg}". Open Needs You to see what is waiting.`);
+      notify(arg === "" ? `Say which step, like /${name} 1. Open Needs You to see what is waiting.` : `Nothing waiting matches "${arg}". Open Needs You to see what is waiting.${name === "hold" ? " To pause a responsibility, open it in Organization." : ""}`);
       return;
     }
     dispatch({ type: "view", view: "decide" });
@@ -615,13 +614,23 @@ export function Composer({
     } else if (name === "note") await saveWords(arg);
     else {
       if (keeperCases.length === 0) {
-        notify("Cases are not connected or none is running, so there is no case to add a step to.");
+        giveToTeam(arg);
         return;
       }
       dispatch({ type: "mode", mode: "handoff" });
       dispatch({ type: "typing", text: arg, selStart: arg.length, selEnd: arg.length });
       await showPreview(arg);
     }
+  };
+
+  /** Work for a team is asked for in Organization, where the teams are. The words go along; nothing is given to anybody yet. */
+  const giveToTeam = (words: string): void => {
+    // All teams, whatever was looked at last: that is where the words are.
+    goTo({ team: null, institution: null, part: null, duty: null, case: null, from: null });
+    bringWords(words);
+    dispatch({ type: "sent" });
+    dispatch({ type: "view", view: "organization" });
+    notify("Your words are in Organization. Nothing starts until you say so there.");
   };
 
   const send = async (): Promise<void> => {
@@ -636,6 +645,10 @@ export function Composer({
     if (reasonOff !== null) {
       if (empty) setTriedEmpty(true);
       if (!askBlocked) notify(mode === "write" ? "A note needs some words. Type something, then press Enter." : "Type what to look for first.");
+      return;
+    }
+    if (handoff && keeperCases.length === 0) {
+      giveToTeam(text.trim());
       return;
     }
     if (handoff) {
@@ -676,9 +689,11 @@ export function Composer({
   const shownNotice = ui.notice !== null && ui.notice !== "" ? ui.notice : null;
   // The notice carries successes too (Saved, Handed off); only a problem is shown as an alert.
   const noticeIsGood = shownNotice !== null && (ui.noticeGood ?? noticeTone === "ok");
-  const statusText = busy ? "Sending…" : askBlocked ? (reasonOff ?? "Ask is unavailable.") : hint ?? (latest !== undefined ? latest.outcome : "Ready");
+  // Beside a question still being answered, an earlier "Answered" reads as if it were about this one.
+  const told = ui.decision !== null ? undefined : latest;
+  const statusText = busy ? "Sending…" : askBlocked ? (reasonOff ?? "Ask is unavailable.") : hint ?? (told !== undefined ? told.outcome : "Ready");
   const stateWord = MODE_LABEL[mode];
-  const tone = busy ? "wait" : (shownNotice !== null && !noticeIsGood) || (hint !== null && !askBlocked) || askBlocked ? "bad" : hint === null && latest !== undefined ? STATUS_TONE[latest.status] : "ok";
+  const tone = busy ? "wait" : (shownNotice !== null && !noticeIsGood) || (hint !== null && !askBlocked) || askBlocked ? "bad" : hint === null && told !== undefined ? STATUS_TONE[told.status] : "ok";
   const tries = TRY[mode];
   const tryOut = (phrase: string): void => {
     dispatch({ type: "typing", text: phrase, selStart: phrase.length, selEnd: phrase.length });
@@ -777,7 +792,7 @@ export function Composer({
             <span className="cv-state">{stateWord}</span>
           </p>
         ) : (
-          <p role="status" className="cv-status" data-tone={tone} data-latest={hint === null && latest !== undefined ? "yes" : undefined}>
+          <p role="status" className="cv-status" data-tone={tone} data-latest={hint === null && told !== undefined ? "yes" : undefined}>
             <span className="cv-dot" aria-hidden="true" />
             <span>{statusText}</span>
             <span className="cv-state">{stateWord}</span>
@@ -871,6 +886,9 @@ export function Composer({
             </button>
           </div>
         </div>
+        {(mode === "write" || mode === "handoff") && typed.kind === "plain" && !empty ? (
+          <p className="cv-hints"><button type="button" onClick={() => giveToTeam(text.trim())}>Give this to a team</button></p>
+        ) : null}
         {hints.length > 0 ? (
           <ul className="cv-hints" aria-label="Commands you can type">
             {hints.map((h) => (

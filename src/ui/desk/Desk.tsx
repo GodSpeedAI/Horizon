@@ -34,7 +34,7 @@ import { VIEWS, dayLabel, type ViewId } from "./model.ts";
 import { Elastic } from "./Elastic.tsx";
 import { CaseBoard, keepPlace } from "./CaseBoard.tsx";
 import { RevisionList, type NoteIo, type OpenLink } from "./NoteEditor.tsx";
-import { StatusBar } from "./StatusBar.tsx";
+import { StatusBar, waitingWords } from "./StatusBar.tsx";
 import { untilConfirmed, waitsForCode } from "./organization/client.ts";
 import { NEEDS } from "./organization/needs.ts";
 import { goTo } from "./organization/place.ts";
@@ -213,7 +213,7 @@ export function Desk(props: DeskProps): ReactNode {
   // What lies under the open conversation is drawn as it was left.
   const centre = ui.view === "conversation" && ui.beneath !== null ? { ...ui, ...ui.beneath } : ui;
   const viewProps = { ui: centre, data, dispatch, onLink, ...(props.apps === undefined ? {} : { apps: props.apps }) };
-  const waiting = useMemo(() => (data?.decide.cards ?? []).filter((c) => c.held === null).map((c) => ({ card: c.id, title: c.title, team: c.organization?.institution ?? "", kind: c.organization ? NEEDS[c.organization.need].word : "A decision", about: c.organization?.happened ?? "", case: c.organization?.place.case ?? null, duty: c.organization?.place.duty ?? null })), [data?.decide.cards]);
+  const waiting = useMemo(() => (data?.decide.cards ?? []).filter((c) => c.held === null).map((c) => ({ card: c.id, title: c.title, team: c.organization?.institution ?? "", institution: c.organization?.place.institution ?? null, kind: c.organization ? NEEDS[c.organization.need].word : "A decision", about: c.organization?.happened ?? "", case: c.organization?.place.case ?? null, duty: c.organization?.place.duty ?? null })), [data?.decide.cards]);
   const view: Record<Exclude<ViewId, "conversation">, ReactNode> = {
     today: <Today {...viewProps} />,
     explore: <Explore {...viewProps} />,
@@ -361,7 +361,7 @@ export function Desk(props: DeskProps): ReactNode {
             )}
             {selected==="Context" && data && <div className="desk-info">
               {!presenting && surfaces.side}
-              <h3>{data.status.openCase?.purpose??"No open case"}</h3><p>{data.status.waiting} waiting · {data.notes.length} notes</p>
+              <h3>{data.status.openCase?.purpose??"No open case"}</h3><p>{waitingWords(data.status)} waiting · {data.notes.length} notes</p>
               {data.sources.map(line=><p key={line.name}><b>{line.name}</b> · {line.words}</p>)}
               {data.notes.map(n=><button key={n.note_id} onClick={()=>{onLink("note",n.note_id);go("Inspector")}}>{n.body.slice(0,92)}</button>)}
             </div>}
@@ -403,7 +403,7 @@ export function Desk(props: DeskProps): ReactNode {
         ),
       )}
       <p className="sr-only" aria-live="polite" data-live>
-        {data === null ? "" : `${dayLabel(ui.day ?? data.today)}. ${data.status.waiting} waiting for you.`}
+        {data === null ? "" : `${dayLabel(ui.day ?? data.today)}. ${data.status.waitingUnknown ? `Needs you: ${waitingWords(data.status)}.` : `${data.status.waiting} waiting for you.`}`}
       </p>
     </div>
   );
