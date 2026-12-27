@@ -65,6 +65,7 @@ export function Decide({ ui, data, dispatch, confirm, release, nowMs }: DecideVi
       ) : null}
       {data.decide.notices.length > 0 ? (
         <div className="notices" role="region" aria-label="Notices">
+          <h2>Notices</h2>
           <ul>
             {data.decide.notices.map((n) => (
               <li key={n}>{n}</li>
