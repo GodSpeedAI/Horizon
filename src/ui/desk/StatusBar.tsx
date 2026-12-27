@@ -13,6 +13,8 @@ export interface StatusBarProps {
   readonly remote?: RemoteIo | null;
 }
 
+/** Counted in one word, with their names a press away. Agent work is never put aside: no team works without it. */
+const aside = (part: { readonly name: string; readonly connected: boolean }): boolean => !part.connected && part.name !== "Agent work";
 /** Never a plain 0 when somebody who may be waiting could not be asked. */
 export const waitingWords = (s: { readonly waiting: number; readonly waitingUnknown?: boolean }): string => (!s.waitingUnknown ? String(s.waiting) : s.waiting > 0 ? `${s.waiting}, maybe more` : "not known just now");
 export function StatusBar({ status, onPresenting, remote = null }: StatusBarProps): ReactNode {
@@ -36,18 +38,30 @@ export function StatusBar({ status, onPresenting, remote = null }: StatusBarProp
           </span>
         ) : null}
         <span data-field="rules">{rulebookWords(status.rules)}</span>
-        <span data-field="case">Case: {status.openCase ? status.openCase.purpose : "none open"}</span>
+        {/* Said only when one is open here: "none open" beside teams whose cases are under way reads as if nothing happened. */}
+        {status.openCase ? <span data-field="case">Case: {status.openCase.purpose}</span> : null}
         <span data-field="waiting" className={status.waiting > 0 ? "needs-you" : undefined}>
           Needs you: {waitingWords(status)}
         </span>
       </div>
       <ul className="status-line parts" aria-label="Health of each connected part">
-        {parts.map((part) => (
+        {parts.filter((part) => !aside(part)).map((part) => (
           <li key={part.name} data-connected={part.connected ? "yes" : "no"}>
             {/* A part that works needs only its name and a dot; one that does not says so in full. */}
             {part.connected ? <><span className="sr-only">{part.words}</span><span aria-hidden="true">{part.words.split(":")[0]}</span></> : part.words}
           </li>
         ))}
+        {parts.some(aside) ? (
+          <li data-connected="no">
+            <details className="settings parts-aside">
+              <summary>{parts.filter(aside).length} not connected</summary>
+              <div className="settings-body">
+                {parts.filter(aside).map((part) => <p key={part.name}>{part.words}</p>)}
+                <p className="muted">Your teams work without these.</p>
+              </div>
+            </details>
+          </li>
+        ) : null}
       </ul>
       {(status.reconciliation ?? []).map((line) => (
         <p key={line} className="status-line needs-you" data-field="reconciliation" role="status">

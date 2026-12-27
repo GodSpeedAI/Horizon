@@ -41,3 +41,20 @@ describe("How many need you", () => {
     expect(waitingWords({ waiting: 2, waitingUnknown: true })).toBe("2, maybe more");
   });
 });
+
+describe("The top bar", () => {
+  const part = (name: string, connected: boolean) => ({ name, connected, words: `${name}: ${connected ? "connected" : "Not connected"}` });
+  const bar = (agents: boolean): string => {
+    const data = deskState();
+    return renderToStaticMarkup(<Desk ui={{ ...START, data: { ...data, status: { ...data.status, openCase: null, parts: [part("Cases", false), part("Records", false), part("Agent work", agents)] } } }} dispatch={() => undefined} io={quietIo()} />);
+  };
+  test("does not say that no case is open, and counts what is not connected", () => {
+    expect(bar(true)).not.toContain("none open");
+    expect(bar(true)).toContain("2 not connected");
+  });
+  test("agent work that is not connected is said in full, not counted away", () => {
+    const html = bar(false);
+    expect(html).toContain("2 not connected");
+    expect(html).toMatch(/<li data-connected="no">Agent work: Not connected/);
+  });
+});
