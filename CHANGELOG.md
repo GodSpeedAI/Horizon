@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.0](https://github.com/GodSpeedAI/Horizon/compare/horizon-v0.7.0...horizon-v0.8.0) (2026-12-27)
+
+
+### Features
+
+* **desk:** direct lasting teams, on this machine and others ([#153](https://github.com/GodSpeedAI/Horizon/issues/153)) ([fd5f15c](https://github.com/GodSpeedAI/Horizon/commit/fd5f15c190003503c4e2037ca4ce5465f74b80de))
+* **organization:** look over, answer and change an organization at work ([#155](https://github.com/GodSpeedAI/Horizon/issues/155)) ([8ee32ba](https://github.com/GodSpeedAI/Horizon/commit/8ee32bafd2a38b8533d4a9a5f78be72bef2b7513))
+
 ## [0.7.0](https://github.com/GodSpeedAI/Horizon/compare/horizon-v0.6.1...horizon-v0.7.0) (2026-12-26)
 
 
