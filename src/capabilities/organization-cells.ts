@@ -24,6 +24,7 @@ export const CellsInput = z.discriminatedUnion("op", [
 async function view(ports: OrganizationPorts, access: Access): Promise<CellsView> {
   if (access.kind !== "ready") return { connected: false, words: access.words, guests: [], hosts: [], teams: [], folders: [] };
   const [{ mayAskUs, weMayAsk }, teams, places] = await Promise.all([call<{ mayAskUs: readonly Guest[]; weMayAsk: readonly Host[] }>(access, "cell.list", {}, false), runningTeams(ports, access), folders(access)]);
+  if (!Array.isArray(mayAskUs) || !Array.isArray(weMayAsk)) throw new NoteRefused("Workbench did not answer in a form this desk can read.");
   return { connected: true, words: "", guests: mayAskUs, hosts: weMayAsk, teams: teams.filter((t) => !t.id.startsWith("cell:")), folders: places };
 }
 

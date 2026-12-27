@@ -7,7 +7,8 @@ import { AgentRun } from "./AgentRun.tsx";
 import type { ReactNode } from "react";
 import type { Action, UiState } from "./attention.ts";
 import { Preview } from "./Preview.tsx";
-import { ageWords, type DecisionCardData, type OrganizationMatter } from "./model.ts";
+import { ageWords, type DecisionCardData } from "./model.ts";
+import { NeedBody, NeedFlag } from "./organization/Need.tsx";
 
 export interface CardProps {
   readonly card: DecisionCardData;
@@ -25,29 +26,6 @@ export interface CardProps {
 const plainTimes = (fact: string): string =>
   fact.replace(/\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d)/g, (iso) => { const at = new Date(iso); return Number.isNaN(+at) ? iso : at.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }); });
 
-/** What each choice leads to, what is advised and why, and the work behind it. */
-function Matter({ matter }: { readonly matter: OrganizationMatter }): ReactNode {
-  return (
-    <>
-      <ul className="facts">
-        {matter.choices.map((c) => (
-          <li key={c.id}>
-            <strong>{c.label}</strong>: {c.then}
-          </li>
-        ))}
-      </ul>
-      {matter.recommend === null ? null : <p data-recommend>Recommended: {matter.recommend.label}. {matter.recommend.because}.</p>}
-      {matter.evidence.map((e) => (
-        <details key={e.step} data-evidence>
-          <summary>{e.step.replace(/[-_]+/g, " ")}: {e.by}{e.verdict === null ? "" : e.verdict === "holds" ? ", says it holds up" : ", says it does not hold up"}</summary>
-          {e.output ? <pre>{e.output}</pre> : <p className="muted">Nothing was written down.</p>}
-          {e.assignmentId === null ? null : <a href={`/workbench/#trajectories/${encodeURIComponent(e.assignmentId)}`} target="_blank" rel="noreferrer">Open in Workbench</a>}
-        </details>
-      ))}
-    </>
-  );
-}
-
 export function DecisionCard({ card, position, total, highlighted, nowMs, ui, dispatch, confirm, release }: CardProps): ReactNode {
   const open = ui.decision !== null && ui.decision.cardId === card.id ? ui.decision : null;
   const held = card.held !== null;
@@ -57,8 +35,8 @@ export function DecisionCard({ card, position, total, highlighted, nowMs, ui, di
   // A choice that is not available is not drawn. One line says why instead.
   const acceptOk = card.preview.accept !== null && card.blocked === null;
   const rejectOk = card.preview.reject !== null && card.blocked === null;
-  const acceptLabel = (humanStep || card.organization !== undefined) && card.preview.accept ? card.preview.accept.button : "Accept";
-  const rejectLabel = card.organization !== undefined && card.preview.reject ? card.preview.reject.button : "Reject";
+  const acceptLabel = humanStep && card.preview.accept ? card.preview.accept.button : "Accept";
+  const rejectLabel = "Reject";
   const whyNot: string[] = [];
   if (!acceptOk) whyNot.push(card.blocked ?? "Accepting is not available here.");
   if (!rejectOk && !humanStep) whyNot.push(card.blocked ?? "Rejecting is not available here.");
@@ -67,24 +45,25 @@ export function DecisionCard({ card, position, total, highlighted, nowMs, ui, di
   const reasons = whyNot.filter((x, i, all) => all.indexOf(x) === i && x !== card.blocked);
   return (
     <article className="decision-card" data-card-id={card.id} data-kind={card.kind} data-highlight={highlighted ? "true" : "false"} data-held={held ? "yes" : "no"} aria-labelledby={`${card.id}-h`} aria-current={highlighted ? "true" : undefined}>
-      <p className="card-flag">
-        <strong>{held ? "ON HOLD" : highlighted ? "NEEDS YOU" : "Waiting"}</strong>
-        {held ? null : (
-          <>
-            {" "}
-            · <span data-position>{position} of {total}</span>
-          </>
-        )}{" "}
-        · <span data-age>{ageWords(card.requested_at, nowMs)}</span>
-      </p>
+      {card.organization !== undefined && !held ? <NeedFlag matter={card.organization} position={position} total={total} highlighted={highlighted} at={card.requested_at} nowMs={nowMs} /> : (
+        <p className="card-flag">
+          <strong>{held ? "ON HOLD" : highlighted ? "NEEDS YOU" : "Waiting"}</strong>
+          {held ? null : (
+            <>
+              {" "}
+              · <span data-position>{position} of {total}</span>
+            </>
+          )}{" "}
+          · <span data-age>{ageWords(card.requested_at, nowMs)}</span>
+        </p>
+      )}
       <h2 id={`${card.id}-h`}>{card.title}</h2>
-      <ul className="facts">
+      {card.organization !== undefined && !held ? null : <ul className="facts">
         {card.facts.map((fact) => (
           <li key={fact}>{plainTimes(fact)}</li>
         ))}
-      </ul>
+      </ul>}
       {card.agent === undefined ? null : <AgentRun run={card.agent} />}
-      {card.organization === undefined ? null : <Matter matter={card.organization} />}
       {held ? (
         <p data-held-reason>
           Held: {card.held!.reason}{" "}
@@ -92,7 +71,7 @@ export function DecisionCard({ card, position, total, highlighted, nowMs, ui, di
             Release the hold
           </button>
         </p>
-      ) : (
+      ) : card.organization !== undefined ? <NeedBody card={card} matter={card.organization} highlighted={highlighted} dispatch={dispatch} /> : (
         <>
           {card.blocked !== null ? (
             <p className="muted" data-blocked>

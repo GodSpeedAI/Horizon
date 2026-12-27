@@ -7,7 +7,7 @@ import type { Json } from "@godspeedai/cognate-events";
 import { z } from "zod";
 import { guarded, workshopFailure, type Access } from "../adapters/workshop.ts";
 import type { Institution } from "../domain/organization/manifest.ts";
-import { LOG, approvedInstitution, changeOrganization, listOrganizations, readOrganization, type OrganizationPorts } from "./organization.ts";
+import { LOG, approvedInstitution, changeOrganization, readOrganization, summaries, type OrganizationPorts } from "./organization.ts";
 import { NoteRefused } from "./notes.ts";
 
 const WAIT_MS = 20_000;
@@ -35,12 +35,25 @@ export interface Team { readonly id: string; readonly title: string }
 // The shapes below are Workbench's (src/institutions/mandates.ts there). They are copied, not imported.
 export interface Choice { readonly id: string; readonly label: string; readonly then: string }
 export interface AttentionItem {
-  readonly id: string; readonly kind: "step" | "stopped" | "paused" | "resource"; readonly at: string; readonly title: string; readonly asks: string; readonly because: string;
+  readonly id: string; readonly kind: "step" | "stopped" | "paused" | "resource" | "change" | "conflict" | "authority" | "ended"; readonly at: string; readonly title: string; readonly asks: string; readonly because: string;
   readonly institutionId: string; readonly institution: string; readonly worldRef: string; readonly mandateId: string | null; readonly caseId: string | null; readonly step: string | null;
   /** The role that is asked, and what is known about the case. */
   readonly role?: string | null; readonly facts?: Readonly<Record<string, string | number | boolean>>;
   readonly choices: readonly Choice[]; readonly recommend: { readonly choice: string; readonly because: string } | null;
   readonly evidence: readonly { readonly step: string; readonly by: string; readonly verdict: "holds" | "fails" | null; readonly output: string; readonly assignmentId: string | null }[]; readonly digest: string;
+  // A Workbench from before these were added leaves them out. Then the desk says nothing about them, and never makes one up.
+  /** Who may answer. */ readonly who?: { readonly institution: string; readonly holder: string }; readonly stake?: string; readonly ifNothing?: string; readonly since?: string;
+  /** Said when it is not something that was seen. */ readonly standing?: Standing;
+  /** Others just like it, which one answer settles. */ readonly count?: number; /** The change it is about. Looked up by this desk. */ readonly proposal?: Change; /** The responsibilities that clash, the one that is asked about first. Looked up by this desk. */ readonly between?: readonly { readonly id: string; readonly title: string }[]; readonly alike?: readonly { readonly id: string; readonly caseId: string | null; readonly title: string; readonly digest: string }[];
+}
+export type Standing = "declared" | "observed" | "inferred" | "hypothetical";
+type Said = { readonly value: unknown; readonly because: string };
+/** What a team asks to be changed about how the work is set up. */
+export interface Change {
+  readonly id: string; readonly kind: "duty.new" | "duty.revise" | "duty.reassign" | "duty.retire" | "team.form" | "team.dissolve" | "routine.change" | "resource.change" | "capability.need";
+  readonly by: { readonly institution: string; readonly case?: string | null; readonly step?: string | null; readonly holder: string }; readonly target?: { readonly id: string; readonly title: string } | null; readonly terms?: Partial<Terms> | null; readonly reason: string;
+  /** The five things looked up before a person is asked. */ readonly answers?: Partial<Readonly<Record<"coveredBy" | "teamsAble" | "temporaryEnough" | "standingCheaper" | "needsAuthority", Said>>> | null;
+  readonly digest?: string; readonly status: "proposed" | "refused" | "waiting" | "approved" | "declined" | "applied" | "withdrawn";
 }
 export type Watch =
   | { readonly kind: "calendar"; readonly recurrence: { readonly kind: "once"; readonly at: string } | { readonly kind: "daily"; readonly time: string; readonly timezone: string } | { readonly kind: "weekly"; readonly time: string; readonly timezone: string; readonly weekdays: readonly number[] } }
@@ -49,8 +62,12 @@ export type Watch =
 export interface Terms {
   readonly title: string; readonly direction: string; readonly serves: { readonly kind: "policy" | "measure" | "step"; readonly name: string }; readonly owner: string;
   readonly watches: readonly Watch[]; readonly doneWhen: readonly string[]; readonly facts: Readonly<Record<string, string | number | boolean>>; readonly workspaceId: string; readonly startNow: boolean;
-  readonly limits: { readonly open: number; readonly perDay: number; readonly tokens: number }; readonly failuresBeforePause: number;
+  readonly limits: { readonly open: number; readonly perDay: number; readonly tokens: number; /** How much its cases may pay in all. */ readonly payment?: number }; readonly failuresBeforePause: number;
   readonly claims: readonly { readonly resource: string; readonly amount: number }[]; readonly priority: number; readonly expiresAt: string;
+  /** What it does to things others count on, what it counts on itself, and when it needs or blocks something. */
+  readonly effects?: readonly { readonly subject: string; readonly change: "raise" | "lower" | "keep" | "set"; readonly value?: string | number | boolean }[]; readonly relies?: readonly { readonly subject: string; readonly expects: string }[]; readonly windows?: readonly { readonly subject: string; readonly from: string; readonly to: string; readonly use: "needs" | "blocks" }[];
+  /** When a person is asked before a case goes on, when all of it is over, and what the team may do to itself without asking. */
+  readonly intervene?: string | null; readonly endWhen?: string | null; readonly allows?: readonly string[];
 }
 export interface Duty {
   readonly mandateId: string; readonly institutionId: string; readonly institution: string; readonly worldRef: string; readonly terms: Terms; readonly by: string; readonly at: string;
@@ -86,8 +103,9 @@ export const WorkInput = z.discriminatedUnion("op", [
   z.object({ op: z.literal("propose"), ...at, bindings: z.array(z.object({ role, ...holder }).strict()).min(1).max(80) }).strict(),
   z.object({ op: z.literal("activate"), ...inst, digest: ref }).strict(),
   z.object({ op: z.literal("rebind"), ...inst, expected_revision: z.number().int().min(1), binding: z.object({ role, ...holder }).strict() }).strict(),
-  z.object({ op: z.literal("duty"), ...inst, terms }).strict(),
+  z.object({ op: z.literal("duty"), ...inst, terms, /** The one this changes: what the desk does not ask about is kept from it. */ like: ref.optional() }).strict(),
   z.object({ op: z.literal("start_duty"), ...inst, duty: ref, digest: ref, alongside: z.boolean() }).strict(),
+  z.object({ op: z.literal("replace_duty"), ...inst, duty: ref, digest: ref, replaces: ref }).strict(),
   z.object({ op: z.literal("manage_duty"), ...inst, duty: ref, action: z.enum(["pause", "resume", "end"]) }).strict(),
   z.object({ op: z.literal("resource"), ...inst, resource: resourceName, amount: whole(0, 1_000_000), why: text.max(300) }).strict(),
   z.object({ op: z.literal("improve"), ...inst, expected_rev: whole(0, 1_000_000_000) }).strict(),
@@ -101,7 +119,7 @@ export const WorkInput = z.discriminatedUnion("op", [
  * connection, whose text could hold a key, so that one is worded here and never copied.
  */
 export function refusalIn(error: unknown): string | null {
-  const envelope = /^(?:\[[a-z_]+\]\s*)?invocation of (?:institution|mandate|resource|cell)\.\w+ failed: (\{.*\})\s*$/s.exec(error instanceof Error ? error.message : "")?.[1];
+  const envelope = /^(?:\[[a-z_]+\]\s*)?invocation of (?:institution|mandate|resource|cell|change|conflict|organization)\.\w+ failed: (\{.*\})\s*$/s.exec(error instanceof Error ? error.message : "")?.[1];
   try {
     const said = envelope === undefined ? null : (JSON.parse(envelope) as { kind?: unknown; message?: unknown });
     return said?.kind === "failed" && typeof said.message === "string" ? said.message.slice(0, 400) : null;
@@ -123,15 +141,30 @@ export async function call<T>(access: Access, capability: string, input: Record<
 
 type Listed = { readonly institutionId: string; readonly title: string; readonly worldRef: string; readonly status?: string };
 
-/** The approved models of every organization of this person, and the title of each organization. */
-async function approvedWorlds(ports: OrganizationPorts): Promise<ReadonlySet<string>> {
-  const approved = (await listOrganizations(ports)).filter((o) => o.approved !== null);
-  return new Set((await Promise.all(approved.map(async (o) => (await approvedInstitution(ports, o.id)).versions))).flat().map((v) => v.world_ref));
-}
+/** The approved models of every organization of this person. */
+const approvedWorlds = async (ports: OrganizationPorts): Promise<ReadonlySet<string>> => new Set((await summaries(ports)).flatMap((o) => o.worlds));
 
 export interface Attention { readonly items: readonly AttentionItem[]; readonly notices: readonly string[]; /** Why Workbench could not be asked, when it could not. */ readonly unasked: string | null }
 const NONE: Attention = { items: [], notices: [], unasked: null };
 
+/**
+ * A clash belongs to more than one team, so Workbench names no single one on it. Without looking up whose it is, this desk
+ * would take it for somebody else's and not show it. When Workbench cannot be asked, that fails; it is never read as nobody's.
+ */
+async function placed(items: readonly AttentionItem[], access: Access): Promise<readonly AttentionItem[]> {
+  const clash = (i: AttentionItem): boolean => i.mandateId !== null && (i.kind === "conflict" || (i.kind === "resource" && i.choices.some((c) => c.id === "first")));
+  if (!items.some(clash)) return items;
+  const listed = await call<{ readonly mandates: readonly Duty[] }>(access, "mandate.list", {}, false, ATTENTION_WAIT_MS), all: readonly Duty[] = listed.mandates;
+  if (!Array.isArray(listed.mandates)) throw new NoteRefused("Workbench did not answer in a form this desk can read.");
+  return items.map((i) => {
+    const d = clash(i) ? all.find((x) => x.mandateId === i.mandateId) : undefined;
+    if (!d) return i;
+    const running = all.filter((x) => x.mandateId !== d.mandateId && (x.status === "active" || x.status === "paused"));
+    // The other side is known by the choice that names it, or by what both need. When two could be meant, none is.
+    const others = running.filter((x) => (i.kind === "conflict" ? i.choices.some((c) => c.label === `${x.terms.title} first`) : d.wait !== null && x.terms.claims.some((c) => c.resource === d.wait!.resource)));
+    return { ...i, ...(i.worldRef ? {} : { worldRef: d.worldRef, institutionId: d.institutionId, institution: d.institution }), between: [d, ...(others.length === 1 ? others : [])].map((x) => ({ id: x.mandateId, title: x.terms.title })) };
+  });
+}
 /**
  * What the person's working organizations are waiting on them for. Only matters of institutions made from a model this
  * person approved are shown. It never fails quietly: when Workbench cannot be asked, that is said.
@@ -147,6 +180,16 @@ export async function readAttention(ports: OrganizationPorts, access: () => Acce
     if (workshop.kind !== "ready" && workshop.why === "not_set_up") return NONE;
     ({ items } = await call<{ readonly items: readonly AttentionItem[] }>(workshop, "institution.attention", {}, false, ATTENTION_WAIT_MS));
     if (!Array.isArray(items)) throw new NoteRefused("Workbench did not answer in a form this desk can read.");
+    items = await placed(items, workshop);
+    // A proposed change is shown whole, and only when it is the very version the matter is about.
+    if (items.some((i) => i.kind === "change" && mine.has(i.worldRef))) {
+      const { changes } = await call<{ readonly changes?: readonly Change[] }>(workshop, "change.list", {}, false, ATTENTION_WAIT_MS);
+      if (!Array.isArray(changes)) throw new NoteRefused("Workbench did not answer in a form this desk can read.");
+      items = items.map((i) => {
+        const proposal = i.kind === "change" ? changes.find((c: Change) => i.id === c.id || i.id === `change:${c.id}`) : undefined;
+        return proposal && proposal.digest === i.digest ? { ...i, proposal } : i;
+      });
+    }
   } catch (error) {
     return unasked(error instanceof NoteRefused ? error.message : "Workbench did not answer.");
   }
@@ -158,7 +201,7 @@ export async function readAttention(ports: OrganizationPorts, access: () => Acce
 export async function answerMatter(ports: OrganizationPorts, access: Access, answer: { readonly item: string; readonly choice: string; readonly digest: string; readonly note: string | null }): Promise<void> {
   const mine = await approvedWorlds(ports);
   const { items } = await call<{ readonly items: readonly AttentionItem[] }>(access, "institution.attention", {}, false);
-  const now = items.find((i) => i.id === answer.item);
+  const [now] = await placed(items.filter((i) => i.id === answer.item), access);
   if (!now || !mine.has(now.worldRef)) throw new MatterChanged("That has been settled already, or is not yours to answer here. Nothing was done.");
   if (now.digest !== answer.digest) throw new MatterChanged("This has changed since it was shown to you. Nothing was done.");
   try {
@@ -236,7 +279,9 @@ export async function changeWork(ports: OrganizationPorts, access: Access, input
     case "duty": {
       const t = body.terms, ends = Date.parse(t.ends);
       if (!Number.isFinite(ends)) throw new NoteRefused("Say when this ends. Nothing was changed.");
-      await call(access, "mandate.propose", { ...which, title: t.title, direction: t.direction, serves: t.serves, owner: t.owner, watches: t.watches, doneWhen: t.done_when, facts: {}, workspaceId: t.workspace, startNow: t.start_now, limits: t.limits, failuresBeforePause: 2, claims: t.claims, priority: t.priority, expiresAt: new Date(ends).toISOString() }, true);
+      // A change must not quietly lose what this desk has no field for, least of all when a person has to be asked.
+      const like = body.like ? ownDuty(body.like).terms : null, kept = like ? Object.fromEntries((["effects", "relies", "windows", "intervene", "endWhen", "allows"] as const).flatMap((k) => (like[k] === undefined || like[k] === null ? [] : [[k, like[k]]]))) : {};
+      await call(access, "mandate.propose", { ...which, ...kept, title: t.title, direction: t.direction, serves: t.serves, owner: t.owner, watches: t.watches, doneWhen: t.done_when, facts: like?.facts ?? {}, workspaceId: t.workspace, startNow: t.start_now, limits: { ...t.limits, ...(like?.limits.payment === undefined ? {} : { payment: like.limits.payment }) }, failuresBeforePause: like?.failuresBeforePause ?? 2, claims: t.claims, priority: t.priority, expiresAt: new Date(ends).toISOString() }, true);
       break;
     }
     case "start_duty": {
@@ -244,6 +289,28 @@ export async function changeWork(ports: OrganizationPorts, access: Access, input
       const wait = await ports.confirm("horizon.organization.duty", { organization: body.id, institution: body.institution, duty: body.duty, digest: body.digest, alongside: String(body.alongside) });
       if (wait) throw new NoteRefused(wait.message);
       await call(access, "mandate.activate", { mandateId: body.duty, expectedDigest: body.digest, ...(body.alongside ? { alongside: true } : {}) }, true);
+      break;
+    }
+    case "replace_duty": {
+      // A changed responsibility is a new one that a person approves, and the old one ends once the new one runs. The old one
+      // rests in between, so both never act on the same thing; when the new one cannot start, the old one goes on as it was.
+      const old = ownDuty(body.replaces), next = ownDuty(body.duty);
+      if (old.status !== "active" && old.status !== "paused") throw new NoteRefused("The one this would replace is no longer running, so start the new one by itself. Nothing was changed.");
+      if (next.status !== "proposed") throw new NoteRefused("That change was started already. Nothing was changed.");
+      const other = next.overlaps.find((o) => o.mandateId !== old.mandateId);
+      if (other) throw new NoteRefused(`${other.institution} looks after the same (${other.title}). Settle that first. Nothing was changed.`);
+      // Checked before the old one is touched. Workbench gives a running one no version to check.
+      if (next.digest !== body.digest) throw new NoteRefused("The new one has changed since it was shown to you. Look again. Nothing was changed.");
+      const wait = await ports.confirm("horizon.organization.duty", { organization: body.id, institution: body.institution, duty: body.duty, digest: body.digest, replaces: body.replaces });
+      if (wait) throw new NoteRefused(wait.message);
+      if (old.status === "active") await call(access, "mandate.manage", { mandateId: body.replaces, action: "pause" }, true);
+      try {
+        await call(access, "mandate.activate", { mandateId: body.duty, expectedDigest: body.digest, alongside: true }, true);
+      } catch (error) {
+        const back = old.status === "active" ? await call(access, "mandate.manage", { mandateId: body.replaces, action: "resume" }, true).then(() => true, () => false) : true;
+        throw new NoteRefused(`${error instanceof NoteRefused ? error.message.replace(/ Nothing was changed\.$/, "") : "The new one did not start."} ${back ? "The old one goes on as it was." : "The old one is paused: let it go on yourself."}`);
+      }
+      await call(access, "mandate.manage", { mandateId: body.replaces, action: "end" }, true).catch(() => { throw new NoteRefused("The new one runs. The old one is paused, but it could not be ended: end it yourself."); });
       break;
     }
     case "manage_duty": {

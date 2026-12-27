@@ -22,3 +22,5 @@ export const sourceName = (source: string): string => (source.startsWith("RULING
 /** What can be said when a search of the drawing turned up nothing: only as much as was looked at. */
 export const nothingFound = (search: { readonly complete: boolean; readonly states: number; readonly situations: number } | null): string =>
   !search ? "Nothing is missing from the drawing." : search.complete ? `No step is stuck or left unchecked, in any order and any of ${search.situations} ${search.situations === 1 ? "situation" : "situations"}.` : `No stuck or unchecked step turned up as far as the search got (${search.states} points tried). It could not try everything, so there may be one it did not reach.`;
+/** Workbench names the step it asks about after its question. The step is said once, where the work is shown. */
+export const plainAsk = (asks: string): string => asks.replace(/\s*\(“[^”]*”\)\s*$/, "").trim() || asks;

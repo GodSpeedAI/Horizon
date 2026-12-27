@@ -1,3 +1,4 @@
+import type { WorkView } from "../../../capabilities/organization-work.ts";
 import type { OrganizationView } from "../../../capabilities/organization.ts";
 export type { OrganizationView };
 export interface Listed { readonly id: string; readonly title: string; readonly origin: string; readonly synthetic: boolean; readonly approved: string | null; readonly at: string }
@@ -41,4 +42,48 @@ export async function askAgent(words: string, still: () => boolean): Promise<Ans
     }
     return { ok: false, message: "The agent took too long." };
   } catch { return { ok: false, message: LOST }; }
+}
+
+export const waitsForCode = (message: string): boolean => /^Confirm this on/.test(message);
+/** A code in Horizon's terminal is good for a few minutes. This asks again for less than that, so it never calls up a new one. */
+const CODE_MS = 100_000, ASK_AGAIN_MS = 1500;
+/**
+ * Sends the same request again until the person has typed its code in the terminal, so they need not come back and press the
+ * button twice. The server lets it through only once that code was typed there. Null: they stopped waiting, or time ran out.
+ */
+export async function untilConfirmed<T extends { readonly ok: boolean; readonly message?: string }>(send: () => Promise<T>, still: () => boolean): Promise<T | null> {
+  for (const end = Date.now() + CODE_MS; Date.now() < end; ) {
+    await new Promise((done) => setTimeout(done, ASK_AGAIN_MS));
+    if (!still()) return null;
+    const got = await send();
+    if (got.ok || !waitsForCode(got.message ?? "")) return got;
+  }
+  return null;
+}
+/** What is said while a code is awaited. The server's own words ask for a second press, which `untilConfirmed` makes needless. */
+export const waitWords = (message: string): string => message.replace("Then press the button again. Nothing was changed yet.", "It goes on by itself then. Nothing was changed yet.");
+export type Work = Answer<{ readonly work?: WorkView; readonly organization?: OrganizationView }>;
+export const changeWork = (body: Record<string, unknown>): Promise<Work> => change(body, "/work") as unknown as Promise<Work>;
+/** Sends a change and, when it needs a code, says so and goes on once the code was typed. */
+export async function changeWithCode(body: Record<string, unknown>, waiting: (words: string) => void, still: () => boolean): Promise<Work> {
+  // Someone who has left asks for nothing more, so no code is put on the terminal for them.
+  if (!still()) return { ok: false, message: "Nothing was changed." };
+  const first = await changeWork(body);
+  if (first.ok || !waitsForCode(first.message)) return first;
+  waiting(waitWords(first.message));
+  return (await untilConfirmed(() => changeWork(body), still)) ?? { ok: false, message: "The code was not typed, so nothing was changed. Press the button to try again." };
+}
+/**
+ * Writes a standing responsibility down and starts it: one thing to the person, who has read it. It stays a proposal when
+ * another already looks after the same, because then there is something left to decide.
+ */
+export async function startDuty(at: { readonly id: string; readonly institution: string }, terms: Record<string, unknown>, waiting: (words: string) => void, still: () => boolean): Promise<{ readonly state: "started" | "proposed" | "refused"; readonly message: string; readonly duty: string | null; readonly work: WorkView | null }> {
+  const made = await changeWork({ op: "duty", ...at, terms });
+  if (!made.ok) return { state: "refused", message: made.message, duty: null, work: null };
+  const mine = made.work?.duties?.filter((d) => d.institutionId === at.institution && d.status === "proposed" && d.terms.title === terms.title).toSorted((a, b) => (b.at ?? "").localeCompare(a.at ?? ""))[0], work = made.work ?? null;
+  if (!mine?.digest) return { state: "proposed", message: "Written down. Read it over, then start it.", duty: mine?.mandateId ?? null, work };
+  if (!still()) return { state: "proposed", message: "Written down, but not started.", duty: mine.mandateId, work };
+  if (mine.overlaps.length > 0) return { state: "proposed", message: "Written down, but not started: another responsibility looks after the same. Settle that first.", duty: mine.mandateId, work };
+  const started = await changeWithCode({ op: "start_duty", ...at, duty: mine.mandateId, digest: mine.digest, alongside: false }, waiting, still);
+  return started.ok ? { state: "started", message: "Started.", duty: mine.mandateId, work: started.work ?? work } : { state: "proposed", message: `${started.message} It is kept as a proposal.`, duty: mine.mandateId, work };
 }

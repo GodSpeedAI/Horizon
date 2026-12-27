@@ -12,7 +12,7 @@ const semantics = semanticsAt("/desk/model");
 import { PanelCard } from "./Panels.tsx";
 import type { SandboxedAppProps } from "../apps/SandboxedApp.tsx";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { workView, type Action, type UiState } from "./attention.ts";
+import { type OpenDecision, stillThePreview, workView, type Action, type UiState } from "./attention.ts";
 import { usePersonalSurfaces } from "@godspeedai/cognate-ui-astryx/personal-surfaces";
 import { surfaceAnswered } from "@godspeedai/cognate-ui-astryx/surfaces";
 import { surfaceActions, surfaceLists, surfaceParts } from "../../surface-catalog.ts";
@@ -35,6 +35,10 @@ import { Elastic } from "./Elastic.tsx";
 import { CaseBoard, keepPlace } from "./CaseBoard.tsx";
 import { RevisionList, type NoteIo, type OpenLink } from "./NoteEditor.tsx";
 import { StatusBar } from "./StatusBar.tsx";
+import { untilConfirmed, waitsForCode } from "./organization/client.ts";
+import { NEEDS } from "./organization/needs.ts";
+import { goTo } from "./organization/place.ts";
+import { BlockGuard } from "./blocks/guard.tsx";
 import { Decide } from "./views/Decide.tsx";
 import { Work } from "./views/Work.tsx";
 import { Explore } from "./views/Explore.tsx";
@@ -44,7 +48,7 @@ import type { LinkKind } from "../../domain/note.ts";
 
 export interface DecideInput {
   readonly card_id: string;
-  readonly choice: "accept" | "reject" | "hold" | "release";
+  readonly choice: OpenDecision["choice"] | "release";
   readonly preview_code: string;
   readonly records: readonly RecordPin[];
   readonly reason: string;
@@ -140,14 +144,28 @@ function QuickMenu({ ui, dispatch, io }: DeskProps): ReactNode {
 
 export function Desk(props: DeskProps): ReactNode {
   const { ui, dispatch, io } = props;
+  const live = useRef(ui);
+  live.current = ui;
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => { here.current = false; };
+  }, []);
   const confirm = (): void => {
     const open = ui.decision;
     const card = open === null ? undefined : ui.data?.decide.cards.find((c) => c.id === open.cardId);
     if (open === null || card === undefined || confirmOffReason(card, open) !== null) return;
+    const send = () => io.decide({ card_id: card.id, choice: open.choice, preview_code: open.code, records: open.records, reason: open.reason, ...(open.because === undefined ? {} : { because: open.because.on }) });
     dispatch({ type: "decision-busy" });
-    void io
-      .decide({ card_id: card.id, choice: open.choice, preview_code: open.code, records: open.records, reason: open.reason, ...(open.because === undefined ? {} : { because: open.because.on }) })
-      .then((result) => dispatch({ type: "decision-result", ok: result.ok, message: result.message }));
+    void send().then(async (result) => {
+      dispatch({ type: "decision-result", ok: result.ok, message: result.message });
+      // The code is typed in Horizon's terminal. For an organization's matter the answer goes on by itself once it is, for as
+      // long as the same preview stays open; closing it takes the answer back.
+      if (card.organization === undefined || !waitsForCode(result.message)) return;
+      const same = (): boolean => here.current && stillThePreview(open, live.current.decision);
+      const last = await untilConfirmed(send, same);
+      if (last && same()) dispatch({ type: "decision-result", ok: last.ok, message: last.message });
+    });
   };
   const release = (cardId: string): void => {
     void io.decide({ card_id: cardId, choice: "release", preview_code: "", records: [], reason: "" }).then((result) => dispatch({ type: "decision-result", ok: result.ok, message: result.message }));
@@ -195,12 +213,13 @@ export function Desk(props: DeskProps): ReactNode {
   // What lies under the open conversation is drawn as it was left.
   const centre = ui.view === "conversation" && ui.beneath !== null ? { ...ui, ...ui.beneath } : ui;
   const viewProps = { ui: centre, data, dispatch, onLink, ...(props.apps === undefined ? {} : { apps: props.apps }) };
+  const waiting = useMemo(() => (data?.decide.cards ?? []).filter((c) => c.held === null).map((c) => ({ card: c.id, title: c.title, team: c.organization?.institution ?? "", kind: c.organization ? NEEDS[c.organization.need].word : "A decision", about: c.organization?.happened ?? "", case: c.organization?.place.case ?? null, duty: c.organization?.place.duty ?? null })), [data?.decide.cards]);
   const view: Record<Exclude<ViewId, "conversation">, ReactNode> = {
     today: <Today {...viewProps} />,
     explore: <Explore {...viewProps} />,
     decide: <Decide {...viewProps} confirm={confirm} release={release} {...(props.nowMs === undefined ? {} : { nowMs: props.nowMs })} />,
     work: <Work {...viewProps} saveLabel={io.saveLabel} startCase={io.startCase} />,
-    organization: <Organization presenting={data?.status.presenting === true} />,
+    organization: <BlockGuard><Organization presenting={data?.status.presenting === true} waiting={waiting} toNeeds={(card) => { if (card) goTo({ card }); dispatch({ type: "view", view: "decide" }); }} /></BlockGuard>,
   };
   const compose = ui.composing;
   const composing = (on: boolean): void => {

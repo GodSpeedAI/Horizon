@@ -3,66 +3,113 @@
  * An organization on the desk: from the documents that describe it to a model a person approves, what the records show,
  * and other ways it could be arranged. Every statement opens the words or records it rests on.
  */
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import type { Edit } from "../../../domain/organization/branch.ts";
 import { oneComparison, type Institution, type Interaction } from "../../../domain/organization/manifest.ts";
 import { MEASURES, type Compared, type Measure, type Scenario } from "../../../domain/organization/simulate.ts";
-import { ask, change, readWithAgent, type Listed, type OrganizationView } from "../organization/client.ts";
+import type { OverviewView } from "../../../capabilities/organization-overview.ts";
+import { ask, change, readWithAgent, untilConfirmed, waitWords, waitsForCode, type OrganizationView } from "../organization/client.ts";
 import { AtWork } from "../organization/AtWork.tsx";
-import { Together } from "../organization/Together.tsx";
+import { BlockGuard } from "../blocks/guard.tsx";
+import { Teams, Ties } from "../organization/Overview.tsx";
+import { depthKey, depthOf, goTo, keepDepth, usePlace } from "../organization/place.ts";
+import { Ask, Machinery, type Say, type Waiting } from "../organization/Together.tsx";
 import { Lanes } from "../organization/Lanes.tsx";
 import { documentId, resultName, slugOf, stepId } from "../organization/names.ts";
 import { firstScenario, shared, withAssumptions } from "../organization/scenario.ts";
 import { turns } from "../organization/turns.ts";
 import { amount, BASIS, condition, howLong, inWords, nothingFound, personName, readable, sourceName } from "../organization/words.ts";
 
-const PLACES = [["documents", "Documents"], ["model", "Model"], ["records", "Records"], ["alternatives", "Alternatives"], ["work", "At work"]] as const;
+const PLACES = [["work", "At work"], ["model", "Model"], ["documents", "Documents"], ["records", "Records"], ["alternatives", "Alternatives"]] as const;
 type Place = (typeof PLACES)[number][0];
-interface Props { readonly presenting: boolean }
+interface Props { readonly presenting: boolean; /** What waits for the person, from the one place that lists it. */ readonly waiting?: readonly (Waiting & { readonly case?: string | null; readonly duty?: string | null })[]; /** Goes to where it is answered. */ readonly toNeeds?: (card?: string) => void }
 type Act = (body: Record<string, unknown>, done?: string) => Promise<boolean>;
 
-export function Organization({ presenting }: Props): ReactNode {
-  const [list, setList] = useState<readonly Listed[] | null>(null), [open, setOpen] = useState<OrganizationView | null>(null), [place, setPlace] = useState<Place>("documents");
-  const [said, setSaid] = useState<{ readonly tone: "ok" | "bad" | "wait"; readonly words: string } | null>(null), [busy, setBusy] = useState(false), [making, setMaking] = useState(false), [step, setStep] = useState<string | null>(null);
-  const alive = useRef(true), [looking] = useState(turns);
+const NONE: readonly never[] = [];
+/** The form for a new team: asked for, or nothing to show instead. A team just made is shown, whatever was last read. */
+export const showsCreate = (making: string | null, view: { readonly teams: readonly unknown[] } | null, team: string | null, open: unknown): boolean =>
+  making !== null || (view !== null && view.teams.length === 0 && team === null && open === null);
+/** What scrolls under this page: the nearest box that does. */
+const scroller = (from: HTMLElement | null): HTMLElement => { for (let at = from; at; at = at.parentElement) if (/auto|scroll/.test(getComputedStyle(at).overflowY) && at.scrollHeight > at.clientHeight) return at; return document.documentElement; };
+
+export function Organization({ presenting, waiting = NONE, toNeeds = () => undefined }: Props): ReactNode {
+  const at = usePlace(), [view, setView] = useState<OverviewView | null>(null), [open, setOpen] = useState<OrganizationView | null>(null);
+  const [said, setSaid] = useState<Parameters<Say>[0]>(null), [busy, setBusy] = useState(false), [making, setMaking] = useState<string | null>(null), [step, setStep] = useState<string | null>(null), [lost, setLost] = useState("");
+  const alive = useRef(true), page = useRef<HTMLDivElement>(null), [looking] = useState(turns);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const refresh = useCallback(async () => {
-    const a = await ask<{ organizations: readonly Listed[] }>();
+    const a = await ask<OverviewView>("/overview");
     if (!alive.current) return;
-    if (a.ok) setList(a.organizations); else { setList([]); setSaid({ tone: "bad", words: a.message }); }
+    if (a.ok) { setView(a); setLost(""); } else setLost(a.message);
   }, []);
-  useEffect(() => { if (!presenting) void refresh(); }, [presenting, refresh]);
-  const go = async (id: string): Promise<void> => {
+  // Read again when something was answered or arrived, and while a team works. A page where nothing moves asks for nothing.
+  const answered = waiting.map((w) => w.card).join("\n"), moving = view?.teams.some((t) => t.state === "working") ?? false;
+  useEffect(() => { if (!presenting) void refresh(); }, [presenting, refresh, answered, at.team]);
+  useEffect(() => { if (!moving || presenting) return; const timer = setInterval(() => { if (document.visibilityState === "visible") void refresh(); }, 15_000); return () => clearInterval(timer); }, [moving, presenting, refresh]);
+  // Sent here for work of which only the working copy is known.
+  useEffect(() => {
+    // A read that failed says nothing about whether the team is there, so where the person was going is kept.
+    if (at.institution === null || view === null || !view.connected) return;
+    const team = view.teams.find((t) => t.institutions.includes(at.institution!));
+    if (team) goTo({ team: team.id, institution: null }); else { goTo({ institution: null, duty: null, case: null }); setSaid({ tone: "bad", words: "That team is no longer at work here." }); }
+  }, [at.institution, view]);
+  const team = at.team, load = useCallback(async (id: string): Promise<void> => {
     looking.leave(); setBusy(true); setSaid(null); setStep(null);
     const still = looking.here(), a = await ask<{ organization: OrganizationView }>(`?id=${encodeURIComponent(id)}`);
-    if (!still()) return;
+    if (!still() || !alive.current) return;
     setBusy(false);
-    if (a.ok) { setOpen(a.organization); setPlace(a.organization.approved ? "model" : "documents"); } else setSaid({ tone: "bad", words: a.message });
-  };
+    if (a.ok) setOpen(a.organization); else { goTo({ team: null }); setSaid({ tone: "bad", words: a.message }); }
+  }, [looking]);
+  useEffect(() => { if (presenting) { setOpen(null); return; } if (team === null) { looking.leave(); setOpen(null); setBusy(false); } else if (open?.id !== team) { setOpen(null); void load(team); } }, [team, presenting]);
+  const place: Place = at.part ?? (open?.approved ? "work" : "documents"), setPlace = (part: Place): void => goTo({ part });
+  // Every page keeps how far down the person was, unless they were sent to one line of it.
+  const key = depthKey({ team, part: place }), there = team === null ? view !== null : open !== null, sent = Boolean(at.duty || at.case);
+  useEffect(() => {
+    if (!there || !page.current) return;
+    // Which box scrolls is asked at each scroll: a page that opens short has none yet.
+    const keep = (): void => keepDepth(key, scroller(page.current).scrollTop);
+    const back = sent && at.from === "decide" ? null : setTimeout(() => { if (depthOf(key) > 0 || team !== null) scroller(page.current).scrollTo({ top: depthOf(key) }); }, team === null ? 0 : 60);
+    // What was scrolled before this began to listen is kept too.
+    const on = setTimeout(() => { keep(); document.addEventListener("scroll", keep, { capture: true, passive: true }); }, 250);
+    return () => { if (back) clearTimeout(back); clearTimeout(on); document.removeEventListener("scroll", keep, { capture: true }); };
+  }, [key, there]);
   const act: Act = async (body, done) => {
     setBusy(true); setSaid(null);
-    const still = looking.here(), a = await change(open && body.op !== "create" ? { id: open.id, expected_rev: open.rev, ...body } : body);
+    const still = looking.here(), send = () => change(open && body.op !== "create" ? { id: open.id, expected_rev: open.rev, ...body } : body);
+    const first = await send(), held = !first.ok && waitsForCode(first.message);
+    let waits = true;
+    if (held && alive.current && still()) setSaid({ tone: "wait", words: waitWords(first.message), stop: () => { waits = false; setBusy(false); setSaid(null); } });
+    const a = held ? ((await untilConfirmed(send, () => alive.current && still() && waits)) ?? { ok: false as const, message: "The code was not typed, so nothing was changed. Press the button to try again." }) : first;
     // The person has moved to another organization: what was asked for this one is not shown over that one.
-    if (!alive.current || !still()) return false;
+    if (!alive.current || !still() || !waits) return false;
     setBusy(false);
-    if (!a.ok) { setSaid({ tone: /^Confirm this on/.test(a.message) ? "wait" : "bad", words: a.message }); return false; }
-    setOpen(a.organization);
+    if (!a.ok) { setSaid({ tone: "bad", words: a.message }); return false; }
+    setOpen(a.organization); goTo({ team: a.organization.id });
     if (done) setSaid({ tone: "ok", words: done });
     return true;
   };
   if (presenting) return <Frame><p className="empty">Organizations are hidden while you present.</p></Frame>;
-  if (!open || making) return (
-    <Frame>
+  const settle = (where: { readonly case?: string; readonly duty?: string }): void => toNeeds(waiting.find((w) => (where.case ? w.case === where.case : w.duty === where.duty))?.card);
+  if (showsCreate(making, view, team, open)) return <Frame><Said said={said} /><Create busy={busy} first={view?.teams.length === 0} words={making ?? ""} onCancel={() => setMaking(null)} onCreate={async (body) => { if (await act(body)) { goTo({ part: "documents", duty: null, case: null }); setMaking(null); } }} /></Frame>;
+  if (team === null || !open) return (
+    <Frame page={page} {...(team !== null || at.institution !== null ? { back: () => goTo({ team: null, institution: null }) } : {})}>
       <Said said={said} />
-      {list === null ? <p className="empty">Loading your organizations…</p> : making || list.length === 0
-        ? <Create busy={busy} first={list.length === 0} onCancel={() => setMaking(false)} onCreate={async (body) => { if (await act(body)) { setMaking(false); setPlace("documents"); void refresh(); } }} />
-        : <><ul className="org-list">{list.map((o) => <li key={o.id}><button type="button" onClick={() => void go(o.id)} disabled={busy}><b>{o.title}</b><span>{o.approved ? "Approved" : "Being worked out"}{o.synthetic ? " · made-up example" : ""}{o.origin === "designed" ? " · does not exist yet" : ""}</span></button></li>)}</ul><button type="button" onClick={() => setMaking(true)}>Describe another organization</button>{list.some((o) => o.approved) && <Together say={setSaid} alive={() => alive.current} />}</>}
+      {team !== null || (at.institution !== null && view?.connected !== false) ? <p className="org-waiting" role="status">Opening the team…</p> : view === null ? (lost ? <div className="org-first"><p>{lost}</p><button type="button" onClick={() => void refresh()}>Try again</button></div> : <p className="org-waiting" role="status">Looking at how your teams are…</p>)
+        : <>
+          {view.teams.some((t) => t.state !== "draft") && <Ask say={setSaid} view={view} waiting={waiting} toNeeds={toNeeds} describe={(words) => setMaking(words)} />}
+          {lost && <div className="org-lost" role="alert"><p>{lost} What is shown is from before.</p><p className="org-actions"><button type="button" onClick={() => void refresh()}>Try again</button></p></div>}
+          {!view.connected && view.words && <div className="org-lost" role="alert"><p>{view.words} What your teams are doing cannot be shown until it answers. Nothing you set up is lost.</p><p className="org-actions"><button type="button" onClick={() => void refresh()}>Try again</button></p></div>}
+          <Teams view={view} />
+          <BlockGuard><Ties view={view} toNeeds={toNeeds} /></BlockGuard>
+          <p className="org-actions org-foot"><button type="button" onClick={() => setMaking("")}>Describe another team</button></p>
+          {view.teams.some((t) => t.institution) && <BlockGuard><Machinery say={setSaid} /></BlockGuard>}
+        </>}
     </Frame>
   );
   const base = open.approved?.institution ?? (open.draft.compiled.state === "compiled" ? open.draft.compiled.institution : null);
   const left = open.questions.filter((q) => !q.ruled && q.blocks).length, stillHere = looking.here();
   return (
-    <Frame title={open.title} back={() => { looking.leave(); setOpen(null); setBusy(false); setSaid(null); void refresh(); }} note={[open.synthetic && "Made-up example", open.origin === "designed" && "Does not exist yet", open.approved ? `Version ${open.approved.version}, approved` : left ? `${left} to settle before you can approve it` : "Ready for you to approve"].filter(Boolean).join(" · ")}>
+    <Frame title={open.title} page={page} back={() => { setSaid(null); goTo({ team: null, part: null, duty: null, case: null, from: null }); }} {...(at.from === "decide" ? { needs: () => toNeeds() } : {})} note={[open.synthetic && "Made-up example", open.origin === "designed" && "Does not exist yet", open.approved ? `Version ${open.approved.version}, approved` : left ? `${left} to settle before you can approve it` : "Ready for you to approve"].filter(Boolean).join(" · ")}>
       <div className="org-places" role="tablist" aria-label="Parts of this organization">
         {PLACES.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={place === id} onClick={() => { setPlace(id); setSaid(null); }}>{label}{id === "documents" && left > 0 && <i>{left}</i>}</button>)}
       </div>
@@ -72,21 +119,21 @@ export function Organization({ presenting }: Props): ReactNode {
         {place === "model" && (base ? <Model o={open} base={base} busy={busy} act={act} step={step} setStep={setStep} /> : <Unreadable o={open} />)}
         {place === "records" && (open.approved ? <Records o={open} base={open.approved.institution} busy={busy} act={act} step={step} setStep={setStep} /> : <First to="model" go={setPlace} words="Records are set beside a model you approved, so approve one first." />)}
         {place === "alternatives" && (open.approved ? <Alternatives o={open} base={open.approved.institution} busy={busy} act={act} step={step} setStep={setStep} /> : <First to="model" go={setPlace} words="An alternative is a change to a model you approved, so approve one first." />)}
-        {place === "work" && (open.approved ? <AtWork key={open.id} o={open} say={(s) => { if (stillHere()) setSaid(s); }} onOrganization={(x) => { if (stillHere()) setOpen(x); }} /> : <First to="model" go={setPlace} words="Only a model you approved can be put to work, so approve one first." />)}
+        {place === "work" && (open.approved ? <AtWork key={open.id} o={open} needs={answered} toNeeds={settle} ties={view && <Ties view={view} team={open.id} toNeeds={toNeeds} />} say={(s) => { if (stillHere()) setSaid(s); }} onOrganization={(x) => { if (stillHere()) setOpen(x); }} /> : <First to="model" go={setPlace} words="Only a model you approved can be put to work, so approve one first." />)}
       </div>
     </Frame>
   );
 }
 
-function Frame({ title, note, back, children }: { readonly title?: string; readonly note?: string; readonly back?: () => void; readonly children: ReactNode }): ReactNode {
-  return <section aria-labelledby="organization-h" className="view org" data-view-id="organization"><header>{back && <button type="button" className="org-back" onClick={back}>All organizations</button>}<h1 id="organization-h" tabIndex={-1}>{title ?? "Organization"}</h1>{note && <p>{note}</p>}</header>{children}</section>;
+function Frame({ title, note, back, needs, page, children }: { readonly page?: Ref<HTMLDivElement>; /** Back to the matter the person came from. */ readonly needs?: () => void; readonly title?: string; readonly note?: string; readonly back?: () => void; readonly children: ReactNode }): ReactNode {
+  return <section aria-labelledby="organization-h" className="view org" data-view-id="organization"><header>{needs && <button type="button" className="org-back" onClick={needs}>Back to Needs You</button>}{back && <button type="button" className="org-back" onClick={back}>All teams</button>}<h1 id="organization-h" tabIndex={-1}>{title ?? "Organization"}</h1>{note && <p>{note}</p>}</header><div ref={page} />{children}</section>;
 }
-const Said = ({ said }: { readonly said: { readonly tone: string; readonly words: string } | null }): ReactNode => <div role="status" className="org-said" data-tone={said?.tone}>{said?.words}</div>;
+const Said = ({ said }: { readonly said: Parameters<Say>[0] }): ReactNode => <div role="status" className="org-said" data-tone={said?.tone}>{said?.words}{said?.stop && <> <button type="button" onClick={said.stop}>Stop waiting</button></>}</div>;
 const First = ({ to, go, words }: { readonly to: Place; readonly go: (p: Place) => void; readonly words: string }): ReactNode => <div className="org-first"><p>{words}</p><button type="button" className="primary" onClick={() => go(to)}>Go to the model</button></div>;
 const Unreadable = ({ o }: { readonly o: OrganizationView }): ReactNode => { const c = o.draft.compiled; return <div className="org-first"><h2>There is no model yet</h2>{c.state === "unavailable" ? <p>{c.message}</p> : c.state === "refused" ? <><p>What was read does not hold together as a model:</p><ul>{c.messages.map((m) => <li key={m}>{m}</li>)}</ul></> : null}</div>; };
 
-function Create({ busy, first, onCreate, onCancel }: { readonly busy: boolean; readonly first: boolean; readonly onCreate: (body: Record<string, unknown>) => Promise<void>; readonly onCancel: () => void }): ReactNode {
-  const [title, setTitle] = useState(""), [docs, setDocs] = useState<readonly { readonly id: string; readonly title: string; readonly text: string }[]>([]), [designed, setDesigned] = useState(false), [text, setText] = useState(""), [over, setOver] = useState(false), [bad, setBad] = useState("");
+function Create({ busy, first, words, onCreate, onCancel }: { /** What the person already said they want. */ readonly words: string; readonly busy: boolean; readonly first: boolean; readonly onCreate: (body: Record<string, unknown>) => Promise<void>; readonly onCancel: () => void }): ReactNode {
+  const [title, setTitle] = useState(""), [docs, setDocs] = useState<readonly { readonly id: string; readonly title: string; readonly text: string }[]>([]), [designed, setDesigned] = useState(false), [text, setText] = useState(words), [over, setOver] = useState(false), [bad, setBad] = useState("");
   const add = async (files: FileList | null): Promise<void> => {
     const read = await Promise.all([...(files ?? [])].map(async (f) => ({ id: documentId(f.name), title: f.name, text: await f.text() })));
     const unreadable = read.filter((d) => !d.text.trim() || d.text.includes("\u0000"));
@@ -96,7 +143,7 @@ function Create({ busy, first, onCreate, onCancel }: { readonly busy: boolean; r
   const all = [...docs, ...(text.trim() ? [{ id: "Notes", title: "Your own words", text }] : [])];
   return (
     <form className="org-create" onSubmit={(e) => { e.preventDefault(); void onCreate({ op: "create", title: title.trim(), namespace: slugOf(title, "organization"), origin: designed ? "designed" : "existing", synthetic: false, documents: all }); }}>
-      <h2>{first ? "How does your organization work?" : "Describe another organization"}</h2>
+      <h2>{first ? "How does your organization work?" : "Describe a team"}</h2>
       <p>Bring the documents that say so: procedures, responsibility tables, job descriptions, policies. You get a drawing of who does what, and a list of everything the documents leave open or contradict.</p>
       <label>Name<input required maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Millbrook plant, quality" /></label>
       <div className="org-drop" data-over={over} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); void add(e.dataTransfer.files); }}>

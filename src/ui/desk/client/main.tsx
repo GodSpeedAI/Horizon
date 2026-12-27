@@ -22,6 +22,8 @@ import { resolveKey } from "../keys.ts";
 import type { ConversationRow } from "../conversation-model.ts";
 import { startDeskTools } from "../webmcp.ts";
 import { inspectForAgent, type DeskAgentInvoker } from "../webmcp-tools.ts";
+import { needsShown } from "../organization/needs.ts";
+import { placeNow } from "../organization/place.ts";
 import { POLL_MS, itemsOf, shiftDay, withDetails, type DeskState, type SearchResult } from "../model.ts";
 import { requestIdFor, settleRequest } from "./request-ids.ts";
 import { PAIR_BODY, PAIR_BUTTON, PAIR_FAILED, PAIR_HEADING, PAIR_LIMIT, PAIR_NO_ANSWER } from "../pair-words.ts";
@@ -406,7 +408,7 @@ function App() {
           break;
         case "preview": {
           // A, R and H only open the preview of the card under the cursor. Nothing is decided until Confirm.
-          const waiting = current.data?.decide.cards.filter((c) => c.held === null) ?? [];
+          const waiting = needsShown(current.data?.decide.cards ?? [], placeNow()).map((g) => g.lead);
           const card = waiting[Math.min(current.cursor, waiting.length - 1)];
           if (!card) return;
           dispatch({ type: "preview-open", cardId: card.id, choice: action.choice });
@@ -440,7 +442,7 @@ function App() {
           void loadRows();
         return { ok: response.ok && body.ok === true, message: withRecordNote(withDetails(body.message ?? (response.ok ? "Done." : "Horizon could not send that decision. Nothing was done."), body.details), body) };
       } catch {
-        return { ok: false, message: "Horizon did not answer, so the decision may not have been sent. Check Decide before trying again." };
+        return { ok: false, message: "Horizon did not answer, so the decision may not have been sent. Check Needs You before trying again." };
       }
     },
     saveLabel: async (fields) => {

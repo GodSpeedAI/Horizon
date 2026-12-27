@@ -381,7 +381,7 @@ describe("a matter from a working organization", () => {
 });
 
 test("standing responsibilities stay one quiet line until there is one, and are said in plain words", () => {
-  const open = { institution: { institutionId: "i-1", status: "active", revisions: [{ bindings: [] }] } } as never, model = { policies: [], measures: [], interactions: [] } as never;
+  const open = { cases: [], institution: { institutionId: "i-1", status: "active", revisions: [{ bindings: [] }] } } as never, model = { policies: [], measures: [], interactions: [] } as never;
   const shown = (duties: unknown[]): string => text(renderToStaticMarkup(<Duties work={{ connected: true, words: "", institutions: [], duties: duties as never, resources: [] }} open={open} model={model} busy={false} send={async () => true} />));
   expect(shown([])).toBe(" No standing responsibilities yet: cases start only when you give one. Add ");
   const one = shown([{ mandateId: "m-1", institutionId: "i-1", status: "active", state: "dormant", next: null, expiresAt: "2027-03-01T00:00:00Z", used: 10, allowed: 200000, settled: 2, stopped: 1, overlaps: [], paused: null, wait: null, digest: null,

@@ -331,12 +331,12 @@ li[data-cursor="true"]::before { content:"Current item"; position:absolute; widt
 .button-link { display:inline-flex; align-items:center; min-height:32px; padding:0 12px; border-radius:8px; background:var(--accent); color:var(--on-accent); font-weight:600; text-decoration:none; } .button-link:hover { background:var(--cg-accent-hover); }
 .composer[data-empty] .cv-send { background:var(--cg-surface-sunken); border-color:transparent; color:var(--muted); }
 /* At rest the composer is one line. It opens when it is used, and nothing it says is lost: refusals and notices still show. */
-@media (min-width:60.01rem) {
-  .composer[data-rest]:not(:focus-within) :is(.cv-chips, .cv-foot, .cv-status[role="status"]:not([data-notice])) { display:none; }
-  .composer[data-rest]:not(:focus-within) .cv-box { padding-block:5px; } .composer[data-rest]:not(:focus-within) .cv-textarea { min-height:0; height:38px !important; padding-block:8px; }
-  .composer[data-rest]:not(:focus-within) .cv-send { width:32px; height:32px; min-height:32px; inset-block-end:7px; }
-  .desk:has(.composer[data-rest]) .convo .cv-try { display:none; }
-}
+.composer[data-rest]:not(:focus-within) :is(.cv-chips, .cv-foot:not(:has([data-new-rows])), .cv-status[role="status"]:not([data-notice])) { display:none; }
+.composer[data-rest]:not(:focus-within) .cv-box { padding-block:5px; } .composer[data-rest]:not(:focus-within) .cv-textarea { min-height:0; height:38px !important; padding-block:8px; }
+.composer[data-rest]:not(:focus-within) .cv-send { width:32px; height:32px; min-height:32px; inset-block-end:7px; }
+/* A finger needs more room than a pointer. */
+@media (max-width:60rem) { .composer[data-rest]:not(:focus-within) .cv-textarea { height:44px !important; padding-block:11px; } .composer[data-rest]:not(:focus-within) .cv-send { width:44px; height:44px; min-height:44px; inset-block-end:4px; } }
+.desk:has(.composer[data-rest]) .convo .cv-try { display:none; }
 
 /* The view takes the focus only to keep a place for the keyboard. It is not a control. */
 #main:focus{outline:none}

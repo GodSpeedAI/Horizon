@@ -3,7 +3,7 @@
  * The organization at work: departments and their roles down the side, the work moving to the right. A line is a
  * hand-off, a dashed line back is a check. Every step is a button that opens what it rests on.
  */
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import type { Institution } from "../../../domain/organization/manifest.ts";
 import { condition, personName, readable } from "./words.ts";
 
@@ -39,6 +39,8 @@ export function lanesOf(institution: Institution) {
 }
 
 export function Lanes({ institution, selected, onSelect, mark, label }: { readonly institution: Institution; readonly selected: string | null; readonly onSelect: (step: string) => void; readonly mark?: (step: string) => { readonly tone: "ok" | "bad" | "wait" | "new"; readonly words: string } | null; readonly label: string }): ReactNode {
+  // Two drawings can be on one page, so each names its own arrow head.
+  const arrow = `org-arrow-${useId().replace(/\W/g, "")}`;
   const { lanes, place, width, height } = lanesOf(institution);
   const at = (id: string) => place.get(id);
   return (
@@ -50,12 +52,12 @@ export function Lanes({ institution, selected, onSelect, mark, label }: { readon
           </div>
         ))}
         <svg width={width} height={height} aria-hidden="true">
-          <defs><marker id="org-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 8 4 0 8z" /></marker></defs>
+          <defs><marker id={arrow} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 8 4 0 8z" /></marker></defs>
           {institution.interactions.flatMap((s) => s.after.map((a) => {
             const from = at(a), to = at(s.id);
             if (!from || !to) return null;
             const x1 = from.x + W, y1 = from.y + ROW / 2, x2 = to.x, y2 = to.y + ROW / 2, bend = Math.max(14, (x2 - x1) / 2);
-            return <path key={`${a}>${s.id}`} data-check={s.reviews === a} data-on={selected === a || selected === s.id} d={`M${x1} ${y1}C${x1 + bend} ${y1} ${x2 - bend} ${y2} ${x2 - 2} ${y2}`} markerEnd="url(#org-arrow)" />;
+            return <path key={`${a}>${s.id}`} data-check={s.reviews === a} data-on={selected === a || selected === s.id} d={`M${x1} ${y1}C${x1 + bend} ${y1} ${x2 - bend} ${y2} ${x2 - 2} ${y2}`} markerEnd={`url(#${arrow})`} />;
           }))}
         </svg>
         {institution.interactions.map((s) => {

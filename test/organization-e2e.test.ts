@@ -47,13 +47,14 @@ describe.skipIf(missing.length > 0)("an organization, in a browser", () => {
     const approve = page.getByRole("button", { name: "Approve this model" }), from = printed.length;
     await approve.click();
     await page.locator('.org-said[data-tone="wait"]').waitFor();
-    await approve.click(); // Asking again is not confirming.
-    await page.locator('.org-said[data-tone="wait"]').waitFor();
+    // The page goes on asking by itself. However often it does, asking is not confirming.
+    expect(await approve.isDisabled()).toBe(true);
+    await Bun.sleep(4_000);
+    expect(await page.locator('.org-said[data-tone="wait"]').count()).toBe(1);
     expect(await approve.count()).toBe(1);
     const shown = printed.slice(from), code = [...shown.matchAll(/Code: (\d{6})/g)].at(-1)![1]!;
     proc.stdin.write(`${code}\n`); proc.stdin.flush();
     await until(/Confirmed\./, from);
-    await approve.click();
     await page.locator('.org-said[data-tone="ok"]').waitFor();
     expect(await approve.count()).toBe(0);
   });

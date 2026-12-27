@@ -4,7 +4,7 @@
  * when the card's preview code moves on, Confirm turns off and says "preview out of date" until the operator refreshes.
  */
 import { useEffect, type ReactNode } from "react";
-import type { OpenDecision } from "./attention.ts";
+import { choiceOf, type OpenDecision } from "./attention.ts";
 import type { ChoicePreview, DecisionCardData } from "./model.ts";
 import { CommitSummary, type CommitFacts } from "./Commitment.tsx";
 import { StateWord } from "./StateWord.tsx";
@@ -23,7 +23,7 @@ export const OUT_OF_DATE = "Preview out of date";
 
 /** Why Confirm is off, or null when it can be pressed. Every switched-off control says why. */
 export function confirmOffReason(card: DecisionCardData, decision: OpenDecision): string | null {
-  if (card.preview.code !== decision.code) return `${OUT_OF_DATE}: what this shows changed while you were looking. Refresh to see the new preview.`;
+  if (card.preview.code !== decision.code) return `${OUT_OF_DATE}: what this shows has changed while you were looking. Refresh to see the new preview.`;
   if (card.held !== null) return "This card is on hold. Release the hold first.";
   const choice = chosen(card, decision);
   if (choice === null) return card.blocked ?? "This choice is not available for this card.";
@@ -45,7 +45,7 @@ export function decisionFacts(card: DecisionCardData, choice: ChoicePreview): Co
 }
 
 export function chosen(card: DecisionCardData, decision: OpenDecision): ChoicePreview | null {
-  return decision.choice === "accept" ? card.preview.accept : decision.choice === "reject" ? card.preview.reject : card.preview.hold;
+  return choiceOf(card.preview, decision.choice);
 }
 
 /**
@@ -67,6 +67,45 @@ function useReturnedFocus(): void {
   }, []);
 }
 
+function Grid({ card, choice }: { readonly card: DecisionCardData; readonly choice: ChoicePreview }): ReactNode {
+  return (
+    <dl className="preview-grid">
+      <dt>Kind</dt>
+      <dd data-kind={choice.kind}>
+        <strong>{choice.kind === "can be undone" ? "Can be undone" : choice.kind === "changes things" ? "Changes things" : "Cannot be undone"}</strong>
+      </dd>
+      <dt>What it touches</dt>
+      <dd>
+        <ul>
+          {card.preview.touches.map((t) => (
+            <li key={t}>{t}</li>
+          ))}
+        </ul>
+      </dd>
+      <dt>What will happen</dt>
+      <dd>
+        <ul>
+          {choice.effects.map((e) => (
+            <li key={e.text} data-certainty={e.certainty}>
+              {e.text} <span className="certainty">({e.certainty})</span>
+            </li>
+          ))}
+        </ul>
+      </dd>
+      <dt>Who may do this</dt>
+      <dd>{card.preview.who}</dd>
+      <dt>Stops if</dt>
+      <dd>{card.preview.stops_if}</dd>
+      <dt>Limits</dt>
+      <dd>{card.preview.limits}</dd>
+      <dt>How to undo it</dt>
+      <dd>{choice.undo}</dd>
+      <dt>What it makes possible next</dt>
+      <dd>{choice.next}</dd>
+    </dl>
+  );
+}
+
 export function Preview({ card, decision, onReason, onConfirm, onCancel, onRefresh }: PreviewProps): ReactNode {
   useReturnedFocus();
   const stale = card.preview.code !== decision.code;
@@ -81,7 +120,7 @@ export function Preview({ card, decision, onReason, onConfirm, onCancel, onRefre
       </h3>
       {stale ? (
         <p role="alert" className="error" data-out-of-date>
-          {OUT_OF_DATE}. What this shows changed while you were looking, so nothing here will be applied.{" "}
+          {OUT_OF_DATE}. What this shows has changed while you were looking, so nothing here will be applied.{" "}
           <button type="button" onClick={onRefresh} data-autofocus>
             Refresh the preview
           </button>
@@ -90,45 +129,13 @@ export function Preview({ card, decision, onReason, onConfirm, onCancel, onRefre
       {choice === null ? (
         <p>{card.blocked ?? "This choice is not available for this card."}</p>
       ) : (
-        <dl className="preview-grid">
-          <dt>Kind</dt>
-          <dd data-kind={choice.kind}>
-            <strong>{choice.kind === "can be undone" ? "Can be undone" : choice.kind === "changes things" ? "Changes things" : "Cannot be undone"}</strong>
-          </dd>
-          <dt>What it touches</dt>
-          <dd>
-            <ul>
-              {card.preview.touches.map((t) => (
-                <li key={t}>{t}</li>
-              ))}
-            </ul>
-          </dd>
-          <dt>What will happen</dt>
-          <dd>
-            <ul>
-              {choice.effects.map((e) => (
-                <li key={e.text} data-certainty={e.certainty}>
-                  {e.text} <span className="certainty">({e.certainty})</span>
-                </li>
-              ))}
-            </ul>
-          </dd>
-          <dt>Who may do this</dt>
-          <dd>{card.preview.who}</dd>
-          <dt>Stops if</dt>
-          <dd>{card.preview.stops_if}</dd>
-          <dt>Limits</dt>
-          <dd>{card.preview.limits}</dd>
-          <dt>How to undo it</dt>
-          <dd>{choice.undo}</dd>
-          <dt>What it makes possible next</dt>
-          <dd>{choice.next}</dd>
-        </dl>
+        // Four lines above the button say what matters. For a matter of an organization the rest is there when it is asked for.
+        card.organization !== undefined && decision.choice !== "hold" ? <details className="need-more"><summary>Who may do this, and what stops it</summary><Grid card={card} choice={choice} /></details> : <Grid card={card} choice={choice} />
       )}
-      {needsReason ? (
+      {needsReason || card.organization !== undefined ? (
         <label className="reason">
-          {decision.choice === "hold" ? "Why are you holding this?" : "Your reason (typed, and kept with the decision)"}
-          <textarea rows={2} value={decision.reason} data-autofocus={stale ? undefined : true} onChange={(event) => onReason(event.target.value)} maxLength={600} aria-describedby="confirm-why" />
+          {!needsReason ? "Your note, if you want to say why. It is kept with your answer." : decision.choice === "hold" ? "Why are you holding this?" : "Your reason (typed, and kept with the decision)"}
+          <textarea rows={2} value={decision.reason} data-autofocus={stale || !needsReason ? undefined : true} onChange={(event) => onReason(event.target.value)} maxLength={600} aria-describedby="confirm-why" />
         </label>
       ) : null}
       {decision.problem !== null ? (
