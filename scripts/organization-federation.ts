@@ -234,7 +234,12 @@ try {
   const heard = (type: string) => [{ kind: "event", source: "this-computer", type, when: null }, { kind: "calendar", recurrence: { kind: "daily", time: "04:00", timezone: "UTC" } }];
   const measureOf = (name: string): Any => { const m = org[name]!.approved!.institution.measures?.[0]; return m ? { kind: "measure", name: m.name } : { kind: "step", name: org[name]!.approved!.institution.interactions[0]!.id }; };
   const watching = await duty("operations", "Keep the disk from filling up", measureOf("operations"), "Founder", "Look at every reported measurement and close it, or bring it to a person.", heard("disk.measured"), ["The measured share is written down", "Somebody checked it"], { open: 5, perDay: 200, tokens: 1_000_000 });
-  await duty("improvement", "Keep the cost of running down", measureOf("improvement"), "Founder", "When a cost is reported, propose the smallest simplification that would lower it.", heard("cost.reported"), ["One simplification is written down with what it could let through"], { open: 1, perDay: 12, tokens: 4_000_000 });
+  const cost = await duty("improvement", "Keep the cost of running down", measureOf("improvement"), "Founder", "When a cost is reported, propose the smallest simplification that would lower it.", heard("cost.reported"), ["One simplification is written down with what it could let through"], { open: 1, perDay: 12, tokens: 4_000_000 });
+  // Without this its Experts cannot see their team's earlier cases, and so cannot cite any. Horizon has no place to say it, so it is said as in Workbench's own page.
+  const { terms: agreed, expiresAt } = ((await hq.go("mandate.list")).mandates as Any[]).find((m) => m.mandateId === cost)!;
+  await hq.go("mandate.manage", { mandateId: cost, action: "end" });
+  const seeing = await hq.go("mandate.propose", { institutionId: running.improvement, ...agreed, expiresAt, allows: ["organization.overview"] });
+  await hq.go("mandate.activate", { mandateId: seeing.mandateId, expectedDigest: seeing.digest });
   const same = (await taken(post("/work", { op: "duty", id: org.operations!.id, institution: running.operations, terms: { title: "Watch the disk as well", direction: "Same", serves: measureOf("operations"), owner: "Founder", watches: heard("disk.measured"), done_when: ["Seen"], limits: { open: 1, perDay: 1, tokens: 1000 }, claims: [], priority: 5, ends: new Date(Date.now() + 86_400_000).toISOString(), workspace: hq.folder, start_now: false } }), "a second")).work!.duties!.find((d) => d.terms.title === "Watch the disk as well")!;
   must(same.overlaps.length > 0, "a duty for the same purpose was not noticed");
   await taken(post("/work", { op: "manage_duty", id: org.operations!.id, institution: running.operations, duty: same.mandateId, action: "end" }), "end the second");
@@ -373,7 +378,9 @@ try {
     const from = calls.length, t0 = Date.now();
     let outcome = "passed", words = "";
     try { words = await run(); }
-    catch (error) { outcome = "failed"; words = error instanceof Error ? error.message : String(error); await page.screenshot({ path: join(OUT, `${key}-stopped.png`), fullPage: true }).catch(() => undefined); }
+    catch (error) { outcome = "failed"; words = error instanceof Error ? error.message : String(error); await page.screenshot({ path: join(OUT, `${key}-stopped.png`), fullPage: true }).catch(() => undefined); 
+      const seen = async (what: string) => hq.go(what).catch((e: unknown) => String(e));
+      writeFileSync(join(OUT, `${key}-stopped.json`), JSON.stringify({ at: new Date().toISOString(), attention: await seen("institution.attention"), duties: await seen("mandate.list"), changes: await seen("change.list"), improvement: await improvementCases().catch(String) }, null, 1)); }
     const model = calls.slice(from).filter((c) => c.ok).length;
     (result.journeys ??= {})[key] = { outcome, words, model_calls: model, seconds: Math.round((Date.now() - t0) / 1000) };
     tell(`${words}\n\n**${outcome === "passed" ? (model ? "Passed" : "Passed, with no model in it") : "Failed"}.** ${model} model calls answered.`);
