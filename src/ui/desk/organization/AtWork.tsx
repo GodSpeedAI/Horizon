@@ -148,7 +148,8 @@ const CASES = 8;
 function Cases({ cases, duties, draw }: { readonly cases: readonly WorkCase[]; readonly duties: NonNullable<WorkView["duties"]>; readonly draw: (c: WorkCase, first: boolean, name: { readonly title: string; readonly of: string | null }) => ReactNode }): ReactNode {
   const place = usePlace(), [upTo, setUpTo] = useState(CASES), latest = cases.toReversed(), at = latest.findIndex((c) => c.caseId === place.case), shown = latest.slice(0, Math.max(upTo, at + 1));
   const from = new Map(duties.flatMap((d) => d.episodes.map((e) => [e.caseId, { duty: d, why: e.why }] as const)));
-  const name = (c: WorkCase) => { const e = from.get(c.caseId); return e ? { title: whyWords(e.why), of: e.duty.terms.title } : { title: c.text.length > 90 ? `${c.text.slice(0, 88).replace(/\s+\S*$/, "")}…` : c.text, of: null }; };
+  const known = (c: WorkCase): string => Object.entries(c.facts).slice(0, 2).map(([k, v]) => `${k.replace(/_/g, " ")} ${v === true ? "yes" : v === false ? "no" : v}`).join(", ");
+  const name = (c: WorkCase) => { const e = from.get(c.caseId), why = e?.why ?? /Why now: (.+?)(?:\n|$)/.exec(c.text)?.[1]; return why ? { title: [whyWords(why).replace(/\.$/, ""), known(c)].filter(Boolean).join(": "), of: e?.duty.terms.title ?? null } : { title: c.text.length > 90 ? `${c.text.slice(0, 88).replace(/\s+\S*$/, "")}…` : c.text, of: null }; };
   return <>{shown.map((c, n) => draw(c, n === 0, name(c)))}{latest.length > shown.length && <p className="org-actions"><button type="button" onClick={() => setUpTo(shown.length + 20)}>Show earlier cases ({latest.length - shown.length})</button></p>}</>;
 }
 
@@ -160,7 +161,7 @@ function Case({ c, name, toNeeds, base, asked, first, busy, send }: { readonly n
   return (
     <details ref={row} id={`case-${c.caseId}`} className="org-case" open={wanted || auto} onToggle={(e) => { const now = e.currentTarget.open; if (now !== wanted && !(now && auto)) goTo({ case: now ? c.caseId : "" }); }}><summary><b>{name.title}</b> <span className="org-state" data-tone={c.status === "done" ? "calm" : c.status === "running" && !c.ready ? "good" : c.status === "stopped" ? "bad" : "wait"}>{c.ready ? "The experts have stopped. It is your turn" : CASE[c.status]}</span><small>{name.of ? `${name.of}, ` : ""}{when(c.openedAt)}</small></summary>
       {yours && <p className="org-yours"><span>{waiting ? `“${readable(waiting.interaction)}” waits for an answer.` : "This stopped. It can be tried again or left."}</span> <button type="button" className="primary" onClick={toNeeds}>Answer it in Needs You</button></p>}
-      {c.reason && <p className="org-quiet">{inWords(c.reason, ids, roles)}</p>}
+      {c.reason && !waiting && <p className="org-quiet">{inWords(c.reason, ids, roles)}</p>}
       <Lanes institution={base} selected={shown.interaction} onSelect={pick} label={`Steps of this case`} mark={(id) => { const s = c.steps.find((x) => x.interaction === id); return s ? { tone: s.status === "done" ? "ok" : s.status === "failed" ? "bad" : s.status === "working" ? "new" : "wait", words: STATE[s.status] } : null; }} />
       <div className="org-inside"><h3>{readable(shown.interaction)}</h3>
         <p className="org-quiet">{shown.substrate === "program" ? "A fixed check" : shown.substrate === "institution" ? "Another team" : shown.participant || "Nobody"} as {personName(shown.role)} · {STATE[shown.status]}{shown.verdict ? `, and says the work ${shown.verdict === "holds" ? "holds up" : "does not hold up"}` : ""}{shown.tokens ? ` · ${shown.tokens} tokens` : ""}</p>

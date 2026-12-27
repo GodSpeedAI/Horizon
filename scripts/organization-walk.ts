@@ -114,8 +114,8 @@ try {
     await press(card.locator('[data-choice="accept"]')); await see(page.locator("[data-confirm]")); await press(page.locator("[data-confirm]")); await see(page.locator("[data-decide-note]"));
   });
   await walk("R8", "End a responsibility, and set it up again", "today", async () => {
-    await openDuty("Keep the disk from filling up"); await press(inRow("Keep the disk from filling up", "End it")); await press(button("End it for good")); await see(page.getByText(/^1 ended|^2 ended/));
-    await press(page.getByText(/^\d ended$/)); await press(page.locator('.org-duty[data-state="ended"] summary').first()); await press(button("Set it up again").first()); await see(page.locator(".org-reads"));
+    await openDuty("Keep the disk from filling up"); await press(inRow("Keep the disk from filling up", "End it")); await press(button("End it for good")); await see(page.getByText(/ended just now$/));
+    await press(page.getByText(/ended just now$/)); await press(page.locator('.org-duty[data-state="ended"] summary').first()); await press(button("Set it up again").first()); await see(page.locator(".org-reads"));
   });
   await walk("R9", "Go from a decision to the team, its work and evidence, and back", "decide", async () => {
     const card = page.locator(".decision-card", { has: page.locator("[data-to-work]") }).first(); await see(card); const id = await card.getAttribute("data-card-id");
