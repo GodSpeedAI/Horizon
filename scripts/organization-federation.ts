@@ -40,6 +40,8 @@ const tell = (line: string): void => { report.push(line); console.log(line); };
 const part = (title: string): void => tell(`\n## ${title}\n`);
 function must(ok: unknown, what: string): asserts ok { if (!ok) throw new Error(`Not as it should be: ${what}`); }
 
+/** What the teams were doing when a run stopped: the machines' own data is deleted at the end. */
+let lookBack: (() => Promise<unknown>) | null = null;
 const root = mkdtempSync(join(tmpdir(), "organization-federation-"));
 for (const key of Object.keys(process.env)) if (/^(COGNATE_|SEA_FORGE_|XDG_)/.test(key)) delete process.env[key];
 for (const kind of ["DATA", "STATE", "CONFIG", "CACHE"]) process.env[`XDG_${kind}_HOME`] = join(root, `xdg-${kind.toLowerCase()}`);
@@ -322,6 +324,7 @@ try {
 
   part("C. A second team works at the same time, and asks a third");
   const improving = async () => (await workOf(org.improvement!.id)).institutions.find((i) => i.institution.institutionId === running.improvement)!.cases.at(-1);
+  lookBack = async () => ({ product: await product(), improvement: await improving(), attention: await hq.items() });
   await observe("cost.reported", "cost-1", { used_percent: 45, severity: "low", asked_before: first.asked, asked_after: second.asked });
   const partner = await until("Operations settled its part", async () => { const c = await improving(), s = c && stepOf(c, "inspect-running-cost"); return s?.status === "done" ? s : null; });
   tell(`A reported cost woke Improvement, which asked Operations. Operations opened a case of its own under its own rules, settled it without a person, and Improvement received: “${partner.output.replaceAll("\n", " ").slice(0, 200)}”`);
@@ -422,6 +425,8 @@ try {
   failed = Object.values<Any>(result.journeys ?? {}).some((j) => j.outcome === "failed");
 } catch (error) {
   tell(`\n**Stopped.** ${error instanceof Error ? error.message : String(error)}`);
+  const state = await (lookBack as (() => Promise<unknown>) | null)?.().catch((e: unknown) => String(e));
+  writeFileSync(join(OUT, "stopped.json"), JSON.stringify({ at: new Date().toISOString(), state, calls }, null, 1));
   const page = browser?.contexts()[0]?.pages()[0]; await page?.screenshot({ path: join(OUT, "stopped.png"), fullPage: true }).catch(() => undefined);
 } finally {
   Object.assign(result, { ok: !failed });
