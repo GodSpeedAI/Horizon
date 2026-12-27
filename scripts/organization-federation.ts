@@ -56,11 +56,14 @@ const held = Array.from({ length: 4 }, () => Bun.serve({ port: 0, hostname: "127
 for (const s of held) s.stop(true);
 
 /** Every model call, seen on its way: who asked, and how long the answer took. */
+const refusals = new Set<string>();
 const calls: { at: number; ms: number; coordinating: boolean; ok: boolean }[] = [];
 const counter = MODEL ? Bun.serve({ port: 0, hostname: "127.0.0.1", idleTimeout: 255, async fetch(request) {
   const url = new URL(request.url), body = request.method === "POST" ? await request.text() : undefined, at = Date.now();
   const answer = await fetch(`${MODEL}${url.pathname.replace(/^\/v1/, "")}`, { method: request.method, headers: { "content-type": "application/json" }, ...(body ? { body } : {}) });
   const said = await answer.arrayBuffer();
+  // What a tool refused an Expert is seen by nobody else once the run is over.
+  try { for (const m of (JSON.parse(body || "{}") as { messages?: { role: string; content?: unknown }[] }).messages ?? []) if (m.role === "tool" && /^Error/.test(String(m.content))) refusals.add(String(m.content).slice(0, 400)); } catch { /* not a conversation */ }
   if (body) calls.push({ at, ms: Date.now() - at, coordinating: body.includes('"team_delegate"'), ok: answer.ok });
   return new Response(said, { status: answer.status, headers: { "content-type": answer.headers.get("content-type") ?? "application/json" } });
 } }) : null;
@@ -231,6 +234,7 @@ try {
     await approving(() => post("/work", { op: "start_duty", id: org[name]!.id, institution: running[name], duty: d.mandateId, digest: d.digest, alongside: false }), `start ${title}`);
     return d.mandateId;
   };
+  lookBack = async () => ({ attention: await hq.items(), teams: Object.fromEntries(await Promise.all(["operations", "improvement", "product"].filter((n) => org[n]).map(async (n) => [n, (await workOf(org[n]!.id)).institutions.find((i) => i.institution.institutionId === running[n])?.cases.slice(-3)] as const))) });
   const heard = (type: string) => [{ kind: "event", source: "this-computer", type, when: null }, { kind: "calendar", recurrence: { kind: "daily", time: "04:00", timezone: "UTC" } }];
   const measureOf = (name: string): Any => { const m = org[name]!.approved!.institution.measures?.[0]; return m ? { kind: "measure", name: m.name } : { kind: "step", name: org[name]!.approved!.institution.interactions[0]!.id }; };
   const watching = await duty("operations", "Keep the disk from filling up", measureOf("operations"), "Founder", "Look at every reported measurement and close it, or bring it to a person.", heard("disk.measured"), ["The measured share is written down", "Somebody checked it"], { open: 5, perDay: 200, tokens: 1_000_000 });
@@ -327,7 +331,6 @@ try {
 
   part("C. A second team works at the same time, and asks a third");
   const improving = async () => (await workOf(org.improvement!.id)).institutions.find((i) => i.institution.institutionId === running.improvement)!.cases.at(-1);
-  lookBack = async () => ({ product: await product(), improvement: await improving(), attention: await hq.items() });
   await observe("cost.reported", "cost-1", { used_percent: 45, severity: "low", asked_before: first.asked, asked_after: second.asked });
   const partner = await until("Operations settled its part", async () => { const c = await improving(), s = c && stepOf(c, "inspect-running-cost"); return s?.status === "done" ? s : null; });
   tell(`A reported cost woke Improvement, which asked Operations. Operations opened a case of its own under its own rules, settled it without a person, and Improvement received: “${partner.output.replaceAll("\n", " ").slice(0, 200)}”`);
@@ -375,7 +378,7 @@ try {
     try { words = await run(); }
     catch (error) { outcome = "failed"; words = error instanceof Error ? error.message : String(error); await page.screenshot({ path: join(OUT, `${key}-stopped.png`), fullPage: true }).catch(() => undefined); 
       const seen = async (what: string) => hq.go(what).catch((e: unknown) => String(e));
-      writeFileSync(join(OUT, `${key}-stopped.json`), JSON.stringify({ at: new Date().toISOString(), attention: await seen("institution.attention"), duties: await seen("mandate.list"), changes: await seen("change.list"), improvement: await improvementCases().catch(String) }, null, 1)); }
+      writeFileSync(join(OUT, `${key}-stopped.json`), JSON.stringify({ at: new Date().toISOString(), refusals: [...refusals], attention: await seen("institution.attention"), duties: await seen("mandate.list"), changes: await seen("change.list"), improvement: await improvementCases().catch(String) }, null, 1)); }
     const model = calls.slice(from).filter((c) => c.ok).length;
     (result.journeys ??= {})[key] = { outcome, words, model_calls: model, seconds: Math.round((Date.now() - t0) / 1000) };
     tell(`${words}\n\n**${outcome === "passed" ? (model ? "Passed" : "Passed, with no model in it") : "Failed"}.** ${model} model calls answered.`);
@@ -403,6 +406,9 @@ try {
     const said = listed.map((c) => `- ${c.kind} by ${c.by.holder}, ${c.status}: ${c.reason} (shows ${c.shows}; ${c.evidence.length} cases) ${c.because}`).join("\n");
     const item = await matter("change");
     must(item, listed.length ? `the agent proposed, and Workbench put nothing to a person:\n${said}` : "the model proposed no change");
+    const proposed = listed.find((c) => item.id === c.id || item.id === `change:${c.id}`), done = new Set((await improvementCases()).filter((c) => c.status === "done").map((c) => c.caseId));
+    must(proposed && proposed.by.institution === running.improvement, `what waits is not Improvement's proposal:\n${said}`);
+    must(proposed.evidence.filter((e: Any) => e.shows && done.has(e.caseId)).length >= 3, `it does not rest on three finished cases of the team that show it:\n${said}`);
     await answerOnScreen(org.improvement!.title, "accept", "7-proposed-change", item.id);
     const after = await until("the change is decided", async () => (((await hq.go("change.list")).changes ?? []) as Any[]).find((c) => (item.id === c.id || item.id === `change:${c.id}`) && c.status !== "waiting"), 90_000);
     return `${said}\n\nThe person was asked: “${item.asks}” and answered “${item.choices[0]!.label}”. It is now ${after.status}. ${after.because}`;
@@ -428,7 +434,7 @@ try {
     return `The person was asked: “${item.asks}” (${item.because}) and answered “${item.choices[0]?.label}”.`;
   });
   const spent = calls.filter((c) => c.ok), sorted = spent.map((c) => c.ms).sort((a, b) => a - b);
-  Object.assign(result, { model: MODEL ? { id: MODEL_ID, calls: calls.length, failed: calls.length - spent.length, coordinating: calls.filter((c) => c.coordinating).length, p50_ms: sorted[Math.floor(sorted.length / 2)] ?? null } : null, on_screen_answers: clicks, seconds: Math.round((Date.now() - began) / 1000) });
+  Object.assign(result, { model: MODEL ? { id: MODEL_ID, calls: calls.length, failed: calls.length - spent.length, coordinating: calls.filter((c) => c.coordinating).length, p50_ms: sorted[Math.floor(sorted.length / 2)] ?? null } : null, tool_refusals: [...refusals], on_screen_answers: clicks, seconds: Math.round((Date.now() - began) / 1000) });
   if (MODEL) tell(`\n${calls.length} model calls to ${MODEL_ID}, ${calls.length - spent.length} of them failed; ${result.model.coordinating} were made by coordinators and ${calls.length - result.model.coordinating} by the workers and the draft.`);
   failed = Object.values<Any>(result.journeys ?? {}).some((j) => j.outcome === "failed");
 } catch (error) {
