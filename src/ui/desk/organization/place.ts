@@ -10,7 +10,7 @@ export type Part = "documents" | "model" | "records" | "alternatives" | "work";
 export interface Place {
   /** The organization on this desk. */ readonly team: string | null; readonly part: Part | null;
   /** A working copy in Workbench, when only that is known; the overview finds its team. */ readonly institution: string | null;
-  readonly duty: string | null; readonly case: string | null;
+  /** Null until one was opened; empty once the person closed it, so it is not opened for them again. */ readonly duty: string | null; readonly case: string | null;
   readonly find: string; readonly shown: Readonly<Record<string, number>>;
   /** Where to go back to, when the person came from somewhere else. */ readonly from: "decide" | null;
   /** In Needs You: the card to come back to, and what was looked for. */ readonly card: string | null; readonly needFind: string; readonly needOnly: NeedKind | null; readonly needUpTo: number;

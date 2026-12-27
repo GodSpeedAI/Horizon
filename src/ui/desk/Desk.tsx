@@ -36,6 +36,8 @@ import { CaseBoard, keepPlace } from "./CaseBoard.tsx";
 import { RevisionList, type NoteIo, type OpenLink } from "./NoteEditor.tsx";
 import { StatusBar } from "./StatusBar.tsx";
 import { untilConfirmed, waitsForCode } from "./organization/client.ts";
+import { NEEDS } from "./organization/needs.ts";
+import { goTo } from "./organization/place.ts";
 import { Decide } from "./views/Decide.tsx";
 import { Work } from "./views/Work.tsx";
 import { Explore } from "./views/Explore.tsx";
@@ -205,12 +207,13 @@ export function Desk(props: DeskProps): ReactNode {
   // What lies under the open conversation is drawn as it was left.
   const centre = ui.view === "conversation" && ui.beneath !== null ? { ...ui, ...ui.beneath } : ui;
   const viewProps = { ui: centre, data, dispatch, onLink, ...(props.apps === undefined ? {} : { apps: props.apps }) };
+  const waiting = useMemo(() => (data?.decide.cards ?? []).filter((c) => c.held === null).map((c) => ({ card: c.id, title: c.title, team: c.organization?.institution ?? "", kind: c.organization ? NEEDS[c.organization.need].word : "A decision", case: c.organization?.place.case ?? null, duty: c.organization?.place.duty ?? null })), [data?.decide.cards]);
   const view: Record<Exclude<ViewId, "conversation">, ReactNode> = {
     today: <Today {...viewProps} />,
     explore: <Explore {...viewProps} />,
     decide: <Decide {...viewProps} confirm={confirm} release={release} {...(props.nowMs === undefined ? {} : { nowMs: props.nowMs })} />,
     work: <Work {...viewProps} saveLabel={io.saveLabel} startCase={io.startCase} />,
-    organization: <Organization presenting={data?.status.presenting === true} />,
+    organization: <Organization presenting={data?.status.presenting === true} waiting={waiting} toNeeds={(card) => { if (card) goTo({ card }); dispatch({ type: "view", view: "decide" }); }} />,
   };
   const compose = ui.composing;
   const composing = (on: boolean): void => {

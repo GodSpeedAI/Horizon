@@ -31,7 +31,7 @@ const lastWords = (d: Duty): string => {
 };
 
 export function Duties({ organization = "", work, open, model, busy, send, start, title = "" }: { readonly organization?: string; readonly work: WorkView; readonly open: WorkingInstitution; readonly model: Model; readonly busy: boolean; readonly send: Send; readonly start?: Start; readonly title?: string }): ReactNode {
-  const [writing, write] = useState<{ readonly from: Duty | null; readonly replaces: boolean; readonly perDay?: number } | null>(null), id = open.institution.institutionId;
+  const [writing, write] = useState<{ readonly from: Duty | null; readonly replaces: boolean; readonly perDay?: number } | null>(() => (isCarried(organization) ? { from: null, replaces: false } : null)), id = open.institution.institutionId;
   if (work.duties === undefined) return null;
   if (work.duties === null) return <p className="org-quiet">Standing responsibilities could not be listed by Workbench.</p>;
   const all = work.duties.filter((d) => d.institutionId === id), mine = all.filter((d) => d.status !== "ended"), ended = all.filter((d) => d.status === "ended"), elsewhere = work.duties.length - all.length;
@@ -57,11 +57,11 @@ export function Duties({ organization = "", work, open, model, busy, send, start
 function One({ d, was, siblings, team, owner, teamName, busy, change, send }: { readonly d: Duty; /** The one at work that this proposal would change. */ readonly was: Duty | null; readonly siblings: readonly Duty[]; readonly team: string; readonly owner: string; readonly teamName: (id: string) => string; readonly busy: boolean; readonly change: (perDay?: number) => void; readonly send: Send }): ReactNode {
   const place = usePlace(), [alongside, setAlongside] = useState(false), [asking, ask] = useState<"end" | "if" | null>(null), row = useRef<HTMLDetailsElement>(null);
   const t = d.terms, chosen = place.duty === d.mandateId, open = chosen || (d.status === "proposed" && place.duty === null), health = healthOf(d), stays = d.paused?.why !== "tokens" && d.paused?.why !== "expired";
-  useEffect(() => { if (chosen && place.case === null) row.current?.scrollIntoView({ block: "nearest" }); if (chosen) look({ duty: d.mandateId, institution: d.institutionId, title: t.title, words: `the standing responsibility "${t.title}" (${t.direction}) of ${team}: ${d.settled} settled, ${d.stopped} stopped` }); }, [chosen]);
+  useEffect(() => { if (chosen && !place.case) row.current?.scrollIntoView({ block: "nearest" }); if (chosen) look({ duty: d.mandateId, institution: d.institutionId, title: t.title, words: `the standing responsibility "${t.title}" (${t.direction}) of ${team}: ${d.settled} settled, ${d.stopped} stopped` }); }, [chosen]);
   const changes = was ? differences(was.terms, t, teamName) : [], overlaps = d.overlaps.filter((o) => o.mandateId !== was?.mandateId);
   const act = (body: Record<string, unknown>, done: string): void => { ask(null); goTo({ duty: d.mandateId }); void send(body, done); };
   return (
-    <details ref={row} id={`duty-${d.mandateId}`} className="org-duty" data-state={d.state} open={open} onToggle={(e) => { const now = e.currentTarget.open; if (now && !open) goTo({ duty: d.mandateId, case: null }); else if (!now && chosen) goTo({ duty: null }); }}>
+    <details ref={row} id={`duty-${d.mandateId}`} className="org-duty" data-state={d.state} open={open} onToggle={(e) => { const now = e.currentTarget.open; if (now && !open) goTo({ duty: d.mandateId, case: null }); else if (!now && chosen) goTo({ duty: "" }); }}>
       <summary><b>{t.title}</b> <span className="org-state" data-tone={health.tone}>{health.words}</span>{d.status !== "proposed" && <small>{lastWords(d)}{d.next && d.status === "active" && !stateWords(d).includes(when(d.next)) ? `. Next: ${when(d.next)}` : ""}</small>}</summary>
       <div className="org-inside">
         {was && <><p>This would change “{was.terms.title}”. {was.status === "active" ? "The old one goes on until you use the new one, and ends then." : "The old one is paused, and ends once you use the new one."}</p>
