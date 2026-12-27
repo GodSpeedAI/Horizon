@@ -107,6 +107,8 @@ operation_specific:
   horizon.organization.save: params.horizon_organization_save
   horizon.institution.read: params.horizon_institution_read
   horizon.institution.save: params.horizon_institution_save
+  horizon.organization.together: params.horizon_organization_together
+  horizon.institution.answer: params.horizon_institution_answer
   horizon.ask.send: params.horizon_ask_send
   horizon.interface.save: params.horizon_interface_save
   horizon.notebook.save: params.horizon_notebook_save
@@ -299,6 +301,22 @@ schemas:
       both, so an empty list means the decision named no version.
     alias_rule: "The choice is fixed by the operation the card kind resolves to; a disagreeing value is refused."
 
+  params.horizon_institution_answer:
+    fields:
+      - { name: card_id, wire: card_id, type: string }
+      - { name: choice, wire: choice, type: string, enum: ["accept", "reject"] }
+      - { name: preview_code, wire: preview_code, type: string }
+      - name: records
+        type: array
+        items:
+          type: object
+          object_fields:
+            - { name: ref, type: string }
+            - { name: expected_digest, type: string }
+      - { name: reason, wire: reason, type: string, optional: true, note: "A note kept with the answer." }
+      - { name: because, wire: because, type: object, optional: true, note: "Refused: no organization matter rests on a connection." }
+    rule: >-
+      The record is the matter and the version of it the person saw; both must be what the desk shows now.
   params.case_task_complete:
     fields:
       - { name: card_id, wire: card_id, type: string }
@@ -1056,8 +1074,11 @@ schemas:
       - { name: text, type: string, optional: true }
       - { name: also, type: array, optional: true }
       - { name: scenario, type: object, optional: true }
+      - { name: cases, type: array, optional: true }
+      - { name: standing, type: array, optional: true }
+      - { name: anyway, type: boolean, optional: true }
     rule: >-
-      `op` is one of create, reading, rule, approve, branch, adopt, drop, observe and try. Every change after
+      `op` is one of create, reading, rule, approve, branch, adopt, drop, observe, try and improve. Every change after
       create names the revision it was made from. The body's exact form is `OrganizationInput`.
   params.horizon_institution_read:
     fields:
@@ -1081,9 +1102,33 @@ schemas:
       - { name: note, type: string, optional: true }
       - { name: expected_rev, type: integer, optional: true }
       - { name: also, type: array, optional: true }
+      - { name: terms, type: object, optional: true }
+      - { name: duty, type: string, optional: true }
+      - { name: alongside, type: boolean, optional: true }
+      - { name: action, type: string, optional: true }
+      - { name: resource, type: string, optional: true }
+      - { name: amount, type: integer, optional: true }
+      - { name: why, type: string, optional: true }
     rule: >-
-      `op` is one of propose, activate, rebind, open, decide, advance, retire and records. All but propose name
-      an institution made from the organization `id`. The body's exact form is `WorkInput`.
+      `op` is one of propose, activate, rebind, open, decide, advance, retire, records, duty, start_duty,
+      manage_duty, resource and improve. All but propose name an institution made from the organization `id`. The body's
+      exact form is `WorkInput`.
+  params.horizon_organization_together:
+    fields:
+      - { name: direction, type: string, optional: true }
+      - { name: answer, type: object, optional: true }
+      - { name: team, type: string, optional: true }
+      - { name: name, type: string, optional: true }
+      - { name: url, type: string, optional: true }
+      - { name: folder, type: string, optional: true }
+      - { name: open, type: integer, optional: true }
+      - { name: per_day, type: integer, optional: true }
+      - { name: days, type: integer, optional: true }
+      - { name: code, type: string, optional: true }
+      - { name: cell, type: string, optional: true }
+    rule: >-
+      `op` is one of ask, read, cells, invite, join and withdraw. The body's exact form is `Input` in
+      `organization-direction.ts` for ask and read, and `CellsInput` in `organization-cells.ts` for the rest.
   params.horizon_arrangement_read:
     fields:
       - { name: case_ref, type: string }

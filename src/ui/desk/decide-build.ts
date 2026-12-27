@@ -10,6 +10,8 @@ import type { InboxItem, InboxReadout } from "../../domain/approval-inbox.ts";
 import type { WorkspaceMove } from "../workspace/model.ts";
 import type { AgentRunView } from "./agent-run.ts";
 import { decidedLine } from "./decision-words.ts";
+import type { AttentionItem } from "../../capabilities/organization-work.ts";
+import { inWords } from "./organization/words.ts";
 import { plainWords, type CaseApprovalRow, type ChoicePreview, type DecideState, type DecisionCardData, type DecisionPreview, type RecordPin } from "./model.ts";
 
 export type CaseApprovals = { readonly kind: "none" } | { readonly kind: "listed"; readonly approvals: readonly CaseApprovalRow[]; readonly unreadable: string | null } | { readonly kind: "notice"; readonly words: string };
@@ -45,6 +47,9 @@ export interface AppProposalInput {
 export interface DecideInput {
   readonly appProposals?: readonly AppProposalInput[];
   readonly lessons?: readonly LessonInput[];
+  /** What the person's working organizations wait on them for, and whether they could be asked at all. */
+  readonly matters?: readonly AttentionItem[];
+  readonly unasked?: boolean;
   readonly humanSteps?: readonly HumanStepInput[];
   /** Notices from reading the steps (the case keeper did not answer). */
   readonly extraNotices?: readonly string[];
@@ -262,6 +267,47 @@ function humanStepCard(step: HumanStepInput): DecisionCardData {
   };
 }
 
+/**
+ * A matter from a working organization. The version Workbench showed is pinned as the record, so an answer to anything that
+ * has changed is refused, here and again by Workbench.
+ */
+function organizationCard(item: AttentionItem): DecisionCardData {
+  const say = (sentence: string): string => inWords(sentence, [...new Set([...item.evidence.map((e) => e.step), ...(item.step ? [item.step] : [])])], item.role ? [item.role] : []);
+  const known = Object.entries(item.facts ?? {}).map(([name, value]) => `${name.replace(/_/g, " ")}: ${value === true ? "yes" : value === false ? "no" : value}`);
+  // Who did it, for somebody who never saw how Workbench names its fixed checks and its teams.
+  const by = (name: string): string => (/^facts\.\w+$/.test(name) ? "a fixed check" : /^inst-/.test(name) ? "another team" : /^cell:/.test(name) ? "a team on another machine" : name);
+  const choice = (c: AttentionItem["choices"][number] | undefined): ChoicePreview | null =>
+    c === undefined ? null : { kind: "changes things", button: c.label, effects: [{ text: `${say(c.then)}.`, certainty: "follows from the rules" }], undo: "An answer cannot be taken back here.", next: say(c.then) };
+  const answerable = item.choices.length === 2;
+  const about = item.kind === "step" || item.kind === "stopped" ? "Case" : "Standing responsibility";
+  const body: Omit<PreviewBody, "hold"> = {
+    touches: [`The organization "${item.institution}"`, `${about}: ${item.title}`],
+    who: "You. Only a person can answer this.",
+    stops_if: "What is shown here changes before your answer arrives. Then nothing is done and you are told so.",
+    limits: "This one matter only.",
+    accept: answerable ? choice(item.choices[0]) : null,
+    reject: answerable ? choice(item.choices[1]) : null,
+    records: [{ ref: item.id, expected_digest: item.digest }],
+  };
+  const recommended = item.recommend && item.choices.find((c) => c.id === item.recommend!.choice);
+  return {
+    id: `organization:${item.id}`,
+    kind: "organization",
+    title: say(item.asks),
+    facts: [`Organization: ${item.institution}`, `${about}: ${item.title}`, `Why: ${say(item.because)}`, ...(known.length ? [`What is known: ${known.join(", ")}`] : [])],
+    requested_at: item.at,
+    preview: preview(body),
+    held: null,
+    blocked: answerable ? null : "This has choices this screen cannot show. Answer it in Workbench.",
+    reason_for_accept: false,
+    organization: {
+      choices: item.choices,
+      recommend: recommended ? { label: recommended.label, because: say(item.recommend!.because.replace(/\b(?:facts\.\w+|inst-[\w-]+|cell:\w+)/g, by)) } : null,
+      evidence: item.evidence.map((e) => ({ ...e, by: by(e.by) })),
+    },
+  };
+}
+
 function acceptanceCard(move: WorkspaceMove): DecisionCardData | null {
   if (!move.observable && !move.settleable) return null;
   const finalStep = move.settleable;
@@ -324,6 +370,7 @@ export function buildDecide(input: DecideInput): DecideState {
   for (const step of input.humanSteps ?? []) cards.push(humanStepCard(step));
   for (const lesson of input.lessons ?? []) cards.push(lessonCard(lesson));
   for (const proposal of input.appProposals ?? []) cards.push(appProposalCard(proposal));
+  for (const matter of input.matters ?? []) cards.push(organizationCard(matter));
   for (const move of input.moves) {
     const card = acceptanceCard(move);
     if (card) cards.push(card);
@@ -343,7 +390,7 @@ export function buildDecide(input: DecideInput): DecideState {
   
   const held = withHolds.filter((c) => c.held !== null).sort((a, b) => (a.held!.at < b.held!.at ? -1 : 1));
   const decided = input.inbox.state === "listed" ? input.inbox.inbox.decided.map((item) => decidedLine(item.operation_name, item.requester, item)) : [];
-  return { notices, cards: [...waiting, ...held], ...(decided.length > 0 ? { decided } : {}) };
+  return { notices, cards: [...waiting, ...held], ...(decided.length > 0 ? { decided } : {}), ...(input.unasked ? { unasked: true } : {}) };
 }
 
 export const waitingCount = (decide: DecideState): number => decide.cards.filter((c) => c.held === null).length;

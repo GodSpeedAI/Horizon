@@ -8,7 +8,9 @@ import { createSqliteStore } from "./support/organization-store.ts";
 import type { Access } from "../src/adapters/workshop.ts";
 import { changeOrganization, type OrganizationPorts, type OrganizationView } from "../src/capabilities/organization.ts";
 import { readEvents } from "../src/domain/organization/observe.ts";
-import { changeWork, readWork, recordsOf, refusalIn, type WorkingInstitution } from "../src/capabilities/organization-work.ts";
+import { MatterChanged, answerMatter, changeWork, readAttention, readWork, recordsOf, refusalIn, type AttentionItem, type WorkingInstitution } from "../src/capabilities/organization-work.ts";
+import { changeTogether } from "../src/capabilities/organization-direction.ts";
+import type { CellsView } from "../src/capabilities/organization-cells.ts";
 import type { EventMap, Institution, Interaction } from "../src/domain/organization/manifest.ts";
 
 const CHARTER = readFileSync(join(import.meta.dir, "../examples/organizations/research/documents/CHARTER.md"), "utf8");
@@ -29,7 +31,7 @@ function workbench(answer: (a: Asked) => unknown): { access: Access; asked: Aske
   const client = { invoke: async (capability: string, input: unknown) => { const a = { capability, input: input as Record<string, unknown> }; asked.push(a); return answer(a); } };
   return { asked, access: { kind: "ready", client } as unknown as Access };
 }
-const wrote = (asked: readonly Asked[]) => asked.map((a) => a.capability).filter((c) => c !== "institution.list" && c !== "institution.read");
+const wrote = (asked: readonly Asked[]) => asked.map((a) => a.capability).filter((c) => c !== "institution.list" && c !== "institution.read" && c !== "mandate.list" && c !== "cell.list");
 const working = (institutionId: string, worldRef: string) => ({
   institution: { institutionId, title: "Institute", status: "active", worldRef, revision: 1, digest: "d1", revisions: [] }, plan: { blockers: [], canActivate: true }, manifest: { large: true },
   cases: [{ caseId: "case-1", revision: 1, status: "done", reason: "", facts: { question: "a, \"b\"" }, text: "t", openedAt: "2026-12-26T10:00:00Z", ready: false, steps: [
@@ -61,7 +63,7 @@ describe("an approved organization at work", () => {
       expect((w.asked[0]!.input.manifest as Institution).world_ref).toBe(mine);
       expect(said.work.institutions.map((i) => i.institution.institutionId)).toEqual(["i-1"]);
       expect(w.asked.filter((a) => a.capability === "institution.read").map((a) => a.input.institutionId)).toEqual(["i-1"]);
-      for (const body of [{ op: "retire" }, { op: "activate", digest: "d1" }, { op: "open", text: "x", facts: {}, done_when: [] }, { op: "decide", case: "c", step: "draft-finding", decision: "done", note: "" }])
+      for (const body of [{ op: "retire" }, { op: "activate", digest: "d1" }, { op: "open", text: "x", facts: {}, done_when: [] }, { op: "decide", case: "c", step: "draft-finding", decision: "done", note: "", digest: "d1" }])
         await expect(changeWork(s.ports, w.access, { id: o.id, institution: "i-2", ...body })).rejects.toThrow(/no such working copy/);
       expect(wrote(w.asked)).toEqual(["institution.propose"]);
     } finally { s.clean(); }
@@ -149,6 +151,140 @@ describe("an approved organization at work", () => {
       const o = await changeOrganization(s.ports, { op: "create", title: "Draft", namespace: "draft", origin: "designed", synthetic: true, documents: [{ id: "CHARTER", title: "CHARTER.md", text: CHARTER }] }), w = workbench(() => ({}));
       await expect(changeWork(s.ports, w.access, { op: "propose", id: o.id, bindings: [holder("Analyst", "Ada")] })).rejects.toThrow(/Approve the organization first/);
       expect(w.asked).toEqual([]);
+    } finally { s.clean(); }
+  });
+});
+
+const matter = (worldRef: string, more: Partial<AttentionItem> = {}): AttentionItem => ({
+  id: "step:case-1:publish-finding", kind: "step", at: "2026-12-26T10:10:00Z", title: "Publish it", asks: "publish-finding", because: "Cy holds Director", institutionId: "i-1", institution: "Institute", worldRef, mandateId: null, caseId: "case-1", step: "publish-finding",
+  choices: [{ id: "done", label: "Done", then: "The case goes on" }, { id: "refused", label: "Not done", then: "The case stops here" }], recommend: null, evidence: [], digest: "sha256:m1", ...more,
+});
+
+describe("what a working organization waits on a person for", () => {
+  test("only matters of approved organizations are shown, and an unanswerable Workbench is said", async () => {
+    const s = await setup();
+    try {
+      const silent = workbench(() => ({ items: [] }));
+      expect(await readAttention(s.ports, () => silent.access)).toEqual({ items: [], notices: [], unasked: null });
+      expect(silent.asked).toEqual([]);
+      const o = await s.make("Institute", "institute"), mine = o.approved!.institution.world_ref;
+      const w = workbench(() => ({ items: [matter(mine), matter("world:other", { id: "step:x", institutionId: "i-9" })] }));
+      const seen = await readAttention(s.ports, () => w.access);
+      expect(seen.items.map((i) => i.id)).toEqual(["step:case-1:publish-finding"]);
+      expect(seen.notices).toEqual(["Workbench has 1 more matter from work this desk did not set up. Answer it there."]);
+      const down = await readAttention(s.ports, () => workbench(() => { throw new Error("connect ECONNREFUSED ?token=SECRET"); }).access);
+      expect(down.unasked).not.toBeNull();
+      expect(down.notices[0]).toContain("could not be asked");
+      expect(down.notices.join()).not.toContain("SECRET");
+      const expired = await readAttention(s.ports, () => ({ kind: "not_connected", why: "expired", words: "The key ran out." }));
+      expect(expired.notices[0]).toContain("The key ran out.");
+      expect((await readAttention(s.ports, () => ({ kind: "not_connected", why: "not_set_up", words: "no" }))).notices).toEqual([]);
+    } finally { s.clean(); }
+  });
+
+  test("an answer carries what was shown; a changed matter, a foreign one and a refusal send or change nothing", async () => {
+    const s = await setup();
+    try {
+      const o = await s.make("Institute", "institute"), mine = o.approved!.institution.world_ref;
+      const items = [matter(mine), matter("world:other", { id: "step:x" })];
+      const w = workbench((a) => (a.capability === "institution.attention" ? { items } : {}));
+      const answer = { item: items[0]!.id, choice: "done", digest: "sha256:m1", note: null };
+      await answerMatter(s.ports, w.access, answer);
+      expect(w.asked.at(-1)).toEqual({ capability: "institution.answer", input: { item: items[0]!.id, choice: "done", expectedDigest: "sha256:m1" } });
+      const before = w.asked.filter((a) => a.capability === "institution.answer").length;
+      await expect(answerMatter(s.ports, w.access, { ...answer, digest: "sha256:old" })).rejects.toBeInstanceOf(MatterChanged);
+      await expect(answerMatter(s.ports, w.access, { ...answer, item: "step:x" })).rejects.toThrow(/not yours to answer here/);
+      expect(w.asked.filter((a) => a.capability === "institution.answer")).toHaveLength(before);
+      const refusing = workbench((a) => { if (a.capability === "institution.attention") return { items }; throw new Error('invocation of institution.answer failed: {"kind":"failed","message":"This has changed since it was shown to you. Look again; nothing was changed"}'); });
+      await expect(answerMatter(s.ports, refusing.access, answer)).rejects.toBeInstanceOf(MatterChanged);
+    } finally { s.clean(); }
+  });
+});
+
+describe("standing responsibilities", () => {
+  const duty = (mandateId: string, institutionId: string) => ({ mandateId, institutionId, status: "proposed", state: "proposed", terms: { claims: [] }, episodes: [], overlaps: [], digest: "sha256:t" });
+  async function working_() {
+    const s = await setup(), o = await s.make("Institute", "institute"), mine = o.approved!.institution.world_ref;
+    const w = workbench((a) => (a.capability === "institution.list" ? { institutions: [{ institutionId: "i-1", worldRef: mine, title: "Institute", status: "active" }, { institutionId: "i-2", worldRef: "world:other", title: "Theirs", status: "active" }] } : a.capability === "institution.read" ? working("i-1", mine) : a.capability === "mandate.list" ? { mandates: [duty("m-1", "i-1"), duty("m-9", "i-2")], resources: [{ resource: "reviewers", amount: 2, why: "Two people", used: 1 }] } : {}));
+    return { s, o, w };
+  }
+  const terms = { title: "Watch", direction: "Look at new findings", serves: { kind: "step" as const, name: "draft-finding" }, owner: "Analyst", watches: [{ kind: "repository" as const, everyMinutes: 30 }], done_when: ["A finding is written"], limits: { open: 1, perDay: 5, tokens: 200000 }, claims: [], priority: 0, ends: "2027-03-01T23:59:00Z", workspace: "ws-1", start_now: false };
+
+  test("only this organization's are listed, and proposing sends Workbench's own terms", async () => {
+    const { s, o, w } = await working_();
+    try {
+      const view = await readWork(s.ports, w.access, o.id);
+      expect(view.duties!.map((d) => d.mandateId)).toEqual(["m-1"]);
+      expect(view.teams).toEqual([{ id: "i-1", title: "Institute" }]);
+      await changeWork(s.ports, w.access, { op: "duty", id: o.id, institution: "i-1", terms });
+      expect(w.asked.find((a) => a.capability === "mandate.propose")!.input).toEqual({ institutionId: "i-1", title: "Watch", direction: "Look at new findings", serves: terms.serves, owner: "Analyst", watches: terms.watches, doneWhen: terms.done_when, facts: {}, workspaceId: "ws-1", startNow: false, limits: terms.limits, failuresBeforePause: 2, claims: [], priority: 0, expiresAt: "2027-03-01T23:59:00.000Z" });
+    } finally { s.clean(); }
+  });
+
+  test("starting and allowing more wait for the person; what is not this copy's is refused", async () => {
+    const { s, o, w } = await working_();
+    try {
+      const writes = () => w.asked.map((a) => a.capability).filter((c) => /^(mandate\.(propose|activate|manage)|resource\.set|institution\.(rebind|propose))$/.test(c));
+      for (const body of [{ op: "start_duty", duty: "m-9", digest: "sha256:t", alongside: false }, { op: "manage_duty", duty: "m-9", action: "end" }])
+        await expect(changeWork(s.ports, w.access, { id: o.id, institution: "i-1", ...body })).rejects.toThrow(/no such standing responsibility/);
+      await expect(changeWork(s.ports, w.access, { op: "manage_duty", id: o.id, institution: "i-2", duty: "m-9", action: "end" })).rejects.toThrow(/no such working copy/);
+      await expect(changeWork(s.ports, w.access, { op: "rebind", id: o.id, institution: "i-1", expected_revision: 1, binding: { role: "Analyst", substrate: "institution", participant: "i-2", instructions: "", reason: "" } })).rejects.toThrow(/running teams/);
+      s.deny();
+      await expect(changeWork(s.ports, w.access, { op: "start_duty", id: o.id, institution: "i-1", duty: "m-1", digest: "sha256:t", alongside: false })).rejects.toThrow(/Waiting for you/);
+      expect(s.confirmed.at(-1)).toEqual({ operation: "horizon.organization.duty", params: { organization: o.id, institution: "i-1", duty: "m-1", digest: "sha256:t", alongside: "false" } });
+      await expect(changeWork(s.ports, w.access, { op: "resource", id: o.id, institution: "i-1", resource: "reviewers", amount: 3, why: "More" })).rejects.toThrow(/Waiting for you/);
+      expect(writes()).toEqual([]);
+      await changeWork(s.ports, w.access, { op: "resource", id: o.id, institution: "i-1", resource: "reviewers", amount: 1, why: "Fewer" });
+      expect(writes()).toEqual(["resource.set"]);
+    } finally { s.clean(); }
+  });
+});
+
+describe("teams on other machines, and all teams at once", () => {
+  const host = { participant: "cell:cell_b", cellId: "cell_b", name: "The plant", institution: "Supplier", url: "https://plant.example", expiresAt: "2027-01-01T00:00:00Z", status: "active" };
+  const bench = (worlds: readonly string[], hosts: readonly object[] = [host]) => workbench((a) => {
+    if (a.capability === "institution.list") return { institutions: worlds.map((worldRef, n) => ({ institutionId: `i-${n + 1}`, title: "Institute", worldRef, status: "active" })) };
+    if (a.capability === "institution.read") return working("i-1", worlds[0]!);
+    if (a.capability === "mandate.list") return { mandates: [], resources: [] };
+    if (a.capability === "cell.list") return { mayAskUs: [], weMayAsk: hosts };
+    return a.capability === "cell.invite" ? { id: "g-1", code: "the-code" } : {};
+  });
+  const invite = { op: "invite", team: "i-1", name: "The shop", url: "https://here.example", folder: "w-1", open: 1, per_day: 5, days: 30 };
+  test("an invitation is for one's own running team and waits for the code; without it nothing is sent", async () => {
+    const s = await setup();
+    try {
+      const o = await s.make("Institute", "institute"), w = bench([o.approved!.institution.world_ref, "world:else@sha256:0"]);
+      await expect(changeTogether(s.ports, w.access, { ...invite, team: "i-2" })).rejects.toThrow("Choose one of your running teams");
+      const got = (await changeTogether(s.ports, w.access, invite)) as { code: string; cells: CellsView };
+      expect(got.code).toBe("the-code");
+      expect(got.cells.teams).toEqual([{ id: "i-1", title: "Institute" }]);
+      expect(s.confirmed.at(-1)).toMatchObject({ operation: "horizon.organization.invite", params: { institution: "i-1", name: "The shop", open: "1", per_day: "5" } });
+      expect(w.asked.find((a) => a.capability === "cell.invite")!.input).toMatchObject({ institutionId: "i-1", workspaceId: "w-1", limits: { open: 1, perDay: 5 } });
+      s.deny();
+      const before = w.asked.filter((a) => a.capability === "cell.invite").length;
+      await expect(changeTogether(s.ports, w.access, invite)).rejects.toThrow("confirm at your terminal");
+      expect(w.asked.filter((a) => a.capability === "cell.invite").length).toBe(before);
+    } finally { s.clean(); }
+  });
+  test("a team on another machine can hold a role while it lets us ask, and not after", async () => {
+    const s = await setup();
+    try {
+      const o = await s.make("Institute", "institute"), world = o.approved!.institution.world_ref, bindings = [{ ...holder("Analyst", "cell:cell_b"), substrate: "institution" }];
+      await changeWork(s.ports, bench([world]).access, { op: "propose", id: o.id, bindings });
+      for (const hosts of [[], [{ ...host, status: "withdrawn" }]]) {
+        const w = bench([world], hosts);
+        await expect(changeWork(s.ports, w.access, { op: "propose", id: o.id, bindings })).rejects.toThrow("Choose another of your running teams");
+        expect(wrote(w.asked)).toEqual([]);
+      }
+    } finally { s.clean(); }
+  });
+  test("a simpler way is looked for in the cases Workbench has, not in any the page sends", async () => {
+    const s = await setup();
+    try {
+      const o = await s.make("Institute", "institute"), w = bench([o.approved!.institution.world_ref]);
+      await expect(changeWork(s.ports, w.access, { op: "improve", id: o.id, institution: "i-1", expected_rev: o.rev, cases: [] })).rejects.toThrow("could not be read");
+      const got = (await changeWork(s.ports, w.access, { op: "improve", id: o.id, institution: "i-1", expected_rev: o.rev })) as { organization: OrganizationView };
+      expect(got.organization.improvements?.at(-1)).toMatchObject({ plan: null, branch: null });
     } finally { s.clean(); }
   });
 });

@@ -482,6 +482,24 @@ operations:
         cases. Only institutions made from that organization can be reached. Starting one waits for the
         code on the terminal, which names the exact holders. Workbench judges the holders and every
         decision again. It is refused to an agent on the page and while presenting.
+    - id: horizon.organization.together
+      binding: verified
+      routes: ["POST /desk/organization/together"]
+      params_schema: params.horizon_organization_together
+      note: >-
+        The caller asks which of their own running teams could do what they want, and says which other
+        machines may give a team work or be given work. Drafting starts nothing. An invitation, which lets
+        another machine start work here, waits for the code on the terminal. Workbench holds the keys and
+        judges every request that arrives. It is refused to an agent on the page and while presenting.
+    - id: horizon.institution.answer
+      binding: verified
+      routes: ["POST /desk/decide"]
+      params_schema: params.horizon_institution_answer
+      note: >-
+        The person answers one matter their working organization waits on, from the version they were
+        shown. Only institutions made from their own approved organizations can be answered, and
+        Workbench refuses a version that has changed. An answer that lets a standing responsibility do
+        more on its own also waits for the code on the terminal. The phone is not offered it.
     - id: horizon.claim.check
       binding: verified
       routes: ["POST /desk/claims"]
@@ -1264,6 +1282,8 @@ dispatch:
       - { resolved: case_task, action: accept, operation: case.task.decide }
       - { resolved: case_task, action: reject, operation: case.task.decide }
       - { resolved: human_step, action: accept, operation: case.task.complete }
+      - { resolved: organization, action: accept, operation: horizon.institution.answer }
+      - { resolved: organization, action: reject, operation: horizon.institution.answer }
       - { resolved: acceptance_observe, action: accept, operation: horizon.settlement.observe }
       - { resolved: acceptance_rule, action: accept, operation: horizon.settlement.rule }
     unknown_action: PX
@@ -1702,6 +1722,16 @@ live_enforcement:
       caller_path: human_session
       enforced_today: true
       enforced_by: "The paired desk session cookie; the approved organization is the caller's own, starting waits for the code on the terminal, and Workbench accepts the change only from a person."
+      missing: []
+    - id: horizon.organization.together
+      caller_path: human_session
+      enforced_today: true
+      enforced_by: "The paired desk session cookie; only the caller's own running teams are offered or can be opened to another machine, and an invitation waits for the code on the terminal."
+      missing: []
+    - id: horizon.institution.answer
+      caller_path: human_session
+      enforced_today: true
+      enforced_by: "The paired desk session cookie; the matter is looked up again and must belong to the caller's own approved organization, at the version shown."
       missing: []
     - id: horizon.claim.check
       caller_path: human_session

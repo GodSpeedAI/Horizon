@@ -154,7 +154,7 @@ export interface CaseApprovalRow {
   readonly expired: boolean;
   readonly digest: RecordPin | null;
 }
-export type CardKind = "escalation" | "case_task" | "acceptance" | "human_step" | "lesson" | "app_proposal";
+export type CardKind = "escalation" | "case_task" | "acceptance" | "human_step" | "lesson" | "app_proposal" | "organization";
 export interface DecisionCardData {
   readonly id: string;
   readonly kind: CardKind;
@@ -173,8 +173,19 @@ export interface DecisionCardData {
   readonly reason_for_accept: boolean;
   /** What the agent given this step is doing, when one was. */
   readonly agent?: AgentRunView;
+  /** A matter from the person's working organization: what each choice leads to, what is advised, and the work behind it. */
+  readonly organization?: OrganizationMatter;
+}
+export interface OrganizationMatter {
+  /** In the order of the card's accept and reject. */
+  readonly choices: readonly { readonly id: string; readonly label: string; readonly then: string }[];
+  /** Null when nothing checked gives a reason to advise anything. */
+  readonly recommend: { readonly label: string; readonly because: string } | null;
+  readonly evidence: readonly { readonly step: string; readonly by: string; readonly verdict: string | null; readonly output: string; readonly assignmentId: string | null }[];
 }
 export interface DecideState {
+  /** Set when the working organization could not be asked: an empty list then does not mean nothing is waiting. */
+  readonly unasked?: boolean;
   /** Problems reaching the parts that list decisions. A notice waits here; it is never a card. */
   readonly notices: readonly string[];
   /** Waiting, oldest first, then held. */

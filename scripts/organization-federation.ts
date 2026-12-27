@@ -1,0 +1,329 @@
+#!/usr/bin/env bun
+/**
+ * GodSpeed AI, four teams under one person, at work on two machines.
+ *
+ *   bun run organization:federation <Workbench checkout> [--out DIR] [--model URL --model-id ID]
+ *
+ * Starts a real Horizon, a real browser and two real Workbenches, each its own process with its own data, keys and people.
+ * The charters are in examples/organizations/godspeed-ai. The script plays the people: it approves, types codes and
+ * answers what Needs You asks. Everything else is what the products do. With `--model`, Experts are answered by that
+ * OpenAI-compatible route; without it, the journeys that need an Expert are left out and said to be.
+ */
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statfsSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { chromium, type Page } from "playwright-core";
+import type { DirectionPlan } from "../src/capabilities/organization-direction.ts";
+import type { OrganizationView } from "../src/capabilities/organization.ts";
+import type { AttentionItem, WorkingInstitution, WorkView } from "../src/capabilities/organization-work.ts";
+import { horizonDocument, writeConfig } from "../test/support/config.ts";
+import { binary } from "../test/support/desk-browser.ts";
+import { buildDesk } from "./build-desk.ts";
+
+const option = (name: string): string | undefined => { const n = process.argv.indexOf(`--${name}`); return n < 0 ? undefined : process.argv[n + 1]; };
+const [checkout] = process.argv.slice(2);
+if (!checkout || checkout.startsWith("--")) { console.error("usage: bun run organization:federation <Workbench checkout> [--out DIR] [--model URL --model-id ID]"); process.exit(2); }
+const ROOT = join(import.meta.dir, ".."), CHARTERS = join(ROOT, "examples/organizations/godspeed-ai"), WORKBENCH = resolve(checkout), OUT = resolve(option("out") ?? join(ROOT, "tmp/organization-federation")), MODEL = option("model"), MODEL_ID = option("model-id") ?? "";
+const DOMAINFORGE = process.env.HORIZON_DOMAINFORGE_BIN || "domainforge";
+for (const [ok, what] of [[binary, "Chromium"], [Bun.which("script"), "the `script` command"], [spawnSync(DOMAINFORGE, ["project", "--help"], { encoding: "utf8" }).stdout?.includes("institution"), "a DomainForge that reads organizations (set HORIZON_DOMAINFORGE_BIN)"]] as const)
+  if (!ok) { console.error(`This needs ${what}.`); process.exit(2); }
+mkdirSync(OUT, { recursive: true });
+
+type Any = Record<string, any>;
+const report: string[] = [], result: Any = {}, began = Date.now();
+const tell = (line: string): void => { report.push(line); console.log(line); };
+const part = (title: string): void => tell(`\n## ${title}\n`);
+function must(ok: unknown, what: string): asserts ok { if (!ok) throw new Error(`Not as it should be: ${what}`); }
+
+const root = mkdtempSync(join(tmpdir(), "organization-federation-"));
+for (const key of Object.keys(process.env)) if (/^(COGNATE_|SEA_FORGE_|XDG_)/.test(key)) delete process.env[key];
+for (const kind of ["DATA", "STATE", "CONFIG", "CACHE"]) process.env[`XDG_${kind}_HOME`] = join(root, `xdg-${kind.toLowerCase()}`);
+const { LOCAL_OPERATOR } = await import(join(WORKBENCH, "src/server.ts"));
+const { createClient } = await import(join(WORKBENCH, "node_modules/@godspeedai/cognate-client/src/index.ts"));
+const { createRemoteRuntimeService } = await import(join(WORKBENCH, "node_modules/@godspeedai/cognate-protocol-connect/src/index.ts"));
+const { connectTransport } = await import(join(WORKBENCH, "node_modules/@godspeedai/cognate-protocol-connect-bun/src/index.ts"));
+/** Four free ports, all held until the last is known, so that no two are the same. */
+const held = Array.from({ length: 4 }, () => Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() })), ports = held.map((s) => s.port!);
+for (const s of held) s.stop(true);
+
+/** Every model call, seen on its way: who asked, and how long the answer took. */
+const calls: { at: number; ms: number; coordinating: boolean; ok: boolean }[] = [];
+const counter = MODEL ? Bun.serve({ port: 0, hostname: "127.0.0.1", idleTimeout: 255, async fetch(request) {
+  const url = new URL(request.url), body = request.method === "POST" ? await request.text() : undefined, at = Date.now();
+  const answer = await fetch(`${MODEL}${url.pathname.replace(/^\/v1/, "")}`, { method: request.method, headers: { "content-type": "application/json" }, ...(body ? { body } : {}) });
+  const said = await answer.arrayBuffer();
+  if (body) calls.push({ at, ms: Date.now() - at, coordinating: body.includes('"team_delegate"'), ok: answer.ok });
+  return new Response(said, { status: answer.status, headers: { "content-type": answer.headers.get("content-type") ?? "application/json" } });
+} }) : null;
+
+/** One Workbench in a process of its own, which can be killed without warning and started again on what it had stored. */
+class Cell {
+  readonly port = ports.pop()!; readonly door = ports.pop()!; private child?: ReturnType<typeof Bun.spawn>; private token = "";
+  readonly client: { invoke(capability: string, input: unknown): Promise<unknown> }; folder = "";
+  constructor(readonly name: string) {
+    mkdirSync(join(root, name, "work"), { recursive: true });
+    this.client = createClient({ service: createRemoteRuntimeService(connectTransport(this.url), () => this.token), caller: LOCAL_OPERATOR });
+  }
+  get url(): string { return `http://127.0.0.1:${this.port}`; }
+  async start(): Promise<void> {
+    const code = `const { startServer } = await import(${JSON.stringify(join(WORKBENCH, "src/server.ts"))}); const app = await startServer({ home: ${JSON.stringify(join(root, this.name, "home"))}, port: ${this.port}, cellPort: ${this.door}, devAuth: true }); console.log("READY " + app.operatorSessionToken);`;
+    mkdirSync(join(root, this.name, "home"), { recursive: true });
+    this.child = Bun.spawn(["bun", "-e", code], { cwd: WORKBENCH, stdout: "pipe", stderr: Bun.file(join(OUT, `${this.name}.log`)), env: { ...process.env, ...Object.fromEntries(["DATA", "STATE", "CONFIG", "CACHE"].map((k) => [`XDG_${k}_HOME`, join(root, this.name, `xdg-${k.toLowerCase()}`)])) } });
+    const text = new TextDecoder(); let said = "";
+    for await (const chunk of this.child.stdout as ReadableStream<Uint8Array>) { said += text.decode(chunk); const m = /READY (\S+)/.exec(said); if (m) { this.token = m[1]!; break; } }
+    must(this.token, `${this.name} did not start`);
+  }
+  async kill(): Promise<void> { this.child?.kill(9); await this.child?.exited; }
+  go = async (capability: string, input: unknown = {}): Promise<Any> => (await this.client.invoke(capability, input)) as Any;
+  async prepare(): Promise<void> {
+    ({ workspaceId: this.folder } = (await this.go("workspace.select", { path: join(root, this.name, "work") })) as { workspaceId: string });
+    if (counter) await this.go("model.configure", { providerId: "journey", baseURL: `http://127.0.0.1:${counter.port}/v1`, protocol: "openai-compatible", model: MODEL_ID, apiKey: "" });
+  }
+  items = async (): Promise<readonly AttentionItem[]> => (await this.go("institution.attention")).items as AttentionItem[];
+  answer = (i: AttentionItem, choice: string, note = "") => this.go("institution.answer", { item: i.id, choice, expectedDigest: i.digest, ...(note ? { note } : {}) });
+}
+const until = async <T>(what: string, look: () => Promise<T | null | undefined | false>, ms = 60_000, every = 400): Promise<T> => { let last = ""; for (const end = Date.now() + ms; Date.now() < end; await Bun.sleep(every)) { try { const got = await look(); if (got) return got; } catch (e) { last = String(e).slice(0, 300); } } throw new Error(`it never came to this: ${what}${last ? ` (${last})` : ""}`); };
+
+const hq = new Cell("headquarters"), lab = new Cell("research-lab");
+let horizon: ReturnType<typeof Bun.spawn> | undefined, browser: Awaited<ReturnType<typeof chromium.launch>> | undefined, failed = true;
+try {
+  // The desk as it is in this checkout, not as it was last built.
+  await buildDesk();
+  await Promise.all([hq.start(), lab.start()]);
+  await Promise.all([hq.prepare(), lab.prepare()]);
+  await hq.go("identity.connectHorizon");
+  const config = await writeConfig(join(root, "horizon.toml"), { ...horizonDocument({ storePath: join(root, "horizon.sqlite"), secretPath: join(root, "launch.secret") }), server: { port: 0, bind_host: "127.0.0.1" }, workshop: { url: hq.url, key_path: join(root, "headquarters/secrets/workbench.key") } });
+  const screen = Bun.spawn(["script", "-qfec", "bun run src/main.ts", "/dev/null"], { cwd: ROOT, stdin: "pipe", stdout: "pipe", stderr: "pipe", env: { ...process.env, HORIZON_CONFIG: config, HORIZON_SETUP: "", HORIZON_TERMINAL_SOCKET: "", HORIZON_SECRET_FILE: join(root, "launch.secret"), HORIZON_AGENT_KEY_FILE: join(root, "agent.key") } });
+  horizon = screen;
+  let printed = "";
+  void (async () => { const text = new TextDecoder(); for await (const chunk of screen.stdout) printed += text.decode(chunk).replaceAll("\r", ""); })();
+  const shown = (what: RegExp, from = 0): Promise<string> => until(`Horizon's terminal shows ${what}`, async () => { const m = what.exec(printed.slice(from)); return m ? m[1] ?? m[0] : null; }, 60_000, 50);
+  const url = await shown(/listening on (http:\S+)/);
+  browser = await chromium.launch({ executablePath: binary!, headless: true });
+  const page: Page = await browser.newPage({ viewport: { width: 1500, height: 1100 } });
+  page.setDefaultTimeout(30_000);
+  await page.goto(new URL("desk", url).href);
+  await page.locator("#pairing-code, .desk").first().waitFor();
+  if (await page.locator("#pairing-code").isVisible()) { await page.locator("#pairing-code").fill(await shown(/\b([2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4})\b/)); await page.locator("#pairing-code").press("Enter"); }
+  await page.locator(".desk").waitFor();
+
+  type Reply = { readonly ok: boolean; readonly message?: string; readonly organization?: OrganizationView; readonly work?: WorkView } & Any;
+  const post = (place: string, body: Any): Promise<Reply> => page.evaluate(async ([to, what]) => (await (await fetch(`/desk/organization${to}`, { method: "POST", headers: { "content-type": "application/json" }, body: what })).json()) as Reply, [place, JSON.stringify(body)] as const);
+  const taken = async (sent: Promise<Reply>, what: string): Promise<Reply> => { const r = await sent; must(r.ok, `${what}: ${r.message}`); return r; };
+  const typeCode = async (from: number): Promise<void> => { const code = await shown(/Code: (\d{6})/, from), at = printed.length; screen.stdin.write(`${code}\n`); screen.stdin.flush(); await shown(/Confirmed\./, at); };
+  /** Refused until the code shown on Horizon's own terminal is typed there. */
+  const approving = async (send: () => Promise<Reply>, what: string): Promise<Reply> => { const from = printed.length, first = await send(); must(!first.ok && /onfirm/.test(first.message ?? ""), `${what} went through without a code: ${first.message ?? "ok"}`); await typeCode(from); return taken(send(), what); };
+  const workOf = async (id: string): Promise<WorkView> => page.evaluate(async (q) => (await (await fetch(`/desk/organization/work?id=${q}`)).json()) as WorkView, id);
+  const picture = async (name: string): Promise<void> => { await page.waitForTimeout(500); await page.screenshot({ path: join(OUT, `${name}.png`), fullPage: true }); };
+  const visit = async (view: string): Promise<void> => { await page.reload(); await page.locator(".desk").waitFor(); await page.locator(`[data-view="${view}"]`).click(); };
+  let clicks = 0;
+  /** Answers one matter as a person does: open Needs You, read the card, choose, look at the preview, confirm. */
+  /** Answers the first card of this organization. Its name is on its own line of the card; other words may be on every card. */
+  const answerOnScreen = async (organization: string, choice: "accept" | "reject", name?: string): Promise<void> => {
+    await visit("decide");
+    const card = page.locator('[data-kind="organization"]').filter({ has: page.getByText(`Organization: ${organization}`, { exact: true }) }).first();
+    await card.waitFor();
+    if (name) await picture(name);
+    const id = await card.getAttribute("data-card-id");
+    await card.locator(`[data-choice="${choice}"]`).click();
+    await page.locator("[data-confirm]").click(); clicks++;
+    await page.locator(`[data-card-id="${id}"]`).waitFor({ state: "detached" });
+  };
+
+  tell("# GodSpeed AI at work on two machines\n\nThe teams and their charters are GodSpeed AI's own. A script played the people. Both Workbenches ran on this computer as separate processes with separate data and keys, and spoke to each other only through their cell doors.");
+
+  part("Four teams are read from their charters and approved");
+  const PERSON = "Sam", org: Record<string, OrganizationView> = {}, running: Record<string, string> = {};
+  const facts = (instructions: string) => ({ substrate: "program", participant: "facts.present", instructions }), expert = (participant: string, instructions = "Answer in at most six short sentences.") => ({ substrate: "expert", participant, instructions }), person = (participant = PERSON) => ({ substrate: "person", participant, instructions: "" });
+  const approveModel = async (name: string): Promise<void> => {
+    const text = readFileSync(join(CHARTERS, `${name}.md`), "utf8");
+    const o = (await taken(post("", { op: "create", title: `GodSpeed AI ${name}`, namespace: `godspeed-${name}`, origin: "existing", synthetic: false, documents: [{ id: name.toUpperCase(), title: `${name}.md`, text }] }), `create ${name}`)).organization!;
+    must(o.draft.compiled.state === "compiled" && o.draft.state === "ready", `${name} is not ready: ${JSON.stringify(o.questions.filter((q) => q.blocks).map((q) => q.words))}`);
+    const { world_ref } = o.draft.compiled.institution;
+    org[name] = (await approving(() => post("", { id: o.id, expected_rev: o.rev, op: "approve", world_ref }), `approve ${name}`)).organization!;
+  };
+  const put = async (name: string, holders: Record<string, Any>): Promise<string> => {
+    const o = org[name]!, bindings = o.approved!.institution.roles.map((r) => { const h = holders[r.name]; must(h, `nobody for ${r.name} of ${name}`); return { role: r.name, reason: "", ...h }; });
+    const now = (await taken(post("/work", { op: "propose", id: o.id, bindings }), `propose ${name}`)).work!.institutions.find((i) => i.institution.status === "proposed")!;
+    must(now.plan.canActivate, `${name} cannot start: ${now.plan.blockers.join("; ")}`);
+    await approving(() => post("/work", { op: "activate", id: o.id, institution: now.institution.institutionId, digest: now.institution.digest }), `start ${name}`);
+    return (running[name] = now.institution.institutionId);
+  };
+  for (const name of ["operations", "improvement", "product", "research"]) await approveModel(name);
+  tell(`${Object.values(org).map((o) => `- ${o.title}: ${o.approved!.institution.interactions.length} steps, \`${o.approved!.institution.world_ref}\``).join("\n")}\n\nEach was approved with a code typed in Horizon's own terminal.`);
+
+  part("The second machine lets headquarters ask its research team");
+  const theirs = org.research!.approved!.institution;
+  const proposed = await lab.go("institution.propose", { title: "Research lab", manifest: theirs, bindings: [{ role: "ResearchAnalyst", ...(MODEL ? expert("Ada") : facts("topic")), reason: "" }, { role: "Skeptic", ...(MODEL ? expert("Bram") : { substrate: "program", participant: "facts.compare", instructions: "size >= 0" }), reason: "" }, { role: "ResearchSteward", ...person("Lena"), reason: "" }] });
+  await lab.go("institution.activate", { institutionId: proposed.institutionId, expectedDigest: proposed.digest });
+  const { code, id: guest } = await lab.go("cell.invite", { institutionId: proposed.institutionId, name: "GodSpeed AI headquarters", url: `http://127.0.0.1:${lab.door}`, workspaceId: lab.folder, limits: { open: 3, perDay: 20 }, expiresAt: new Date(Date.now() + 86_400_000).toISOString() });
+  await visit("organization");
+  await put("operations", { OperationsAnalyst: facts("used_percent, severity"), OperationsChecker: person(), ClosingGate: { substrate: "program", participant: "facts.compare", instructions: "used_percent <= 100" }, Founder: person() });
+  await page.reload(); await page.locator(".desk").waitFor(); await page.locator('[data-view="organization"]').click();
+  await taken(post("/together", { op: "cells" }), "asking for the other machines");
+  await page.getByText("Teams on other machines").click();
+  await page.getByRole("button", { name: "Use a code you were given" }).click();
+  await page.getByLabel("The code").fill(code as string); await page.getByLabel("What they should call you").fill("Headquarters");
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await page.getByText("Connected. You can now let that team hold a role.").waitFor();
+  await picture("1-other-machines");
+  const { hosts } = (await taken(post("/together", { op: "cells" }), "cells")).cells, host = hosts[0].participant as string;
+  must(hosts.length === 1, "joining once made more than one connection");
+  tell("Joined on Horizon's screen with a code from the other machine.");
+
+  await put("improvement", { OperationsPartner: { substrate: "institution", participant: running.operations!, instructions: "" }, ImprovementAnalyst: MODEL ? expert("Iris") : facts("severity"), ImprovementReviewer: MODEL ? expert("Jonas") : { substrate: "program", participant: "facts.compare", instructions: "used_percent >= 0" }, Founder: person() });
+  await put("product", { ResearchPartner: { substrate: "institution", participant: host, instructions: "" }, ProductEngineer: MODEL ? expert("Pia") : facts("topic"), ProductReviewer: MODEL ? expert("Rolf") : { substrate: "program", participant: "facts.compare", instructions: "size >= 0" }, ProductSteward: person() });
+  tell("Operations measures with fixed checks and Sam verifies. Improvement gives its first step to Operations, on the same machine. Product gives its first step to the research lab, on the other one.");
+
+  part("Standing responsibilities");
+  const duty = async (name: string, title: string, serves: Any, owner: string, direction: string, watches: Any[], done_when: string[], limits: Any, claims: Any[] = []): Promise<string> => {
+    const w = (await taken(post("/work", { op: "duty", id: org[name]!.id, institution: running[name], terms: { title, direction, serves, owner, watches, done_when, limits, claims, priority: 5, ends: new Date(Date.now() + 7 * 86_400_000).toISOString(), workspace: hq.folder, start_now: false } }), title)).work!;
+    const d = w.duties!.find((x) => x.terms.title === title && x.status === "proposed")!;
+    await approving(() => post("/work", { op: "start_duty", id: org[name]!.id, institution: running[name], duty: d.mandateId, digest: d.digest, alongside: false }), `start ${title}`);
+    return d.mandateId;
+  };
+  const heard = (type: string) => [{ kind: "event", source: "this-computer", type, when: null }, { kind: "calendar", recurrence: { kind: "daily", time: "04:00", timezone: "UTC" } }];
+  const measureOf = (name: string): Any => { const m = org[name]!.approved!.institution.measures?.[0]; return m ? { kind: "measure", name: m.name } : { kind: "step", name: org[name]!.approved!.institution.interactions[0]!.id }; };
+  const watching = await duty("operations", "Keep the disk from filling up", measureOf("operations"), "Founder", "Look at every reported measurement and close it, or bring it to a person.", heard("disk.measured"), ["The measured share is written down", "Somebody checked it"], { open: 5, perDay: 200, tokens: 1_000_000 });
+  await duty("improvement", "Keep the cost of running down", measureOf("improvement"), "Founder", "When a cost is reported, propose the smallest simplification that would lower it.", heard("cost.reported"), ["One simplification is written down with what it could let through"], { open: 1, perDay: 5, tokens: 1_000_000 });
+  const same = (await taken(post("/work", { op: "duty", id: org.operations!.id, institution: running.operations, terms: { title: "Watch the disk as well", direction: "Same", serves: measureOf("operations"), owner: "Founder", watches: heard("disk.measured"), done_when: ["Seen"], limits: { open: 1, perDay: 1, tokens: 1000 }, claims: [], priority: 5, ends: new Date(Date.now() + 86_400_000).toISOString(), workspace: hq.folder, start_now: false } }), "a second")).work!.duties!.find((d) => d.terms.title === "Watch the disk as well")!;
+  must(same.overlaps.length > 0, "a duty for the same purpose was not noticed");
+  await taken(post("/work", { op: "manage_duty", id: org.operations!.id, institution: running.operations, duty: same.mandateId, action: "end" }), "end the second");
+  const dormant = (await workOf(org.operations!.id)).duties!.find((d) => d.mandateId === watching)!;
+  must(dormant.state === "dormant" && dormant.used === 0, `it is not dormant: ${dormant.state}`);
+  tell(`Two were started, each with a code. A third for the same purpose was noticed before it could start: “${same.overlaps[0]!.title}” serves it already (${same.overlaps[0]!.same}). With nothing to do they are dormant and have used ${dormant.used} tokens.`);
+
+  part("B. Persistent work: asleep, woken by an event, settled, asleep again");
+  const disk = statfsSync(ROOT), used = Math.round(100 * (1 - Number(disk.bavail) / Number(disk.blocks)));
+  const observe = (type: string, eventId: string, f: Any) => hq.go("mandate.observe", { source: "this-computer", type, eventId, facts: f });
+  const operationsCases = async (): Promise<WorkingInstitution["cases"]> => (await workOf(org.operations!.id)).institutions.find((i) => i.institution.institutionId === running.operations)!.cases;
+  await observe("disk.measured", "disk-real", { used_percent: used, severity: used > 90 ? "high" : "low" });
+  await observe("disk.measured", "disk-real", { used_percent: used, severity: used > 90 ? "high" : "low" });
+  await until("the measurement waits for Sam", async () => (await hq.items()).length === 1);
+  await answerOnScreen(org.operations!.title, "accept", "2-needs-you");
+  await until("the case is settled", async () => (await operationsCases()).some((c) => c.status === "done"));
+  must((await operationsCases()).length === 1, "the same event was worked twice");
+  await until("it sleeps again", async () => (await workOf(org.operations!.id)).duties!.find((d) => d.mandateId === watching)!.state === "dormant");
+  tell(`This computer's own disk was measured (${used}% used) and reported twice. One case was opened, Sam verified it in Needs You, a fixed gate settled it, and the responsibility went back to sleep.`);
+
+  part("F. The organization is improved from its own records");
+  const settleAll = async (n: number, prefix: string): Promise<{ asked: number; went_on: number; ms: number }> => {
+    const t0 = Date.now(); let asked = 0, went_on = 0;
+    for (let k = 0; k < n; k++) { const high = k % 4 === 3, percent = high ? 95 + (k % 5) : 40 + k; await observe("disk.measured", `${prefix}-${k}`, { used_percent: percent, severity: high ? "high" : "low" }); }
+    await until(`${n} cases have ended`, async () => {
+      for (const i of await hq.items()) {
+        if (i.institution !== org.operations!.title) continue;
+        if (i.kind === "stopped") { await hq.answer(i, "close"); continue; }
+        // Two refusals in a row pause the responsibility until a person says to go on.
+        if (i.kind === "paused") { await hq.answer(i, "resume"); went_on++; continue; }
+        // The person refuses the readings of 96 in 100, which need somebody to act and not a signature.
+        const c = (await operationsCases()).find((x) => x.caseId === i.caseId);
+        if (!c) continue;
+        await hq.answer(i, Number(c.facts.used_percent) >= 95 ? "fails" : "holds", "Checked"); asked++;
+      }
+      const d = (await workOf(org.operations!.id)).duties!.find((x) => x.status === "active" && x.terms.title.startsWith("Keep the disk"));
+      // The last reading is refused too, and its case stays with the person until they close it.
+      return d !== undefined && d.waiting === 0 && d.state === "dormant" && !(await hq.items()).some((i) => i.institution === org.operations!.title);
+    }, 170_000, 250);
+    return { asked, went_on, ms: Date.now() - t0 };
+  };
+  const first = await settleAll(40, "made-up");
+  let ops = org.operations!;
+  ops = org.operations = (await taken(post("/work", { op: "improve", id: ops.id, institution: running.operations, expected_rev: ops.rev }), "improve")).organization!;
+  const found = ops.improvements!.at(-1)!;
+  must(found.plan && found.verdict === "better" && found.branch, `no better arrangement was found: ${found.words} (${found.verdict})`);
+  const branch = ops.branches.find((b) => b.id === found.branch)!, held = found.evaluation!.held_out;
+  await page.reload(); await page.locator(".desk").waitFor(); await page.locator('[data-view="organization"]').click();
+  await page.getByRole("button", { name: /GodSpeed AI operations/ }).first().click(); await page.getByRole("tab", { name: "Alternatives" }).click(); await page.locator(".org-tested").waitFor(); await picture("3-tested-improvement");
+  ops = org.operations = (await approving(() => post("", { id: ops.id, expected_rev: ops.rev, op: "adopt", branch: branch.id, world_ref: branch.institution.world_ref }), "adopt")).organization!;
+  // The old working copy stops taking new work; the new one takes the responsibility over. Each start is approved again.
+  const retired = running.operations!;
+  await put("operations", { OperationsAnalyst: facts("used_percent, severity"), OperationsChecker: person(), ClosingGate: { substrate: "program", participant: "facts.compare", instructions: "used_percent <= 100" }, Founder: person() });
+  const imp = (await workOf(org.improvement!.id)).institutions.find((i) => i.institution.institutionId === running.improvement)!;
+  await taken(post("/work", { op: "rebind", id: org.improvement!.id, institution: running.improvement, expected_revision: imp.institution.revision, binding: { role: "OperationsPartner", substrate: "institution", participant: running.operations, instructions: "", reason: "" } }), "rebind");
+  await taken(post("/work", { op: "retire", id: ops.id, institution: retired }), "retire the first copy");
+  await duty("operations", "Keep the disk from filling up", measureOf("operations"), "Founder", "Look at every reported measurement and close it, or bring it to a person.", heard("disk.measured"), ["The measured share is written down", "It was checked when it matters"], { open: 5, perDay: 200, tokens: 1_000_000 });
+  const second = await settleAll(40, "made-up-after");
+  must(first.asked === 40 && second.asked === 10, `every reading should reach Sam before, and the ten severe ones after: ${first.asked}, ${second.asked}`);
+  must(second.asked < first.asked, `the person was asked as often as before: ${first.asked}, then ${second.asked}`);
+  Object.assign(result, { improvement: { noticed: found.words, condition: found.plan.finding.condition, held_out: held, asked_before: first.asked, asked_after: second.asked, went_on_before: first.went_on, went_on_after: second.went_on, ms_before: first.ms, ms_after: second.ms, cases_each: 40, limits: found.limits } });
+  tell(`Horizon noticed: “${found.words}” It drew the change from ${found.plan.split.found.length} cases and tested it on ${held.cases} others: ${held.person_steps} requests to a person before, ${held.still_asked} with it, ${held.missed_stops} of ${held.stops} refusals missed. Sam adopted it as version ${ops.approved!.version} with a code.\n\nThe same 40 invented measurements, before and after: Sam was asked **${first.asked}** times, then **${second.asked}**. Each time two refusals in a row had paused the responsibility, Sam also said to go on (${first.went_on} times, then ${second.went_on}). Every refusal was still asked for.`);
+
+  if (!MODEL) tell("\nThe Experts' work in A, C, D and E was left out: no model was given. Fixed checks stood in for them.");
+  part(MODEL ? "A. One person says what they want" : "A. One person gives a team a case");
+  let given = "Make the desk's organization page open faster: say what the likely cause is and the smallest change worth trying.";
+  if (MODEL) {
+    await visit("organization");
+    await page.getByLabel("Say it in your own words").fill("The organization page of Horizon feels slow to open when there are many teams. I want to know why, and I want one small change proposed for it.");
+    const t0 = Date.now(), read = page.waitForResponse((r) => r.url().endsWith("/desk/organization/together") && (r.request().postData() ?? "").includes('"op":"read"'), { timeout: 200_000 });
+    await page.getByRole("button", { name: "Find who could do it" }).click();
+    const got = await read, { plan } = (await got.json()) as { plan?: DirectionPlan };
+    result.draft = JSON.parse(got.request().postData() ?? "{}").answer;
+    if (!plan) tell("The model's plan could not be read, and the page said so. Nothing was started; the team is given its case by hand.");
+    await picture("4-direction");
+    result.direction = { ms: Date.now() - t0, plan };
+    const mine = plan?.parts.findIndex((p) => p.kind === "case" && p.institution === running.product) ?? -1;
+    if (plan) tell(`A model drafted, in ${((Date.now() - t0) / 1000).toFixed(0)} s, from the teams that really work:\n${plan.parts.map((p) => `- ${p.team}, ${p.kind}: ${p.title}`).join("\n") || "- nothing"}\n${plan.dropped.map((d) => `- left out: ${d}`).join("\n")}`);
+    if (plan && mine >= 0) { given = plan.parts[mine]!.text; await page.getByRole("button", { name: "Give it to them" }).nth(plan.parts.slice(0, mine).filter((p) => p.kind === "case").length).click(); await page.getByText(/Given to GodSpeed AI product/).waitFor(); }
+    else { tell("\nIt gave Product no case, so the case was written by hand."); await taken(post("/work", { op: "open", id: org.product!.id, institution: running.product, text: given, facts: { topic: "speed", size: 1 }, done_when: ["One cause is named", "One small change is proposed"] }), "open"); }
+  } else await taken(post("/work", { op: "open", id: org.product!.id, institution: running.product, text: given, facts: { topic: "speed", size: 1 }, done_when: ["One cause is named", "One small change is proposed"] }), "open");
+  const product = async () => (await workOf(org.product!.id)).institutions.find((i) => i.institution.institutionId === running.product)!.cases.at(-1)!;
+
+  /** Steps are listed by name, not in the order they are done, so they are asked for by name. */
+  const stepOf = (c: { readonly steps: readonly any[] } | undefined, id: string): Any => { const s = c?.steps.find((x) => x.interaction === id); must(s, `there is no step ${id}`); return s; };
+
+  part("C. A second team works at the same time, and asks a third");
+  const improving = async () => (await workOf(org.improvement!.id)).institutions.find((i) => i.institution.institutionId === running.improvement)!.cases.at(-1);
+  await observe("cost.reported", "cost-1", { used_percent: 45, severity: "low", asked_before: first.asked, asked_after: second.asked });
+  const partner = await until("Operations settled its part", async () => { const c = await improving(), s = c && stepOf(c, "inspect-running-cost"); return s?.status === "done" ? s : null; });
+  tell(`A reported cost woke Improvement, which asked Operations. Operations opened a case of its own under its own rules, settled it without a person, and Improvement received: “${partner.output.replaceAll("\n", " ").slice(0, 200)}”`);
+
+  part("D and E. The other machine does its part, through crashes on both sides");
+  const at = async () => (await lab.go("institution.read", { institutionId: proposed.institutionId })).cases as Any[];
+  await until("the lab has the case", async () => (await at()).length === 1);
+  await lab.kill();
+  await until("headquarters says the lab cannot be reached", async () => /cannot be reached/.test(String(stepOf(await product(), "examine-problem").note)), 90_000);
+  must(stepOf(await product(), "examine-problem").status === "working", "an unreachable cell changed the step");
+  await hq.kill(); await hq.start(); await lab.start();
+  tell("The lab was killed while it had the case. Headquarters said it could not be reached and kept the step open; nothing was approved or done in its place. Then headquarters was killed too, and both were started again.");
+  const theirsToSay = await until("the lab's steward is asked", async () => (await lab.items()).find((i) => i.step?.startsWith("publish")) ?? (await Promise.all((await lab.items()).filter((i) => i.kind === "stopped").map(async (i) => { tell(`- The lab's work stopped (“${i.because.slice(0, 160)}”); its steward tried again.`); await lab.answer(i, "again"); })), null), MODEL ? 600_000 : 60_000, 1000);
+  must(!(await hq.items()).some((i) => i.step?.startsWith("publish")), "the lab's decision was offered at headquarters");
+  await lab.answer(theirsToSay, "done", "Published for headquarters");
+  const back = await until("the finding is back", async () => { const s = stepOf(await product(), "examine-problem"); return s.status === "done" ? s : null; }, 90_000);
+  must((await at()).length === 1, "the lab did the work twice");
+  must(back.receipt?.envelope && back.receipt.signature, "no signed receipt was kept");
+  tell(`Only the lab's own steward could settle it there. The lab had one case, not two, after both crashes. Headquarters kept the lab's signed receipt, with ${back.receipt.envelope.body.evidence.length} pieces of evidence named by digest.`);
+
+  part("The person settles, in Needs You");
+  for (const [who, read, words] of [["Improvement", improving, org.improvement!.title], ["Product", product, org.product!.title]] as const) {
+    await until(`${who} reaches Sam`, async () => { const c = await read(); if (c?.steps.some((s) => s.status === "waiting")) return true; for (const i of await hq.items()) if (i.kind === "stopped") { tell(`- ${i.institution} stopped (“${i.because.slice(0, 160)}”); Sam said to try again.`); await hq.answer(i, "again"); } return false; }, MODEL ? 600_000 : 60_000, 1000);
+    await answerOnScreen(words, "accept", `5-${who.toLowerCase()}`);
+    const c = await until(`${who} is settled`, async () => { const x = await read(); return x?.status === "done" ? x : null; });
+    tell(`- **${who}** settled. ${c.steps.filter((s) => s.substrate === "expert").map((s) => `${s.participant} (${s.interaction}, ${s.tokens ?? "?"} tokens)`).join(", ")}`);
+    writeFileSync(join(OUT, `${who.toLowerCase()}-case.json`), `${JSON.stringify(c, null, 2)}\n`);
+  }
+  await lab.go("cell.withdraw", { id: guest });
+  await taken(post("/work", { op: "open", id: org.product!.id, institution: running.product, text: "One more", facts: { topic: "x", size: 1 }, done_when: [] }), "open after withdrawal");
+  const no = await until("the step is refused", async () => { const s = stepOf(await product(), "examine-problem"); return s.status === "failed" ? s : null; });
+  tell(`\nThe lab then took its permission back. The next request was refused, and headquarters says so: “${no.note}”`);
+  const again = await post("/together", { op: "join", code, name: "Headquarters" });
+  must(!again.ok, "the old invitation let headquarters back in");
+  tell(`The old code does not bring it back: “${again.message}”`);
+  await visit("organization"); await page.getByRole("button", { name: /GodSpeed AI operations/ }).first().click(); await page.getByRole("tab", { name: "At work" }).click(); await page.waitForTimeout(800); await picture("6-at-work");
+
+  const spent = calls.filter((c) => c.ok), sorted = spent.map((c) => c.ms).sort((a, b) => a - b);
+  Object.assign(result, { model: MODEL ? { id: MODEL_ID, calls: calls.length, failed: calls.length - spent.length, coordinating: calls.filter((c) => c.coordinating).length, p50_ms: sorted[Math.floor(sorted.length / 2)] ?? null } : null, on_screen_answers: clicks, seconds: Math.round((Date.now() - began) / 1000) });
+  if (MODEL) tell(`\n${calls.length} model calls to ${MODEL_ID}, ${calls.length - spent.length} of them failed; ${result.model.coordinating} were made by coordinators and ${calls.length - result.model.coordinating} by the workers and the draft.`);
+  failed = false;
+} catch (error) {
+  tell(`\n**Stopped.** ${error instanceof Error ? error.message : String(error)}`);
+  const page = browser?.contexts()[0]?.pages()[0]; await page?.screenshot({ path: join(OUT, "stopped.png"), fullPage: true }).catch(() => undefined);
+} finally {
+  Object.assign(result, { ok: !failed });
+  writeFileSync(join(OUT, "REPORT.md"), `${report.join("\n")}\n`); writeFileSync(join(OUT, "result.json"), `${JSON.stringify(result, null, 2)}\n`);
+  await browser?.close(); horizon?.kill(); await horizon?.exited; await hq.kill(); await lab.kill(); counter?.stop(true);
+  rmSync(root, { recursive: true, force: true });
+}
+console.log(`\n${failed ? "FAILED" : "PASSED"}. Report and pictures: ${OUT}`);
+process.exit(failed ? 1 : 0);

@@ -8,6 +8,7 @@ import { z } from "zod";
 import type { Compiled, OrganizationCompiler } from "../adapters/domainforge-cli.ts";
 import { edited, EditRefused, type Edit } from "../domain/organization/branch.ts";
 import { clausesOf, sha256, type Clause, type SourceDocument } from "../domain/organization/clauses.ts";
+import { improve, verdictOf, type Improvement } from "../domain/organization/improve.ts";
 import { differences, type Difference, type EventMap, type Institution } from "../domain/organization/manifest.ts";
 import { envelopesOf, observe, readEvents, together, type ObservedView } from "../domain/organization/observe.ts";
 import { ground, questionsOf, settle, STEP_KINDS, withRolesFromRules, type Question, type Reading, type Ruling } from "../domain/organization/reading.ts";
@@ -18,10 +19,12 @@ import { searchStructure, type StructureResult } from "../domain/organization/st
 import { NoteRefused } from "./notes.ts";
 
 export const ORGANIZATION_COLLECTION = "horizon-organizations";
-const MAX_DOCUMENTS = 40, MAX_DOCUMENT = 200_000, MAX_BRANCHES = 12;
+const MAX_DOCUMENTS = 40, MAX_DOCUMENT = 200_000, MAX_BRANCHES = 12, MAX_CASES = 5000;
 
 interface Branch { readonly id: string; readonly title: string; readonly why: string; readonly base_world_ref: string; readonly edits: readonly Edit[]; readonly sea: string; readonly institution: Institution; readonly event_map: EventMap; readonly by: string; readonly at: string }
 interface Approved { readonly sea: string; readonly institution: Institution; readonly event_map: EventMap; readonly version: number; readonly by: string; readonly at: string; readonly from: string }
+/** One look for needless effort: what was noticed, the test fixed beforehand, and the alternative drawn from it, if any. */
+export interface Improved extends Improvement { readonly branch: string | null; readonly by: string; readonly at: string }
 type Outcome = Omit<SimulationResult, "runs">;
 interface Trial { readonly id: string; readonly scenario: Scenario; readonly scenario_digest: string; readonly at: string; readonly by: string; readonly results: readonly { readonly arrangement: string; readonly title: string; readonly outcome: Outcome; readonly against_approved: readonly Compared[] | null }[] }
 interface Stored {
@@ -30,6 +33,8 @@ interface Stored {
   readonly approved: Approved | null;
   /** Every version before this one, whole. */
   readonly earlier: readonly (Approved & { readonly world_ref: string })[];
+  /** Absent in records kept before this was added. */
+  readonly improvements?: readonly Improved[];
   readonly branches: readonly Branch[]; readonly trials: readonly Trial[]; readonly observed: (ObservedView & { readonly source_digest: string; readonly refused: readonly { readonly line: number; readonly why: string }[]; readonly without_meaning: number }) | null;
 }
 export interface OrganizationView extends Omit<Stored, "documents" | "branches" | "reading"> {
@@ -61,6 +66,14 @@ const ScenarioInput = z.object({
   assumptions: z.array(z.object({ what: word, value: word, basis: z.enum(["assumed", "measured"]), source: word }).strict()).max(200),
 }).strict();
 const at = { id, expected_rev: z.number().int().min(0) };
+/** A finished case as handed in: what is not used here is dropped. */
+const caseId = z.string().min(1).max(100);
+const CaseInput = z.object({
+  caseId, status: z.enum(["running", "waiting", "stopped", "done"]), facts: z.record(z.string().max(60), z.union([z.string().max(300), z.number().finite(), z.boolean()])),
+  steps: z.array(z.object({ interaction: z.string().max(100), substrate: z.string().max(20), status: z.string().max(20), verdict: z.enum(["holds", "fails"]).nullable() })).max(80),
+});
+const tallied = z.number().int().min(0).max(1_000_000_000_000);
+const StandingInput = z.object({ id: z.string().max(100), title: word, owner: word, serves: z.object({ kind: z.string().max(20), name: word }).optional(), settled: tallied, stopped: tallied, tokens: tallied, episodes: tallied, nothing: tallied.optional() }).strict();
 const cites = z.array(z.object({ clause: z.string().max(80), quote: z.string().max(2000) }).strict()).max(12);
 /** Small slips of form in a model's answer are put right here. What it claims, and the quotes it rests on, are never touched. */
 const phrase = z.string().trim().min(1).max(2000).transform((t) => (t.length <= 160 ? t : `${t.slice(0, 159).trimEnd()}…`));
@@ -80,7 +93,8 @@ export const OrganizationInput = z.discriminatedUnion("op", [
   z.object({ op: z.literal("create"), title: word, namespace: slug, origin: z.enum(["existing", "designed"]), synthetic: z.boolean(), documents: z.array(z.object({ id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/), title: word, text: z.string().min(1).max(MAX_DOCUMENT) }).strict()).min(1).max(MAX_DOCUMENTS) }).strict(),
   z.object({ op: z.literal("reading"), ...at, reader: word, reading: ReadingInput }).strict(), z.object({ op: z.literal("rule"), ...at, question: z.string().max(200), option: z.string().max(200) }).strict(),
   z.object({ op: z.literal("approve"), ...at, world_ref: z.string().max(200) }).strict(), z.object({ op: z.literal("branch"), ...at, title: word, why: z.string().trim().max(600), edits: z.array(EditInput).min(1).max(40) }).strict(),
-  z.object({ op: z.literal("adopt"), ...at, branch: id, world_ref: z.string().max(200) }).strict(), z.object({ op: z.literal("drop"), ...at, branch: id }).strict(),
+  z.object({ op: z.literal("adopt"), ...at, branch: id, world_ref: z.string().max(200), anyway: z.boolean().optional() }).strict(), z.object({ op: z.literal("drop"), ...at, branch: id }).strict(),
+  z.object({ op: z.literal("improve"), ...at, cases: z.array(CaseInput).max(MAX_CASES), standing: z.array(StandingInput).max(200).optional() }).strict(),
   z.object({ op: z.literal("observe"), ...at, ...LOG, also: z.array(z.object(LOG).strict()).max(4).optional() }).strict(), z.object({ op: z.literal("try"), ...at, scenario: ScenarioInput, branches: z.array(id).max(MAX_BRANCHES) }).strict(),
 ]);
 const CHANGED = "This organization was changed on another screen. This is how it is now; look again before you go on.";
@@ -175,14 +189,24 @@ export async function changeOrganization(ports: OrganizationPorts, input: unknow
   }
   if (!o.approved) throw new NoteRefused("Approve the organization first. There is nothing yet to compare with.");
   const base = o.approved;
-  if (body.op === "branch") {
+  const draw = async (title: string, why: string, edits: readonly Edit[]): Promise<Branch> => {
     if (o.branches.length >= MAX_BRANCHES) throw new NoteRefused(`At most ${MAX_BRANCHES} alternatives fit here. Remove one first.`);
     const branch = `alt-${crypto.randomUUID().slice(0, 8)}`;
     let sea: string;
-    try { sea = edited(base.sea, body.edits as Edit[], branch); } catch (error) { if (error instanceof EditRefused) throw new NoteRefused(`${error.message} Nothing was changed.`); throw error; }
+    try { sea = edited(base.sea, edits, branch); } catch (error) { if (error instanceof EditRefused) throw new NoteRefused(`${error.message} Nothing was changed.`); throw error; }
     const made = await ports.compiler.compile(sea, o.namespace);
     if (made.state !== "compiled") throw new NoteRefused(made.state === "unavailable" ? made.message : `DomainForge does not accept this alternative: ${made.messages[0] ?? "no reason given"}`);
-    return keep({ branches: [...o.branches, { id: branch, title: body.title, why: body.why, base_world_ref: base.institution.world_ref, edits: body.edits as Edit[], sea, institution: made.institution, event_map: made.event_map, by, at: when }] });
+    return { id: branch, title, why, base_world_ref: base.institution.world_ref, edits, sea, institution: made.institution, event_map: made.event_map, by, at: when };
+  };
+  if (body.op === "branch") return keep({ branches: [...o.branches, await draw(body.title, body.why, body.edits as Edit[])] });
+  if (body.op === "improve") {
+    const found = improve(base.institution, body.cases, body.standing);
+    // The same test on the same cases is not drawn twice.
+    if (found.plan && o.improvements?.some((i) => i.plan?.digest === found.plan!.digest && o.branches.some((b) => b.id === i.branch))) return view(ports, o);
+    const drawn = found.plan ? await draw(found.words.split(". ")[0]!.slice(0, 200), `${found.words} On ${found.evaluation!.held_out.cases} cases kept aside for the test: ${found.verdict}.`.slice(0, 600), found.plan.edits) : null;
+    // What was noted about an alternative goes when the alternative does.
+    const earlier = (o.improvements ?? []).filter((i) => i.branch !== null && o.branches.some((b) => b.id === i.branch));
+    return keep({ branches: drawn ? [...o.branches, drawn] : o.branches, improvements: [...earlier, { ...found, branch: drawn?.id ?? null, by, at: when }] });
   }
   if (body.op === "drop") return keep({ branches: o.branches.filter((b) => b.id !== body.branch) });
   if (body.op === "adopt") {
@@ -191,6 +215,10 @@ export async function changeOrganization(ports: OrganizationPorts, input: unknow
     if (b.base_world_ref !== base.institution.world_ref) throw new NoteRefused("The organization changed after this alternative was drawn. Draw it again on the current one.");
     const blocked = b.institution.gaps.find((g) => g.blocks) ?? searchStructure(b.institution).findings.filter((f) => f.code === "STUCK").map((f) => ({ meaning: f.words }))[0];
     if (blocked) throw new NoteRefused(`This alternative cannot be adopted: ${blocked.meaning}`);
+    const tested = o.improvements?.find((i) => i.branch === b.id);
+    // The stored verdict is not taken on trust: it is read again from the fixed test and its figures.
+    if (tested?.plan && verdictOf(tested.plan, tested.evaluation!) !== "better" && body.anyway !== true)
+      throw new NoteRefused(`The test of this alternative did not show it is better: ${verdictOf(tested.plan, tested.evaluation!)}. Nothing was adopted. You can still adopt it if you say so.`);
     await confirmed("horizon.organization.adopt", { organization: o.id, world_ref: body.world_ref });
     return keep({ ...approve({ sea: b.sea, institution: b.institution, event_map: b.event_map }, b.title), branches: o.branches.filter((x) => x.id !== b.id) });
   }

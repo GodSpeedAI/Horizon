@@ -9,6 +9,7 @@ import { oneComparison, type Institution, type Interaction } from "../../../doma
 import { MEASURES, type Compared, type Measure, type Scenario } from "../../../domain/organization/simulate.ts";
 import { ask, change, readWithAgent, type Listed, type OrganizationView } from "../organization/client.ts";
 import { AtWork } from "../organization/AtWork.tsx";
+import { Together } from "../organization/Together.tsx";
 import { Lanes } from "../organization/Lanes.tsx";
 import { documentId, resultName, slugOf, stepId } from "../organization/names.ts";
 import { firstScenario, shared, withAssumptions } from "../organization/scenario.ts";
@@ -55,7 +56,7 @@ export function Organization({ presenting }: Props): ReactNode {
       <Said said={said} />
       {list === null ? <p className="empty">Loading your organizations…</p> : making || list.length === 0
         ? <Create busy={busy} first={list.length === 0} onCancel={() => setMaking(false)} onCreate={async (body) => { if (await act(body)) { setMaking(false); setPlace("documents"); void refresh(); } }} />
-        : <><ul className="org-list">{list.map((o) => <li key={o.id}><button type="button" onClick={() => void go(o.id)} disabled={busy}><b>{o.title}</b><span>{o.approved ? "Approved" : "Being worked out"}{o.synthetic ? " · made-up example" : ""}{o.origin === "designed" ? " · does not exist yet" : ""}</span></button></li>)}</ul><button type="button" onClick={() => setMaking(true)}>Describe another organization</button></>}
+        : <><ul className="org-list">{list.map((o) => <li key={o.id}><button type="button" onClick={() => void go(o.id)} disabled={busy}><b>{o.title}</b><span>{o.approved ? "Approved" : "Being worked out"}{o.synthetic ? " · made-up example" : ""}{o.origin === "designed" ? " · does not exist yet" : ""}</span></button></li>)}</ul><button type="button" onClick={() => setMaking(true)}>Describe another organization</button>{list.some((o) => o.approved) && <Together say={setSaid} alive={() => alive.current} />}</>}
     </Frame>
   );
   const base = open.approved?.institution ?? (open.draft.compiled.state === "compiled" ? open.draft.compiled.institution : null);
@@ -225,21 +226,37 @@ function Alternatives({ o, base, busy, act, step, setStep }: { readonly o: Organ
   // A new alternative is what the person wants to look at next.
   useEffect(() => { if (newest && newest !== had.current) { setOpen(newest); setDrawing(false); } had.current = newest; }, [newest]);
   const steps = [...base.interactions, ...(branch?.institution.interactions ?? [])].map((i) => i.id), roles = base.roles.map((r) => r.name), changed = new Set(branch?.differences.map((d) => d.about));
+  const tested = o.improvements?.find((i) => i.branch === branch?.id && i.plan), unproven = tested !== undefined && tested.verdict !== "better";
   return (
     <>
       <div className="org-branches" role="group" aria-label="Arrangements"><button type="button" aria-pressed={open === null && !drawing} onClick={() => { setOpen(null); setDrawing(false); }}>As approved</button>{o.branches.map((b) => <button key={b.id} type="button" aria-pressed={open === b.id && !drawing} onClick={() => { setOpen(b.id); setDrawing(false); }}>{b.title}</button>)}<button type="button" aria-pressed={drawing} onClick={() => { setDrawing(true); }}>Draw another</button></div>
       {drawing ? <Draw base={base} busy={busy} act={act} /> : <>
         <Lanes institution={branch?.institution ?? base} selected={step} onSelect={setStep} label={branch ? branch.title : "As approved"} {...(branch ? { mark: (id: string) => (changed.has(id) ? { tone: "new" as const, words: base.interactions.some((i) => i.id === id) ? "changed" : "new" } : null) } : {})} />
         {branch && <div className="org-two">
-          <section aria-labelledby="org-diff"><h2 id="org-diff">What changes</h2>{branch.why && <p>{branch.why}</p>}<ul className="org-told">{branch.differences.map((d) => <li key={d.about + d.words}>{inWords(d.words, steps, roles)}</li>)}</ul></section>
+          <section aria-labelledby="org-diff"><h2 id="org-diff">What changes</h2>{tested ? <Tested i={tested} /> : branch.why && <p>{branch.why}</p>}<ul className="org-told">{branch.differences.map((d) => <li key={d.about + d.words}>{inWords(d.words, steps, roles)}</li>)}</ul></section>
           <section aria-labelledby="org-risk"><h2 id="org-risk">What it opens up</h2>{branch.structure.findings.length ? <ul className="org-told">{branch.structure.findings.map((f) => <li key={f.code + f.step} data-blocks={f.code === "STUCK"}>{inWords(f.words, steps, roles)}{o.structure?.findings.some((x) => x.code === f.code && x.step === f.step) ? " This is so today, too." : ""}</li>)}</ul> : <p>{nothingFound(branch.structure)}</p>}
             {branch.structure.findings.length > 0 && !branch.structure.complete && <p className="org-quiet">The search could not try everything, so there may be more it did not reach.</p>}
             {branch.stale ? <p>The organization changed since this was drawn. Draw it again to compare fairly.</p> : null}
-            <p className="org-actions"><button type="button" disabled={busy || branch.stale} onClick={() => void act({ op: "adopt", branch: branch.id, world_ref: branch.institution.world_ref }, "Adopted. This is now the declared organization.")}>Adopt this arrangement</button><button type="button" disabled={busy} onClick={() => { setOpen(null); void act({ op: "drop", branch: branch.id }); }}>Remove it</button></p></section>
+            <p className="org-actions"><button type="button" disabled={busy || branch.stale} onClick={() => void act({ op: "adopt", branch: branch.id, world_ref: branch.institution.world_ref, ...(unproven ? { anyway: true } : {}) }, "Adopted. This is now the declared organization.")}>{unproven ? "Adopt anyway" : "Adopt this arrangement"}</button><button type="button" disabled={busy} onClick={() => { setOpen(null); void act({ op: "drop", branch: branch.id }); }}>Remove it</button></p></section>
         </div>}
       </>}
       <Trials o={o} base={base} busy={busy} act={act} />
     </>
+  );
+}
+
+const SAYS = { better: "Better on the cases kept aside", "not better": "Not shown to be better", "cannot tell": "Cannot tell yet" } as const;
+/** An alternative that was found in finished cases: what was noticed, what it had to meet, and how it did. */
+function Tested({ i }: { readonly i: NonNullable<OrganizationView["improvements"]>[number] }): ReactNode {
+  const plan = i.plan!, held = i.evaluation!.held_out;
+  return (
+    <div className="org-tested">
+      <h3>What was noticed</h3><p>{i.words}</p>
+      <h3>Fixed before the test</h3><ul><li>No case a person refused may pass without that person.</li><li>At least {Math.round(plan.criteria.fewer_person_steps_at_least * 100)} in 100 fewer requests to people.</li><li>No rule about who stays apart or what needs a person is broken.</li></ul>
+      <h3>On {count(held.cases, "case")} kept aside</h3><p>{count(held.person_steps, "request")} to people before, {held.still_asked} with the change. {count(held.stops, "refusal")} at this step, {held.missed_stops} missed.</p>
+      <p><b>{SAYS[i.verdict!]}.</b></p>
+      <ul className="org-quiet">{i.limits.map((l) => <li key={l}>{l}</li>)}</ul>
+    </div>
   );
 }
 

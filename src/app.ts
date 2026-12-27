@@ -8,7 +8,8 @@ import { serveModel } from "@godspeedai/cognate-domainforge";
 import { claimTools, serveClaims } from "@godspeedai/cognate-realitytrace";
 import { artifactCell } from "./adapters/sea-forge-artifacts.ts";
 import { domainforgeCompiler, type OrganizationCompiler } from "./adapters/domainforge-cli.ts";
-import { changeWork, readWork } from "./capabilities/organization-work.ts";
+import { MatterChanged, answerMatter, changeWork, readAttention, readWork } from "./capabilities/organization-work.ts";
+import { changeTogether } from "./capabilities/organization-direction.ts";
 import { changeOrganization, listOrganizations, readingRequest, readOrganization, type OrganizationPorts } from "./capabilities/organization.ts";
 import { LOCAL_ENVIRONMENT, configuredDeskRoots, serveDeskFiles } from "./desk/workspace-files.ts";
 import { reconcilePending } from "./capabilities/pending-reconcile.ts";
@@ -503,6 +504,7 @@ function deskCardKind(card: { readonly kind: string; readonly id: string }): str
     case "lesson":
     case "case_task":
     case "human_step":
+    case "organization":
       return card.kind;
     case "acceptance": {
       const cut = card.id.lastIndexOf(":");
@@ -2241,7 +2243,8 @@ export async function createApplication(
   }
 
   // ---- Stage 3: Decide, Work, and the home panels that used to live on the old workspace page ----
-  async function decideState(moves: readonly WorkspaceMove[]): Promise<DecideLookup> {
+  /** `organization: false` leaves out the working organization's matters: the phone and an agent on the page are not given them. */
+  async function decideState(moves: readonly WorkspaceMove[], { organization = true } = {}): Promise<DecideLookup> {
     const inbox = await approvalInbox(clock());
     let caseApprovals: CaseApprovals = { kind: "none" };
     if (caseKeeper !== null && approvals !== undefined) {
@@ -2251,7 +2254,11 @@ export async function createApplication(
     const holds = await activeHolds(runtime.runtime.store, caller.tenant);
     const human = await humanSteps();
     const proposedLessons = await listLessons(runtime.runtime.store, caller.tenant, "proposed");
-    const all = buildDecide({ inbox, moves, caseApprovals, holds, humanSteps: human.steps, extraNotices: human.notices, lessons: proposedLessons });
+    const asked = organization ? await readAttention(organizationPorts(), organizationWorkshop) : { items: [], notices: [], unasked: null };
+    // An organization's papers are private to the person working on them, so none of it shows while they present.
+    const hidden = (asked.items.length > 0 || asked.notices.length > 0) && (await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id));
+    const attention = hidden ? { items: [], notices: ["Matters from your organization are hidden while you present."], unasked: null } : asked;
+    const all = buildDecide({ inbox, moves, caseApprovals, holds, humanSteps: human.steps, extraNotices: [...human.notices, ...attention.notices], lessons: proposedLessons, matters: attention.items, unasked: attention.unasked !== null });
     // What the route would refuse is said on the card, before anyone opens a preview or types a reason.
     const asker = loaded.config.workshop?.url;
     const from = (card: DecisionCardData) => (asker && card.facts.includes("Asked by cognate-service") && card.preview.accept === null ? { elsewhere: { name: "Cognate", url: asker } } : {});
@@ -2520,7 +2527,7 @@ export async function createApplication(
     const done = (await response.clone().json().catch(() => null)) as { ok?: boolean; code?: string; message?: string; receipt?: string | null } | null;
     // Waiting for the code is not a decision yet, so it leaves no row that reads like a refused one.
     if (done?.code === "awaiting_local_confirmation") return response;
-    const verb = sent.choice === "hold" ? "Held" : sent.choice === "release" ? "Released" : sent.choice === "reject" ? "Rejected" : card.kind === "human_step" ? "Marked done" : "Accepted";
+    const verb = sent.choice === "hold" ? "Held" : sent.choice === "release" ? "Released" : card.organization !== undefined ? `Answered "${card.organization.choices[sent.choice === "reject" ? 1 : 0]?.label ?? ""}"` : sent.choice === "reject" ? "Rejected" : card.kind === "human_step" ? "Marked done" : "Accepted";
     const human = /^human:([^:]+):(.+)$/.exec(card.id);
     const recorded = await logRow({ source: "you", kind: "decision", words: `${verb}: ${card.title}`, outcome: done?.message ?? "", status: done?.ok === true ? "done" : "refused", refs: { ...(human ? { case_id: human[1]!, step_id: human[2]! } : {}), ...(typeof done?.receipt === "string" ? { intent_id: done.receipt } : {}) } });
     return withRecorded(response, recorded);
@@ -2710,7 +2717,8 @@ export async function createApplication(
     const now = clock();
     let state: DecideLookup;
     try {
-      state = await decideState(await recentMoves());
+      // The working organization's matters are answered at the desk only: the phone gains no new power here.
+      state = await decideState(await recentMoves(), { organization: false });
     } catch (error) {
       return refuse(503, "unavailable", `The decision could not be looked up, so nothing was started (${error instanceof Error ? error.message : String(error)}).`);
     }
@@ -2813,7 +2821,7 @@ export async function createApplication(
     return panelCommand(async () => {
       let state: DecideLookup;
       try {
-        state = await decideState(await recentMoves());
+        state = await decideState(await recentMoves(), { organization: false });
       } catch (error) {
         return done(false, 503, "unavailable", `The decision could not be looked up, so nothing was done (${error instanceof Error ? error.message : String(error)}).`, operation);
       }
@@ -2897,7 +2905,8 @@ export async function createApplication(
     }[]
   > {
     try {
-      const state = await decideState(await recentMoves());
+      // No organization matters on the phone: they are left off here, and the start and finish of a device decision never see them.
+      const state = await decideState(await recentMoves(), { organization: false });
       // The agent's account names folders and may repeat names, so it is hidden like any other view.
       const agentShown = new Map((await asShown(state.cards.flatMap((card) => (card.agent === undefined ? [] : [{ id: card.id, agent: forPhone(card.agent) }])))).map((c) => [c.id, c.agent]));
       return state.cards
@@ -3028,6 +3037,33 @@ export async function createApplication(
       if (effect.kind === "awaiting_confirmation") return awaitingDeskConfirmation(effect.waiting, confirmationPlace());
       if (effect.kind === "failed") return fail(effect.status, effect.outcome, effect.message, effect.details ?? null);
       return Response.json({ ok: true, message: effect.message }, { headers: { "cache-control": "no-store" } });
+    }
+
+    if (operation === "horizon.institution.answer") {
+      const answered = card.organization?.choices[choice === "accept" ? 0 : 1];
+      const pinned = card.preview.records[0];
+      const outOfDate = "Preview out of date. This changed after you looked at it. Nothing was done. Look at the new preview and decide again.";
+      if (answered === undefined || pinned === undefined) return fail(400, "unreadable", "That is not one of the choices. Nothing was done.");
+      // What the person looked at goes with the answer; without it nothing is sent.
+      if (!sameRecords) return fail(409, "preview_out_of_date", outOfDate);
+      // These let a standing responsibility do more on its own, so they wait for the terminal, as starting one does.
+      if (answered.id === "more" || answered.id === "renew" || answered.id === "raise") {
+        const waiting = await confirmationGate(store, { tenant: caller.tenant, operator: caller.actor.id, operationId: "horizon.organization.answer", params: { card_id: card.id, choice: answered.id, records: card.preview.records, reason }, what: terminalText(`answer "${answered.label}" to: ${card.title}`, 500), now: clock() }, confirmationTerminal());
+        if (!waiting.ok) return awaitingDeskConfirmation(waiting, confirmationPlace());
+      }
+      try {
+        await answerMatter(organizationPorts(), organizationWorkshop(), { item: pinned.ref, choice: answered.id, digest: pinned.expected_digest, note: reason });
+      } catch (error) {
+        if (error instanceof MatterChanged) {
+          await audit("refused_as_stale");
+          return fail(409, "preview_out_of_date", outOfDate);
+        }
+        if (!(error instanceof NoteRefused)) throw error;
+        await audit("refused");
+        return fail(409, "refused", error.message);
+      }
+      await audit("answered");
+      return Response.json({ ok: true, message: `Answered: ${answered.label}.` }, { headers: { "cache-control": "no-store" } });
     }
 
     if (operation === "case.task.decide") {
@@ -5042,6 +5078,11 @@ export async function createApplication(
             if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
             return unlessPresenting(deskJson(request, (body) => changeWork(organizationPorts(), organizationWorkshop(), body)));
           }
+          // Every team at once: which could do what the person wants, and teams on other machines.
+          if (url.pathname === "/desk/organization/together" && request.method === "POST") {
+            if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
+            return unlessPresenting(deskJson(request, async (body) => ({ ...(await changeTogether(organizationPorts(), organizationWorkshop(), body)) })));
+          }
           if (url.pathname === "/desk/claims" && request.method === "GET") {
             if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
             return unlessPresenting(serveClaims(request, claimPorts(caller)));
@@ -5158,7 +5199,7 @@ export async function createApplication(
             return deskPage();
           }
           if (url.pathname === "/desk/decide.json" && request.method === "GET") {
-            const shown = await asShown(await decideState(await recentMoves()));
+            const shown = await asShown(await decideState(await recentMoves(), { organization: page === null }));
             return Response.json(shown, { headers: { "cache-control": "no-store", "x-content-type-options": "nosniff" } });
           }
           if (url.pathname === "/desk/decide" && request.method === "POST") return deskDecide(request);

@@ -168,7 +168,7 @@ try {
         const own = then(step.interaction) ?? {}, decision = own.decision ?? ["holds", "done"].find((a) => step.answers.includes(a));
         must(decision, `${step.interaction} accepts only ${step.answers.join(", ")}`);
         const note = own.note ?? `${step.interaction} by ${step.participant}`;
-        take(await post("/work", { op: "decide", id: o.id, institution: id, case: caseId, step: step.interaction, decision, note }), `${step.interaction} (${decision})`);
+        take(await post("/work", { op: "decide", id: o.id, institution: id, case: caseId, step: step.interaction, decision, note, digest: step.digest ?? "" }), `${step.interaction} (${decision})`);
       } else if (now.ready) take(await post("/work", { op: "advance", id: o.id, institution: id, case: caseId, facts: {} }), "advance");
       else { await Bun.sleep(300); work = await page.evaluate(async (q) => (await (await fetch(`/desk/organization/work?id=${q}`)).json()) as WorkView, o.id); }
     }
