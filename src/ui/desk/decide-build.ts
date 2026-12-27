@@ -284,14 +284,15 @@ function organizationCard(item: AttentionItem): DecisionCardData {
   // A step says what is known and asks for a judgment. Everything else says what happened as its reason.
   const step = item.kind === "step", more = item.choices.slice(2).flatMap((c) => { const p = choice(c); return p ? [{ id: c.id, choice: p }] : []; });
   const body: Omit<PreviewBody, "hold"> = {
-    touches: [`The organization "${item.institution}"`, `${about}: ${item.title}`],
+    touches: [`The organization "${item.institution}"`, ...(item.alike ? item.alike.map((one, n) => `${n + 1} of ${item.alike!.length}. ${about}: ${one.title}${one.caseId ? ` (${one.caseId})` : ""}`) : [`${about}: ${item.title}`])],
     who: "You. Only a person can answer this.",
     stops_if: "What is shown here changes before your answer arrives. Then nothing is done and you are told so.",
-    limits: "This one matter only.",
+    limits: item.alike ? `These ${item.alike.length} matters, each listed here, and no other.` : "This one matter only.",
     accept: choice(first),
     reject: choice(item.choices[1]),
     ...(more.length ? { more } : {}),
-    records: [{ ref: item.id, expected_digest: item.digest }],
+    // The first is what is answered. Its version covers the others, and each of them is pinned too.
+    records: [{ ref: item.id, expected_digest: item.digest }, ...(item.alike ?? []).map((one) => ({ ref: one.id, expected_digest: one.digest }))],
   };
   const recommended = item.recommend && item.choices.find((c) => c.id === item.recommend!.choice);
   return {

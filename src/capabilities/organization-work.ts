@@ -149,12 +149,13 @@ const NONE: Attention = { items: [], notices: [], unasked: null };
 
 /**
  * A clash belongs to more than one team, so Workbench names no single one on it. Without looking up whose it is, this desk
- * would take it for somebody else's and not show it. What cannot be found stays as it came.
+ * would take it for somebody else's and not show it. When Workbench cannot be asked, that fails; it is never read as nobody's.
  */
 async function placed(items: readonly AttentionItem[], access: Access): Promise<readonly AttentionItem[]> {
   const clash = (i: AttentionItem): boolean => i.mandateId !== null && (i.kind === "conflict" || (i.kind === "resource" && i.choices.some((c) => c.id === "first")));
   if (!items.some(clash)) return items;
-  const all = await call<{ readonly mandates: readonly Duty[] }>(access, "mandate.list", {}, false, ATTENTION_WAIT_MS).then((r) => (Array.isArray(r?.mandates) ? r.mandates : []), () => []);
+  const listed = await call<{ readonly mandates: readonly Duty[] }>(access, "mandate.list", {}, false, ATTENTION_WAIT_MS), all: readonly Duty[] = listed.mandates;
+  if (!Array.isArray(listed.mandates)) throw new NoteRefused("Workbench did not answer in a form this desk can read.");
   return items.map((i) => {
     const d = clash(i) ? all.find((x) => x.mandateId === i.mandateId) : undefined;
     if (!d) return i;
@@ -180,14 +181,20 @@ export async function readAttention(ports: OrganizationPorts, access: () => Acce
     ({ items } = await call<{ readonly items: readonly AttentionItem[] }>(workshop, "institution.attention", {}, false, ATTENTION_WAIT_MS));
     if (!Array.isArray(items)) throw new NoteRefused("Workbench did not answer in a form this desk can read.");
     items = await placed(items, workshop);
+    // A proposed change is shown whole, and only when it is the very version the matter is about.
+    if (items.some((i) => i.kind === "change" && mine.has(i.worldRef))) {
+      const { changes } = await call<{ readonly changes?: readonly Change[] }>(workshop, "change.list", {}, false, ATTENTION_WAIT_MS);
+      if (!Array.isArray(changes)) throw new NoteRefused("Workbench did not answer in a form this desk can read.");
+      items = items.map((i) => {
+        const proposal = i.kind === "change" ? changes.find((c: Change) => i.id === c.id || i.id === `change:${c.id}`) : undefined;
+        return proposal && (proposal.digest === undefined || proposal.digest === i.digest) ? { ...i, proposal } : i;
+      });
+    }
   } catch (error) {
     return unasked(error instanceof NoteRefused ? error.message : "Workbench did not answer.");
   }
   const shown = items.filter((i) => mine.has(i.worldRef)), other = items.length - shown.length;
-  // A proposed change is shown whole. When it cannot be looked up, the matter stands as Workbench worded it.
-  const asked = shown.some((i) => i.kind === "change") ? await call<{ readonly changes?: readonly Change[] }>(access(), "change.list", {}, false, ATTENTION_WAIT_MS).then((r) => r.changes ?? [], () => []) : [];
-  const whole = (i: AttentionItem): AttentionItem => { const proposal = i.kind === "change" ? asked.find((c) => i.id === c.id || i.id.endsWith(`:${c.id}`)) : undefined; return proposal ? { ...i, proposal } : i; };
-  return { items: shown.map(whole), unasked: null, notices: other === 0 ? [] : [`Workbench has ${other} more ${other === 1 ? "matter" : "matters"} from work this desk did not set up. Answer ${other === 1 ? "it" : "them"} there.`] };
+  return { items: shown, unasked: null, notices: other === 0 ? [] : [`Workbench has ${other} more ${other === 1 ? "matter" : "matters"} from work this desk did not set up. Answer ${other === 1 ? "it" : "them"} there.`] };
 }
 
 /** A person's answer to one matter, carrying the version of it they were shown. Looked up again, so only their own can be answered. */
@@ -292,6 +299,8 @@ export async function changeWork(ports: OrganizationPorts, access: Access, input
       if (next.status !== "proposed") throw new NoteRefused("That change was started already. Nothing was changed.");
       const other = next.overlaps.find((o) => o.mandateId !== old.mandateId);
       if (other) throw new NoteRefused(`${other.institution} looks after the same (${other.title}). Settle that first. Nothing was changed.`);
+      // Checked before the old one is touched. Workbench gives a running one no version to check.
+      if (next.digest !== body.digest) throw new NoteRefused("The new one has changed since it was shown to you. Look again. Nothing was changed.");
       const wait = await ports.confirm("horizon.organization.duty", { organization: body.id, institution: body.institution, duty: body.duty, digest: body.digest, replaces: body.replaces });
       if (wait) throw new NoteRefused(wait.message);
       if (old.status === "active") await call(access, "mandate.manage", { mandateId: body.replaces, action: "pause" }, true);

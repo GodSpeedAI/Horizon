@@ -16,7 +16,7 @@ import { whatIf } from "../src/capabilities/organization-what-if.ts";
 import { answerMatter, changeWork, readAttention, type AttentionItem, type Change, type Duty } from "../src/capabilities/organization-work.ts";
 import { changeOrganization, type OrganizationPorts } from "../src/capabilities/organization.ts";
 import type { EventMap, Institution, Interaction } from "../src/domain/organization/manifest.ts";
-import { START, deskReducer, type UiState } from "../src/ui/desk/attention.ts";
+import { START, deskReducer, stillThePreview, type UiState } from "../src/ui/desk/attention.ts";
 import { BANNED } from "../src/ui/desk/banned-words.ts";
 import { buildDecide } from "../src/ui/desk/decide-build.ts";
 import type { DecideState } from "../src/ui/desk/model.ts";
@@ -52,7 +52,7 @@ const KINDS: Readonly<Record<NeedKind, AttentionItem>> = {
   risk: item("ended", "s8", [["wait", "Give it as long again", "You are asked again"], ["close", "Leave it", "The case is closed"]], { caseId: "case-3" }),
 };
 const listed = (items: readonly AttentionItem[]): DecideState => buildDecide({ inbox: { state: "not_configured" }, moves: [], caseApprovals: { kind: "none" }, holds: new Map(), matters: items });
-const draw = (decide: DecideState, ui: UiState = START): string => renderToStaticMarkup(<Decide ui={ui} data={{ ...deskState(), decide }} dispatch={() => undefined} confirm={() => undefined} release={() => undefined} nowMs={NOW} />);
+const draw = (decide: DecideState, ui: UiState = START): string => renderToStaticMarkup(<Decide ui={ui} data={{ ...deskState(), decide }} dispatch={() => undefined} confirm={() => undefined} release={() => undefined} onLink={() => undefined} nowMs={NOW} />);
 
 describe("Needs You", () => {
   test("each of the eight kinds is there once, told apart by its word, and says everything a person needs", () => {
@@ -177,7 +177,7 @@ const compiled = (sea: string, namespace: string): { institution: Institution; e
 const READS = new Set(["institution.list", "institution.read", "mandate.list", "cell.list", "institution.attention", "change.list", "organization.overview"]);
 type Asked = { capability: string; input: Record<string, unknown> };
 /** An approved team with two responsibilities, and a Workbench that keeps what it is asked. `fail` refuses one capability. */
-async function world(shape: (worldRef: string) => { mandates: Duty[]; items?: AttentionItem[] }, fail: (a: Asked) => string | null = () => null) {
+async function world(shape: (worldRef: string) => { mandates: Duty[]; items?: AttentionItem[] }, fail: (a: Asked) => string | null = () => null, changes: Change[] = []) {
   const root = mkdtempSync(join(tmpdir(), "org-exp-")), db = createSqliteStore(join(root, "desk.sqlite")), asked: Asked[] = [], codes: string[] = [];
   let clock = 0, reads = 0;
   const store = new Proxy(db.store, { get: (t, k) => { const v = Reflect.get(t, k); return typeof v !== "function" ? v : (...a: unknown[]) => { if (k === "listRecords") reads++; return v.apply(t, a); }; } });
@@ -196,6 +196,7 @@ async function world(shape: (worldRef: string) => { mandates: Duty[]; items?: At
     if (capability === "mandate.list") return { mandates: structuredClone(state.mandates), resources: [{ resource: "test-machine", amount: 3, why: "", used: 2 }] };
     if (capability === "institution.attention") return { items: state.items ?? [] };
     if (capability === "mandate.manage") { const d = state.mandates.find((m) => m.mandateId === a.input.mandateId)!; Object.assign(d, { status: a.input.action === "pause" ? "paused" : a.input.action === "end" ? "ended" : "active" }); return {}; }
+    if (capability === "change.list") return { changes };
     return {};
   } };
   return { ports, access: { kind: "ready", client } as unknown as Access, asked, codes, team, make, reads: () => reads, wrote: () => asked.filter((a) => !READS.has(a.capability)).map((a) => [a.capability, a.input.action].filter(Boolean).join(" ")), clean: () => { db.close(); rmSync(root, { recursive: true, force: true }); } };
@@ -244,7 +245,7 @@ describe("changing a responsibility", () => {
   });
   test("when the new one cannot start, the old one goes on and that is said", async () => {
     const w = await world((ref) => ({ mandates: proposed(ref) }), (a) => (a.capability === "mandate.activate" ? "This has changed since it was shown" : null));
-    try { await expect(changeWork(w.ports, w.access, body(w, { op: "replace_duty", duty: "m-9", digest: "stale", replaces: "m-1" }))).rejects.toThrow("The old one goes on as it was."); expect(w.wrote()).toEqual(["mandate.manage pause", "mandate.activate", "mandate.manage resume"]); } finally { w.clean(); }
+    try { await expect(changeWork(w.ports, w.access, body(w, { op: "replace_duty", duty: "m-9", digest: "new", replaces: "m-1" }))).rejects.toThrow("The old one goes on as it was."); expect(w.wrote()).toEqual(["mandate.manage pause", "mandate.activate", "mandate.manage resume"]); } finally { w.clean(); }
   });
   test("what the form has no field for is kept, so a person is still asked first", async () => {
     const w = await world((ref) => ({ mandates: proposed(ref) }));
@@ -275,3 +276,43 @@ describe("the whole organization", () => {
   });
 });
 test("a screen that shows the machinery is caught", () => { expect(innerWords("<p>The mandate was dispatched: undefined</p>")).toEqual(["mandate", "undefined"]); });
+
+describe("what the desk must not do", () => {
+  const items = (more: Partial<AttentionItem>) => (ref: string) => ({ mandates: pair(ref), items: [item("change", "change:c-1", [["approve", "Yes", ""], ["decline", "No", ""]], { worldRef: ref, ...more })] });
+  test("one answer for several lists and pins every matter it settles", () => {
+    const alike = [1, 2, 3].map((n) => ({ id: `stopped:${n}`, caseId: `case-${n}`, title: `Watch disk ${n}`, digest: `d-${n}` }));
+    const card = listed([{ ...KINDS.blocked, count: 3, alike }]).cards[0]!;
+    for (const one of alike) expect(card.preview.touches.join("\n")).toContain(`${one.title} (${one.caseId})`);
+    expect(card.preview.limits).toBe("These 3 matters, each listed here, and no other.");
+    expect(card.preview.records).toEqual([{ ref: "s2", expected_digest: "d-s2" }, ...alike.map((a) => ({ ref: a.id, expected_digest: a.digest }))]);
+  });
+  test("a replacement that changed since it was shown leaves the old one alone", async () => {
+    const w = await world((ref) => ({ mandates: [duty({ worldRef: ref }), duty({ worldRef: ref, mandateId: "m-9", status: "proposed", state: "proposed", digest: "new" })] }));
+    try {
+      await expect(changeWork(w.ports, w.access, { id: w.team.id, institution: "i-1", op: "replace_duty", duty: "m-9", digest: "stale", replaces: "m-1" })).rejects.toThrow("has changed since it was shown");
+      expect(w.wrote()).toEqual([]); expect(w.codes).toEqual([]);
+    } finally { w.clean(); }
+  });
+  test("a preview that was cancelled, opened again or edited is not the one that was confirmed", () => {
+    const ui: UiState = { ...START, data: { ...deskState(), decide: listed([KINDS.blocked]) } }, open = (from: UiState): UiState => deskReducer(from, { type: "preview-open", cardId: "organization:s2", choice: "accept" });
+    const first = open(ui), asked = first.decision!;
+    expect(stillThePreview(asked, deskReducer(first, { type: "decision-busy" }).decision)).toBe(true);
+    expect(stillThePreview(asked, open(deskReducer(first, { type: "preview-close" })).decision)).toBe(false);
+    expect(stillThePreview(asked, deskReducer(first, { type: "reason", text: "another" }).decision)).toBe(false);
+  });
+  for (const capability of ["mandate.list", "change.list"]) test(`${capability} failing is said, never shown as nothing waiting`, async () => {
+    const w = await world(items(capability === "mandate.list" ? { kind: "conflict", worldRef: "" } : {}), (a) => (a.capability === capability ? "gone" : null));
+    try { const seen = await readAttention(w.ports, () => w.access); expect(seen.unasked).not.toBeNull(); expect(seen.items).toEqual([]); } finally { w.clean(); }
+  });
+  for (const [digest, shown] of [["d-change:c-1", true], ["other", false]] as const) test(`a change is shown only in the version asked about (${digest})`, async () => {
+    const w = await world(items({}), () => null, [{ ...change, digest }]);
+    try { expect((await readAttention(w.ports, () => w.access)).items[0]!.proposal !== undefined).toBe(shown); } finally { w.clean(); }
+  });
+  test("a team that cannot be read is not shown as idle, nor its decisions as none", async () => {
+    const w = await world((ref) => ({ mandates: [] as Duty[] }), (a) => (a.capability === "institution.read" ? "gone" : null));
+    try {
+      await expect(decisionsMade(w.ports, w.access)).rejects.toThrow();
+      expect((await readOverview(w.ports, w.access)).connected).toBe(false);
+    } finally { w.clean(); }
+  });
+});

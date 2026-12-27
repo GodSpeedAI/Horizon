@@ -12,7 +12,7 @@ const semantics = semanticsAt("/desk/model");
 import { PanelCard } from "./Panels.tsx";
 import type { SandboxedAppProps } from "../apps/SandboxedApp.tsx";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { type OpenDecision, workView, type Action, type UiState } from "./attention.ts";
+import { type OpenDecision, stillThePreview, workView, type Action, type UiState } from "./attention.ts";
 import { usePersonalSurfaces } from "@godspeedai/cognate-ui-astryx/personal-surfaces";
 import { surfaceAnswered } from "@godspeedai/cognate-ui-astryx/surfaces";
 import { surfaceActions, surfaceLists, surfaceParts } from "../../surface-catalog.ts";
@@ -146,6 +146,11 @@ export function Desk(props: DeskProps): ReactNode {
   const { ui, dispatch, io } = props;
   const live = useRef(ui);
   live.current = ui;
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => { here.current = false; };
+  }, []);
   const confirm = (): void => {
     const open = ui.decision;
     const card = open === null ? undefined : ui.data?.decide.cards.find((c) => c.id === open.cardId);
@@ -157,7 +162,7 @@ export function Desk(props: DeskProps): ReactNode {
       // The code is typed in Horizon's terminal. For an organization's matter the answer goes on by itself once it is, for as
       // long as the same preview stays open; closing it takes the answer back.
       if (card.organization === undefined || !waitsForCode(result.message)) return;
-      const same = (): boolean => { const now = live.current.decision; return now !== null && now.cardId === open.cardId && now.choice === open.choice && now.code === open.code; };
+      const same = (): boolean => here.current && stillThePreview(open, live.current.decision);
       const last = await untilConfirmed(send, same);
       if (last && same()) dispatch({ type: "decision-result", ok: last.ok, message: last.message });
     });

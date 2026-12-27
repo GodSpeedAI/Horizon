@@ -302,6 +302,13 @@ export function currentRevOf(state: DeskState | null): (id: string) => string | 
   };
 }
 
+/**
+ * Whether the preview a confirm was pressed on is still the one open, unedited. Every opening has its own list of records,
+ * so one that was cancelled and opened again is another, and waits for its own confirm.
+ */
+export const stillThePreview = (asked: NonNullable<UiState["decision"]>, now: UiState["decision"]): boolean =>
+  now !== null && now.records === asked.records && now.reason === asked.reason;
+
 export function deskReducer(ui: UiState, action: Action): UiState {
   const next = step(ui, action);
   // Only an open board keeps a connection up to date. Without one it would be shown as it once was.
@@ -404,7 +411,7 @@ function step(ui: UiState, action: Action): UiState {
       if (!card) return ui;
       // A choice the card does not offer cannot be opened (a key press must not get past a button that is not drawn).
       if (action.choice !== "hold" && (choiceOf(card.preview, action.choice) === null || card.blocked !== null)) return { ...ui, decideNote: { ok: false, message: card.blocked ?? (action.choice === "accept" ? "Accepting is not available here." : "Rejecting is not available here.") } };
-      return { ...ui, decision: { cardId: card.id, choice: action.choice, code: card.preview.code, records: card.preview.records, reason: "", busy: false, problem: null }, decideNote: null, focus: "decision" };
+      return { ...ui, decision: { cardId: card.id, choice: action.choice, code: card.preview.code, records: [...card.preview.records], reason: "", busy: false, problem: null }, decideNote: null, focus: "decision" };
     }
     case "propose": {
       // The same preview as pressing the button on that card, with the condition named and a reason to start from. While

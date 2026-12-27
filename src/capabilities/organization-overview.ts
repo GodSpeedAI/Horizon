@@ -63,11 +63,11 @@ export async function readOverview(ports: OrganizationPorts, access: Access): Pr
   try {
     const [listed, standing, attention, asked] = await Promise.all([
       call<{ institutions: readonly Row[] }>(access, "institution.list", {}, false), call<{ mandates: readonly Duty[]; resources: readonly Resource[] }>(access, "mandate.list", {}, false),
-      readAttention(ports, () => access), call<{ changes: readonly Change[] }>(access, "change.list", {}, false).then((r) => (Array.isArray(r?.changes) ? r.changes : null), () => null),
+      readAttention(ports, () => access), call<{ changes: readonly Change[] }>(access, "change.list", {}, false),
     ]);
     if (attention.unasked) return lost(attention.unasked);
-    if (![listed?.institutions, standing?.mandates, standing?.resources].every(Array.isArray)) return lost("Workbench did not answer in a form this desk can read.");
-    [rows, duties, resources, items, changes] = [listed.institutions, standing.mandates, standing.resources, attention.items, asked];
+    if (![listed?.institutions, standing?.mandates, standing?.resources, asked?.changes].every(Array.isArray)) return lost("Workbench did not answer in a form this desk can read.");
+    [rows, duties, resources, items, changes] = [listed.institutions, standing.mandates, standing.resources, attention.items, asked.changes];
   } catch (error) { return lost(error instanceof NoteRefused ? error.message : "Workbench did not answer."); }
   const owner = new Map(mine.flatMap((o) => o.worlds.map((w) => [w, o.id] as const))), active = new Map<string, Row>();
   // One organization can have an older working copy still running beside the newer one. The newest that runs stands for it.
@@ -85,10 +85,15 @@ export async function readOverview(ports: OrganizationPorts, access: Access): Pr
       duties: own.filter((d) => d.status !== "ended").map((d) => glance(d, needs.filter((i) => i.mandateId === d.mandateId).length)) };
   });
   // A case a person gave by hand is not in any list, so the few teams that could have one running are looked at.
-  if (quiet.length <= LOOK_INTO) await Promise.all(quiet.map(async ({ at, institution }) => {
-    const read = await call<WorkingInstitution>(access, "institution.read", { institutionId: institution }, false).catch(() => null);
-    if (read?.cases?.some((c) => c.status === "running")) teams[at] = { ...teams[at]!, state: "working" };
-  }));
+  if (quiet.length <= LOOK_INTO) {
+    try {
+      await Promise.all(quiet.map(async ({ at, institution }) => {
+        const read = await call<WorkingInstitution>(access, "institution.read", { institutionId: institution }, false);
+        if (!Array.isArray(read?.cases)) throw new NoteRefused("Workbench did not answer in a form this desk can read.");
+        if (read.cases.some((c) => c.status === "running")) teams[at] = { ...teams[at]!, state: "working" };
+      }));
+    } catch (error) { return lost(error instanceof NoteRefused ? error.message : "Workbench did not answer."); }
+  }
   const here = new Set(teams.flatMap((t) => (t.institution ? [t.institution] : []))), ties = tiesOf(duties.filter((d) => here.has(d.institutionId)), resources);
   return {
     connected: true, words: "", teams: teams.map((t, n) => [t, n] as const).sort(([a, x], [b, y]) => RANK.indexOf(a.state) - RANK.indexOf(b.state) || x - y).map(([t]) => t), ties: ties.slice(0, TIES), tiesInAll: ties.length, changes,
@@ -118,7 +123,10 @@ export async function decisionsMade(ports: OrganizationPorts, access: Access): P
   const latest = new Map<string, string>();
   for (const d of mandates) for (const e of d.episodes) if (e.at > (latest.get(d.institutionId) ?? "")) latest.set(d.institutionId, e.at);
   const mine = institutions.filter((i) => worlds.has(i.worldRef) && (i.cases ?? 1) > 0), look = mine.toSorted((a, b) => (latest.get(b.institutionId) ?? "").localeCompare(latest.get(a.institutionId) ?? "")).slice(0, LOOK_INTO);
-  const read = await Promise.all(look.map((i) => call<WorkingInstitution>(access, "institution.read", { institutionId: i.institutionId }, false).then((r) => ({ i, r }), () => null)));
-  const decisions = read.flatMap((x) => (x ? x.r.cases.flatMap((c) => c.steps.filter((s) => s.substrate === "person" && s.endedAt).map((s): DecisionMade => ({ institution: x.i.institutionId, case: c.caseId, step: s.interaction, team: x.i.title, about: c.text, said: SAID[s.verdict ?? s.status] ?? s.status, by: s.participant, at: s.endedAt!, note: s.note, facts: c.facts }))) : []));
+  const read = await Promise.all(look.map((i) => call<WorkingInstitution>(access, "institution.read", { institutionId: i.institutionId }, false).then((r) => {
+    if (!Array.isArray(r?.cases)) throw new NoteRefused("Workbench did not answer in a form this desk can read.");
+    return { i, r };
+  })));
+  const decisions = read.flatMap((x) => x.r.cases.flatMap((c) => c.steps.filter((s) => s.substrate === "person" && s.endedAt).map((s): DecisionMade => ({ institution: x.i.institutionId, case: c.caseId, step: s.interaction, team: x.i.title, about: c.text, said: SAID[s.verdict ?? s.status] ?? s.status, by: s.participant, at: s.endedAt!, note: s.note, facts: c.facts }))));
   return { decisions: decisions.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 12), looked: look.length, teams: mine.length };
 }
