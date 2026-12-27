@@ -389,7 +389,7 @@ try {
           else if (i.kind === "step" && i.choices[0]) await hq.answer(i, i.choices[0].id, "Checked");
         }
         const cases = await improvementCases();
-        return cases.length > before && cases.every((c) => c.status !== "active" && c.status !== "open" && c.status !== "working" && c.status !== "waiting");
+        return cases.length > before && cases.every((c) => c.status === "done" || c.status === "stopped") && !(await hq.items()).some((i) => i.kind === "stopped");
       }, 420_000, 2000);
     }
     const listed = ((await hq.go("change.list")).changes ?? []) as Any[];
