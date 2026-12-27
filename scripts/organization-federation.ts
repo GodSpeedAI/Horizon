@@ -119,9 +119,10 @@ try {
   const visit = async (view: string): Promise<void> => { await page.reload(); await page.locator(".desk").waitFor(); await page.locator(`[data-view="${view}"]`).click(); };
   let clicks = 0;
   /** Answers one matter as a person does: open Needs You, read the card, choose, look at the preview, confirm. */
-  const answerOnScreen = async (words: RegExp, choice: "accept" | "reject", name?: string): Promise<void> => {
+  /** Answers the first card of this organization. Its name is on its own line of the card; other words may be on every card. */
+  const answerOnScreen = async (organization: string, choice: "accept" | "reject", name?: string): Promise<void> => {
     await visit("decide");
-    const card = page.locator('[data-kind="organization"]').filter({ hasText: words }).first();
+    const card = page.locator('[data-kind="organization"]').filter({ has: page.getByText(`Organization: ${organization}`, { exact: true }) }).first();
     await card.waitFor();
     if (name) await picture(name);
     const id = await card.getAttribute("data-card-id");
@@ -200,7 +201,7 @@ try {
   await observe("disk.measured", "disk-real", { used_percent: used, severity: used > 90 ? "high" : "low" });
   await observe("disk.measured", "disk-real", { used_percent: used, severity: used > 90 ? "high" : "low" });
   await until("the measurement waits for Sam", async () => (await hq.items()).length === 1);
-  await answerOnScreen(/Keep the disk from filling up|verify/i, "accept", "2-needs-you");
+  await answerOnScreen(org.operations!.title, "accept", "2-needs-you");
   await until("the case is settled", async () => (await operationsCases()).some((c) => c.status === "done"));
   must((await operationsCases()).length === 1, "the same event was worked twice");
   await until("it sleeps again", async () => (await workOf(org.operations!.id)).duties!.find((d) => d.mandateId === watching)!.state === "dormant");
@@ -210,7 +211,6 @@ try {
   const settleAll = async (n: number, prefix: string): Promise<{ asked: number; went_on: number; ms: number }> => {
     const t0 = Date.now(); let asked = 0, went_on = 0;
     for (let k = 0; k < n; k++) { const high = k % 4 === 3, percent = high ? 95 + (k % 5) : 40 + k; await observe("disk.measured", `${prefix}-${k}`, { used_percent: percent, severity: high ? "high" : "low" }); }
-    const before = (await operationsCases()).length;
     await until(`${n} cases have ended`, async () => {
       for (const i of await hq.items()) {
         if (i.institution !== org.operations!.title) continue;
@@ -223,7 +223,8 @@ try {
         await hq.answer(i, Number(c.facts.used_percent) >= 95 ? "fails" : "holds", "Checked"); asked++;
       }
       const d = (await workOf(org.operations!.id)).duties!.find((x) => x.status === "active" && x.terms.title.startsWith("Keep the disk"));
-      return d !== undefined && d.waiting === 0 && d.state === "dormant" && before >= 0;
+      // The last reading is refused too, and its case stays with the person until they close it.
+      return d !== undefined && d.waiting === 0 && d.state === "dormant" && !(await hq.items()).some((i) => i.institution === org.operations!.title);
     }, 170_000, 250);
     return { asked, went_on, ms: Date.now() - t0 };
   };
@@ -295,7 +296,7 @@ try {
   tell(`Only the lab's own steward could settle it there. The lab had one case, not two, after both crashes. Headquarters kept the lab's signed receipt, with ${back.receipt.envelope.body.evidence.length} pieces of evidence named by digest.`);
 
   part("The person settles, in Needs You");
-  for (const [who, read, words] of [["Improvement", improving, /simplification/i], ["Product", product, /change/i]] as const) {
+  for (const [who, read, words] of [["Improvement", improving, org.improvement!.title], ["Product", product, org.product!.title]] as const) {
     await until(`${who} reaches Sam`, async () => { const c = await read(); if (c?.steps.some((s) => s.status === "waiting")) return true; for (const i of await hq.items()) if (i.kind === "stopped") { tell(`- ${i.institution} stopped (“${i.because.slice(0, 160)}”); Sam said to try again.`); await hq.answer(i, "again"); } return false; }, MODEL ? 600_000 : 60_000, 1000);
     await answerOnScreen(words, "accept", `5-${who.toLowerCase()}`);
     const c = await until(`${who} is settled`, async () => { const x = await read(); return x?.status === "done" ? x : null; });
