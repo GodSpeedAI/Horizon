@@ -1,0 +1,39 @@
+{
+ "at": "2026-12-28T22:49:03.747Z",
+ "teams": 3000,
+ "responsibilities": 3750,
+ "waiting": 40,
+ "limits": {
+  "actions_for_frequent_ordinary_intention": 3,
+  "fields_for_frequent_ordinary_intention": 1,
+  "page_changes_for_frequent_ordinary_intention": 1,
+  "things_to_remember_between_screens": 0,
+  "waiting_with_nothing_said_ms": 1000,
+  "typing_and_switching_p95_ms": 100,
+  "organization_overview_3_and_3000_teams_ms": 1000,
+  "finding_one_team_among_3000_ms": 100,
+  "page_memory_at_3000_teams_mb": 150,
+  "organization_idle_requests_8s_max": 1,
+  "total_desk_idle_requests_8s_max": 8
+ },
+ "beforeR7Ms": 281,
+ "idleUrls": {
+  "/desk/state.json": 4,
+  "/desk/conversation": 1,
+  "/desk/disclosure/recipients": 1
+ },
+ "measured": {
+  "overview, first time": 410,
+  "typing in the search, p95": 26.5,
+  "found among 3,000": 14.800000071525574,
+  "typing in the ask, p95": 19.40000009536743,
+  "switching views, p95": 44.89999997615814,
+  "overview, again": 16.5,
+  "delayed route: intercepted count": 1,
+  "delayed route: search among 3,000": 21.299999952316284,
+  "delayed route: switch view": 17.200000047683716,
+  "page memory, MB": 12.24,
+  "organization requests in 8 s at rest": 0,
+  "total requests in 8 s at rest": 6
+ }
+}

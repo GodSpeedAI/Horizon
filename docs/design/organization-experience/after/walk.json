@@ -1,0 +1,358 @@
+{
+ "at": "2026-12-28T22:48:32.472Z",
+ "times": {
+  "open the desk": 333,
+  "switch to Needs you": 83,
+  "switch to Organization": 92,
+  "open a team, at its work": 138
+ },
+ "results": {
+  "R1": {
+   "title": "Answer something that needs me",
+   "actions": 3,
+   "fields": 0,
+   "letters": 0,
+   "pages": 1,
+   "codes": 0,
+   "remember": [],
+   "firstSign": [
+    7,
+    13,
+    4
+   ],
+   "waits": [
+    3,
+    6
+   ],
+   "ms": 396,
+   "ok": true,
+   "note": ""
+  },
+  "R2": {
+   "title": "Set up a standing responsibility",
+   "actions": 5,
+   "fields": 1,
+   "letters": 69,
+   "pages": 2,
+   "codes": 1,
+   "remember": [],
+   "firstSign": [
+    5,
+    3,
+    12,
+    4
+   ],
+   "waits": [
+    3,
+    93,
+    3,
+    1832
+   ],
+   "ms": 2325,
+   "ok": true,
+   "note": ""
+  },
+  "R3": {
+   "title": "See what a responsibility promises and whether it is well",
+   "actions": 2,
+   "fields": 0,
+   "letters": 0,
+   "pages": 2,
+   "codes": 0,
+   "remember": [],
+   "firstSign": [
+    11,
+    4
+   ],
+   "waits": [
+    12,
+    197
+   ],
+   "ms": 454,
+   "ok": true,
+   "note": ""
+  },
+  "R4": {
+   "title": "Pause a responsibility and let it go on",
+   "actions": 4,
+   "fields": 0,
+   "letters": 0,
+   "pages": 2,
+   "codes": 0,
+   "remember": [],
+   "firstSign": [
+    16,
+    11,
+    8,
+    4
+   ],
+   "waits": [
+    192,
+    309,
+    300,
+    300
+   ],
+   "ms": 1582,
+   "ok": true,
+   "note": ""
+  },
+  "R7": {
+   "title": "Understand what went wrong and get going again",
+   "actions": 3,
+   "fields": 0,
+   "letters": 0,
+   "pages": 1,
+   "codes": 0,
+   "remember": [],
+   "firstSign": [
+    10,
+    10,
+    5
+   ],
+   "waits": [
+    7,
+    6,
+    195
+   ],
+   "ms": 483,
+   "ok": true,
+   "note": ""
+  },
+  "R5": {
+   "title": "Change a responsibility",
+   "actions": 6,
+   "fields": 1,
+   "letters": 1,
+   "pages": 2,
+   "codes": 1,
+   "remember": [],
+   "firstSign": [
+    6,
+    4,
+    116,
+    62,
+    12
+   ],
+   "waits": [
+    9,
+    89,
+    53,
+    873,
+    1859
+   ],
+   "ms": 5299,
+   "ok": true,
+   "note": ""
+  },
+  "R6": {
+   "title": "See what would happen if one were paused",
+   "actions": 4,
+   "fields": 0,
+   "letters": 0,
+   "pages": 2,
+   "codes": 0,
+   "remember": [],
+   "firstSign": [
+    11,
+    3,
+    3,
+    2
+   ],
+   "waits": [
+    16,
+    226,
+    123
+   ],
+   "ms": 954,
+   "ok": true,
+   "note": ""
+  },
+  "C": {
+   "title": "Notice that two teams would do the same",
+   "actions": 2,
+   "fields": 0,
+   "letters": 0,
+   "pages": 2,
+   "codes": 0,
+   "remember": [],
+   "firstSign": [
+    5,
+    3
+   ],
+   "waits": [
+    34,
+    352,
+    14
+   ],
+   "ms": 692,
+   "ok": true,
+   "note": ""
+  },
+  "R8": {
+   "title": "End a responsibility, and set it up again",
+   "actions": 2,
+   "fields": 0,
+   "letters": 0,
+   "pages": 2,
+   "codes": 0,
+   "remember": [],
+   "firstSign": [
+    12,
+    7
+   ],
+   "waits": [
+    19
+   ],
+   "ms": 21738,
+   "ok": false,
+   "note": "waitFor: Timeout 20000ms exceeded."
+  },
+  "R9": {
+   "title": "Go from a decision to the team, its work and evidence, and back",
+   "actions": 2,
+   "fields": 0,
+   "letters": 0,
+   "pages": 2,
+   "codes": 0,
+   "remember": [],
+   "firstSign": [
+    18,
+    7
+   ],
+   "waits": [
+    37,
+    837,
+    7
+   ],
+   "ms": 1173,
+   "ok": true,
+   "note": ""
+  },
+  "A": {
+   "title": "Say what I want and have a team take it (stand-in for the AI worker)",
+   "actions": 4,
+   "fields": 1,
+   "letters": 84,
+   "pages": 1,
+   "codes": 0,
+   "remember": [],
+   "firstSign": [
+    13,
+    4,
+    12
+   ],
+   "waits": [
+    44,
+    4910,
+    874
+   ],
+   "ms": 6231,
+   "ok": true,
+   "note": ""
+  },
+  "B": {
+   "title": "Ask what needs me, in my own words",
+   "actions": 3,
+   "fields": 1,
+   "letters": 31,
+   "pages": 1,
+   "codes": 0,
+   "remember": [],
+   "firstSign": [
+    13,
+    3
+   ],
+   "waits": [
+    17,
+    7
+   ],
+   "ms": 254,
+   "ok": true,
+   "note": ""
+  },
+  "D": {
+   "title": "Let another machine give us work",
+   "actions": 6,
+   "fields": 2,
+   "letters": 30,
+   "pages": 1,
+   "codes": 1,
+   "remember": [
+    "the address of this machine"
+   ],
+   "firstSign": [
+    17,
+    15,
+    5,
+    11
+   ],
+   "waits": [
+    25,
+    1904
+   ],
+   "ms": 3510,
+   "ok": false,
+   "note": "Work for other machines needs SEA-Forge to decide about it and RealityTrace to check how it ended. Neither is switched on here. Set COGNATE_GOVERNANCE=sea-forge and the COGNATE_REALITYTRACE_ settings, as the page Connect two machines describes, and start Workbench again. Nothing was changed."
+  },
+  "F": {
+   "title": "Have the organization find a simpler way",
+   "actions": 3,
+   "fields": 0,
+   "letters": 0,
+   "pages": 2,
+   "codes": 0,
+   "remember": [],
+   "firstSign": [
+    9,
+    6,
+    164
+   ],
+   "waits": [
+    92,
+    14
+   ],
+   "ms": 709,
+   "ok": true,
+   "note": ""
+  },
+  "G": {
+   "title": "See what the whole organization is doing",
+   "actions": 1,
+   "fields": 0,
+   "letters": 0,
+   "pages": 1,
+   "codes": 0,
+   "remember": [],
+   "firstSign": [
+    21
+   ],
+   "waits": [
+    136,
+    23
+   ],
+   "ms": 346,
+   "ok": true,
+   "note": ""
+  },
+  "E": {
+   "title": "Workbench stops, and comes back",
+   "actions": 2,
+   "fields": 0,
+   "letters": 0,
+   "pages": 0,
+   "codes": 0,
+   "remember": [],
+   "firstSign": [
+    6,
+    39
+   ],
+   "waits": [
+    114,
+    646
+   ],
+   "ms": 5125,
+   "ok": true,
+   "note": ""
+  }
+ }
+}
