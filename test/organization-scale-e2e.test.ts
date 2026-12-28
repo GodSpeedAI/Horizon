@@ -10,12 +10,18 @@ import { chromium, type Browser, type BrowserContext, type Page } from "playwrig
 import type { Access } from "../src/adapters/workshop.ts";
 import { changeOrganization, ORGANIZATION_COLLECTION, type OrganizationPorts } from "../src/capabilities/organization.ts";
 import type { AttentionItem, Duty } from "../src/capabilities/organization-work.ts";
-import { faults, unseenFocus } from "./support/accessible.ts";
+import { assertReducedMotion, faults, unseenFocus } from "./support/accessible.ts";
 import { binary, open, start } from "./support/desk-browser.ts";
 
 const OUT = process.env.HORIZON_SCALE_OUT;
-/** The limits are written in docs/design/organization-experience/README.md. A busy computer gets this much more room here. */
-const ROOM = 2.5;
+/** Strict limits from docs/design/organization-experience/LIMITS.json (no multiplier). */
+const LIMITS = JSON.parse(readFileSync(join(import.meta.dir, "../docs/design/organization-experience/LIMITS.json"), "utf8")) as {
+  m2_section_30_items: Record<string, number>;
+  regression_tolerance: { relative_pct: number; absolute_ms: number };
+};
+const BEFORE_WALK = JSON.parse(readFileSync(join(import.meta.dir, "../docs/design/organization-experience/before/walk.json"), "utf8")) as {
+  journeys: Record<string, { ms: number; ok: boolean }>;
+};
 const HOUR = 3_600_000, ago = (hours: number): string => new Date(Date.now() - hours * HOUR).toISOString();
 const world = (n: number): string => `world:team-${n}@sha256:${String(n).padStart(64, "0")}`;
 const compiler = { compile: async (_sea: string, namespace: string) => ({ state: "compiled", institution: { schema_version: "domainforge-institution/v1", status: "proposed", namespace, world_ref: world(0), units: [], roles: ["Analyst", "Founder"].map((name) => ({ name, semantic_ref: `r::${name}`, units: [], performs: [], reviews: [], independent_of: [], may_be: [] })), interactions: [{ id: "look", semantic_ref: "r::look", declaration_key: "concept:look", resource: "look", from: "A", to: "A", performed_by: "Analyst", kind: "work", after: [], reviews: null, when: null, requires_person: false, within_minutes: null, evidence: null, basis: "declared", source: [] }], policies: [], measures: [], gaps: [] }, event_map: { schema_version: "domainforge-event-map/v1", namespace, world_ref: world(0), operations: [], concepts: [] } }) } as never;
@@ -105,47 +111,125 @@ describe.skipIf(binary === null)("the organization in the browser", () => {
       for (let n = 0; n < 12; n++) { turns.push(await felt(page, "click", '.nav [data-view="decide"]', "", "document.querySelector('.decision-card')")); await page.waitForTimeout(60); turns.push(await felt(page, "click", '.nav [data-view="organization"]', "", "document.querySelector('#main .org h1')")); await page.waitForTimeout(60); }
       measured["switching views, p95"] = p95(turns);
       measured["overview, again"] = await felt(page, "click", '.nav [data-view="today"]', "", "!document.querySelector('.org')").then(() => felt(page, "click", '.nav [data-view="organization"]', "", "document.querySelector('[data-sum]')"));
+      // Delayed unrelated & model-drafting routes must not block typing or switching among 3,000 teams.
+      let delayedCount = 0;
+      let routeActive = true;
+      await page.route("**/desk/**", async (route) => {
+        const u = route.request().url();
+        if (u.includes("/desk/today") || u.includes("/desk/explore") || u.includes("/desk/organization/draft")) {
+          delayedCount++;
+          await new Promise((r) => setTimeout(r, 2500));
+        }
+        if (!routeActive) return;
+        await route.continue().catch(() => undefined);
+      });
+      const pendingExplore = page.evaluate(() => fetch("/desk/explore").catch(() => null));
+      const deadline = Date.now() + 5000;
+      while (delayedCount < 1 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
+      expect(delayedCount).toBeGreaterThanOrEqual(1);
+      const delayedTypeMs = await felt(page, "input", ".org-find", "area 2998.0", "document.querySelectorAll('[data-team]').length === 1 && document.querySelector('[data-team] b').textContent === 'Team 2998'");
+      const delayedSwitchMs = await felt(page, "click", '.nav [data-view="decide"]', "", "document.querySelector('.decision-card')");
+      measured["delayed route: intercepted count"] = delayedCount;
+      measured["delayed route: search among 3,000"] = delayedTypeMs;
+      measured["delayed route: switch view"] = delayedSwitchMs;
+      await pendingExplore;
+      routeActive = false;
+      await page.unroute("**/desk/**");
       // Needs You stays readable, and an answer is given in three presses.
-      await nav(page, "decide").click(); expect(await page.locator("[data-ahead]").textContent()).toStartWith("40 things wait for you"); expect(await page.locator(".decision-card").count()).toBeLessThanOrEqual(20);
+      expect(await page.locator("[data-ahead]").textContent()).toStartWith("40 things wait for you"); expect(await page.locator(".decision-card").count()).toBeLessThanOrEqual(20);
       const first = page.locator(".decision-card").first(), id = await first.getAttribute("data-card-id"); await first.locator('[data-choice="accept"]').click(); await page.locator("[data-confirm]").click(); await page.locator(`[data-card-id="${id}"]`).waitFor({ state: "detached" });
       expect(d.bench.answered).toEqual([id!.replace("organization:", "")]);
-      await cdp.send("HeapProfiler.collectGarbage"); const heap = (await cdp.send("Runtime.getHeapUsage")).usedSize / 1e6; measured["page memory, MB"] = heap;
-      await nav(page, "organization").click(); await page.locator("[data-sum]").waitFor(); let asked = 0; page.on("request", (r) => { if (r.url().includes("/desk/organization")) asked++; }); await page.waitForTimeout(8000); measured["organization requests in 8 s at rest"] = asked;
-      console.log(JSON.stringify(measured)); if (OUT) { mkdirSync(OUT, { recursive: true }); writeFileSync(join(OUT, "scale.json"), `${JSON.stringify({ at: new Date().toISOString(), teams: 3000, responsibilities: d.bench.duties.length, waiting: 40, measured }, null, 1)}\n`); await page.screenshot({ path: join(OUT, "20-three-thousand.jpg"), type: "jpeg", quality: 62 }); }
-      for (const [what, limit] of [["overview, first time", 1000], ["overview, again", 1000], ["typing in the search, p95", 100], ["found among 3,000", 100], ["typing in the ask, p95", 100], ["switching views, p95", 100]] as const) expect({ what, within: measured[what]! < limit * ROOM ? "yes" : measured[what] }).toEqual({ what, within: "yes" });
-      expect(heap).toBeLessThan(150); expect(asked).toBeLessThanOrEqual(1);
+      await cdp.send("HeapProfiler.collectGarbage"); const heap = (await cdp.send("Runtime.getHeapUsage")).usedSize / 1e6; measured["page memory, MB"] = Number(heap.toFixed(2));
+      await nav(page, "organization").click(); await page.locator("[data-sum]").waitFor();
+      await page.waitForTimeout(300);
+      let asked = 0, totalIdle = 0;
+      const idleUrls: Record<string, number> = {};
+      const onReq = (r: { url(): string }) => {
+        totalIdle++;
+        const path = new URL(r.url()).pathname;
+        idleUrls[path] = (idleUrls[path] ?? 0) + 1;
+        if (r.url().includes("/desk/organization")) asked++;
+      };
+      page.on("request", onReq);
+      await page.waitForTimeout(8000);
+      page.off("request", onReq);
+      measured["organization requests in 8 s at rest"] = asked;
+      measured["total requests in 8 s at rest"] = totalIdle;
+      console.log("IDLE_URLS", JSON.stringify(idleUrls));
+      console.log(JSON.stringify(measured));
+      if (OUT) {
+        mkdirSync(OUT, { recursive: true });
+        writeFileSync(join(OUT, "scale.json"), `${JSON.stringify({ at: new Date().toISOString(), teams: 3000, responsibilities: d.bench.duties.length, waiting: 40, limits: LIMITS.m2_section_30_items, beforeR7Ms: BEFORE_WALK.journeys.R7?.ms ?? null, idleUrls, measured }, null, 1)}\n`);
+        await page.screenshot({ path: join(OUT, "20-three-thousand.jpg"), type: "jpeg", quality: 62 });
+      }
+      const lim = LIMITS.m2_section_30_items;
+      for (const [what, limit] of [
+        ["overview, first time", lim.organization_overview_3_and_3000_teams_ms!],
+        ["overview, again", lim.organization_overview_3_and_3000_teams_ms!],
+        ["typing in the search, p95", lim.typing_and_switching_p95_ms!],
+        ["found among 3,000", lim.finding_one_team_among_3000_ms!],
+        ["typing in the ask, p95", lim.typing_and_switching_p95_ms!],
+        ["switching views, p95", lim.typing_and_switching_p95_ms!],
+        ["delayed route: search among 3,000", lim.finding_one_team_among_3000_ms!],
+        ["delayed route: switch view", lim.typing_and_switching_p95_ms!],
+      ] as const) expect({ what, within: measured[what]! <= limit ? "yes" : measured[what] }).toEqual({ what, within: "yes" });
+      expect(heap).toBeLessThan(lim.page_memory_at_3000_teams_mb!);
+      expect(asked).toBeLessThanOrEqual(lim.organization_idle_requests_8s_max!);
+      expect(totalIdle).toBeLessThanOrEqual(lim.total_desk_idle_requests_8s_max!);
     } finally { await d.clean(); }
   }, 115_000);
 
-  test("three teams: every screen can be read and used by anyone, and a broken one is caught", async () => {
+  test("three teams: every screen can be read and used by keyboard alone with axe-core and reduced motion, and a broken one is caught", async () => {
     const d = await desk(3, 2);
     try {
-      const { page } = await enter(d, { reducedMotion: "reduce" }), wrong: string[] = [];
+      const { page } = await enter(d, { reducedMotion: "reduce", bypassCSP: true }), wrong: string[] = [];
+      const checkedScreens: string[] = [];
       const look = async (screen: string, within = "#main"): Promise<void> => {
+        checkedScreens.push(screen);
         for (const [width, height] of [[1440, 900], [390, 844]] as const) for (const theme of ["light", "dark"]) {
           await page.setViewportSize({ width, height }); await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme); await page.waitForTimeout(60);
           for (const f of await faults(page, within)) wrong.push(`${screen} ${width} ${theme}: ${f.rule}: ${f.what}`);
+          for (const f of await assertReducedMotion(page, within)) wrong.push(`${screen} ${width} ${theme}: ${f.rule}: ${f.what}`);
         }
         await page.setViewportSize({ width: 1440, height: 900 });
         for (const f of await unseenFocus(page, within)) wrong.push(`${screen}: ${f.rule}: ${f.what}`);
       };
-      await nav(page, "organization").click(); await page.locator("[data-sum]").waitFor(); await look("all teams", ".org");
+      const reach = async (what: string, dir: "Tab" | "Shift+Tab" = "Tab"): Promise<void> => {
+        for (let n = 0; n < 120; n++) {
+          if (await page.evaluate((w) => document.activeElement?.matches(w) === true, what)) return;
+          await page.keyboard.press(dir);
+        }
+        throw new Error(`the keyboard (${dir}) does not reach ${what}`);
+      };
+      const reachText = async (text: string, dir: "Tab" | "Shift+Tab" = "Tab"): Promise<void> => {
+        for (let n = 0; n < 120; n++) {
+          if (await page.evaluate((t) => (document.activeElement?.textContent ?? "").trim() === t, text)) return;
+          await page.keyboard.press(dir);
+        }
+        throw new Error(`the keyboard (${dir}) does not reach "${text}"`);
+      };
+      const reachAny = async (fn: () => Promise<void>, backFn: () => Promise<void>): Promise<void> => {
+        try { await fn(); } catch { await backFn(); }
+      };
+      // Pure keyboard-only journey: zero .focus() or .click() calls.
+      await reach('.nav [data-view="organization"]'); await page.keyboard.press("Enter"); await page.locator("[data-sum]").waitFor(); await look("all teams", ".org");
       expect(await page.locator(".org input[type=search], .org-group").count()).toBe(0);
-      // By keyboard alone: into the first team, open its responsibility, try what a pause would do, and back.
-      const reach = async (what: string): Promise<void> => { for (let n = 0; n < 80; n++) { if (await page.evaluate((w) => document.activeElement?.matches(w) === true, what)) return; await page.keyboard.press("Tab"); } throw new Error(`the keyboard does not reach ${what}`); };
-      await page.locator("#org-want-words").focus(); await reach(".org-open"); await page.keyboard.press("Enter"); await page.locator("#org-duties").waitFor(); await look("a team", ".org");
-      await page.locator(".org-back").focus(); await reach(".org-duty > summary"); await page.keyboard.press("Enter"); await page.locator(".org-duty[open] .org-promise").waitFor();
-      await page.getByRole("button", { name: "What if…" }).focus(); await page.keyboard.press("Enter"); await page.getByRole("button", { name: "it were paused" }).focus(); await page.keyboard.press("Enter"); await page.locator("[data-hypothetical]").waitFor(); await look("what if", ".org");
-      await page.getByRole("button", { name: "Add", exact: true }).click(); expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("TEXTAREA"); await page.keyboard.type("Every Friday at 16:00 write down what changed"); await page.locator(".org-reads").waitFor(); expect(await page.locator(".org-reads").textContent()).toContain("Every Friday at 16:00"); await look("a new responsibility", ".org");
-      await nav(page, "decide").click(); await page.locator(".decision-card").first().waitFor(); await page.locator(".need-more > summary").first().click(); await look("Needs You", '[data-view-id="decide"]');
-      await page.locator('.decision-card [data-choice="accept"]').first().click(); await page.locator(".preview").waitFor(); await look("an answer before it is given", '[data-view-id="decide"]'); await page.keyboard.press("Escape");
+      await reachAny(() => reach(".org-open", "Tab"), () => reach(".org-open", "Shift+Tab")); await page.keyboard.press("Enter"); await page.locator("#org-duties").waitFor(); await look("a team", ".org");
+      await reachAny(() => reach(".org-duty > summary", "Tab"), () => reach(".org-duty > summary", "Shift+Tab")); await page.keyboard.press("Enter"); await page.locator(".org-duty[open] .org-promise").waitFor(); await look("responsibility detail", ".org");
+      await reachAny(() => reachText("What if…", "Tab"), () => reachText("What if…", "Shift+Tab")); await page.keyboard.press("Enter");
+      await reachAny(() => reachText("it were paused", "Tab"), () => reachText("it were paused", "Shift+Tab")); await page.keyboard.press("Enter"); await page.locator("[data-hypothetical]").waitFor(); await look("what if", ".org");
+      await reachAny(() => reachText("Add", "Tab"), () => reachText("Add", "Shift+Tab")); await page.keyboard.press("Enter");
+      expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("TEXTAREA"); await page.keyboard.type("Every Friday at 16:00 write down what changed"); await page.locator(".org-reads").waitFor(); expect(await page.locator(".org-reads").textContent()).toContain("Every Friday at 16:00"); await look("a new responsibility", ".org");
+      await reachAny(() => reach('.nav [data-view="decide"]', "Shift+Tab"), () => reach('.nav [data-view="decide"]', "Tab")); await page.keyboard.press("Enter"); await page.locator(".decision-card").first().waitFor();
+      await reachAny(() => reach(".need-more > summary", "Tab"), () => reach(".need-more > summary", "Shift+Tab")); await page.keyboard.press("Enter"); await look("Needs You", '[data-view-id="decide"]');
+      await reachAny(() => reach('.decision-card [data-choice="accept"]', "Tab"), () => reach('.decision-card [data-choice="accept"]', "Shift+Tab")); await page.keyboard.press("Enter"); await page.locator(".preview").waitFor(); await look("an answer before it is given", '[data-view-id="decide"]'); await page.keyboard.press("Escape");
+      expect(checkedScreens).toEqual(["all teams", "a team", "responsibility detail", "what if", "a new responsibility", "Needs You", "an answer before it is given"]);
       expect(wrong).toEqual([]);
-      // The same checks on a screen broken on purpose.
-      // Styled from script: the desk forbids a page its own style attributes, so those would break nothing.
+      // The same checks on a screen broken on purpose: both built-in checks AND unconditional axe-core catch defects.
       await page.evaluate(() => { const at = document.querySelector('[data-view-id="decide"]')!; at.insertAdjacentHTML("beforeend", '<button id="decide-h"></button><h2>Fine</h2><h4>Skips one</h4><p>Too faint</p><button>Small</button><div>wide</div>'); const [faint, small, wide] = [...at.children].slice(-3) as HTMLElement[]; Object.assign(faint!.style, { color: "#bbb", background: "#fff" }); Object.assign(small!.style, { height: "12px", minHeight: "0", padding: "0", outline: "none", boxShadow: "none" }); Object.assign(wide!.style, { width: "3000px", height: "1px" }); });
-      expect([...new Set((await faults(page, '[data-view-id="decide"]')).map((f) => f.rule))].sort()).toEqual(["contrast", "duplicate id", "heading order", "name", "too small", "too wide"]);
+      expect([...new Set((await faults(page, '[data-view-id="decide"]')).map((f) => f.rule))].sort()).toEqual(["axe", "contrast", "duplicate id", "heading order", "name", "too small", "too wide"]);
     } finally { await d.clean(); }
-  }, 115_000);
+  }, 180_000);
 
   test("what goes wrong says what happened, what is safe and one way on", async () => {
     const d = await desk(3, 2);

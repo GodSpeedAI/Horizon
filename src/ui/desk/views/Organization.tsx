@@ -32,15 +32,18 @@ export const showsCreate = (making: string | null, view: { readonly teams: reado
 /** What scrolls under this page: the nearest box that does. */
 const scroller = (from: HTMLElement | null): HTMLElement => { for (let at = from; at; at = at.parentElement) if (/auto|scroll/.test(getComputedStyle(at).overflowY) && at.scrollHeight > at.clientHeight) return at; return document.documentElement; };
 
+let lastOverview: { readonly origin: string; readonly view: OverviewView } | null = null;
+const cachedOverview = (): OverviewView | null => (lastOverview && lastOverview.origin === location.origin ? lastOverview.view : null);
+
 export function Organization({ presenting, waiting = NONE, toNeeds = () => undefined }: Props): ReactNode {
-  const at = usePlace(), [view, setView] = useState<OverviewView | null>(null), [open, setOpen] = useState<OrganizationView | null>(null);
+  const at = usePlace(), [view, setView] = useState<OverviewView | null>(cachedOverview), [open, setOpen] = useState<OrganizationView | null>(null);
   const [said, setSaid] = useState<Parameters<Say>[0]>(null), [busy, setBusy] = useState(false), [making, setMaking] = useState<string | null>(null), [step, setStep] = useState<string | null>(null), [lost, setLost] = useState("");
   const alive = useRef(true), page = useRef<HTMLDivElement>(null), [looking] = useState(turns);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const refresh = useCallback(async () => {
     const a = await ask<OverviewView>("/overview");
     if (!alive.current) return;
-    if (a.ok) { setView(a); setLost(""); } else setLost(a.message);
+    if (a.ok) { lastOverview = { origin: location.origin, view: a }; setView(a); setLost(""); } else setLost(a.message);
   }, []);
   // Read again when something was answered or arrived, and while a team works. A page where nothing moves asks for nothing.
   const answered = waiting.map((w) => w.card).join("\n"), moving = view?.teams.some((t) => t.state === "working") ?? false;

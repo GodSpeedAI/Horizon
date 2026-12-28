@@ -1,14 +1,27 @@
 /**
  * What a screen owes a person who does not use a pointer or does not see it well, checked in the running page: names, labels,
- * one heading order, readable contrast, room for a finger, nothing cut off, and a focus that shows. It needs no library, and
- * it is a floor and not a study with people.
+ * one heading order, readable contrast, room for a finger, nothing cut off, reduced motion, a focus that shows, and axe-core
+ * run unconditionally on every check. It is a floor and not a study with people.
  */
+import { createRequire } from "node:module";
 import type { Page } from "playwright-core";
 
-export interface Fault { readonly rule: "name" | "duplicate id" | "heading order" | "contrast" | "too small" | "too wide" | "focus"; readonly what: string }
-/** Everything wrong under `within`, or nothing. */
+const require = createRequire(import.meta.url);
+let cachedAxeSource: string | null = null;
+async function axeSource(): Promise<string> {
+  if (process.env.AXE_CORE) return Bun.file(process.env.AXE_CORE).text();
+  if (cachedAxeSource === null) cachedAxeSource = await Bun.file(require.resolve("axe-core/axe.min.js")).text();
+  return cachedAxeSource;
+}
+
+export interface Fault {
+  readonly rule: "name" | "duplicate id" | "heading order" | "contrast" | "too small" | "too wide" | "focus" | "axe" | "motion";
+  readonly what: string;
+}
+
+/** Everything wrong under `within` (built-in checks plus unconditional axe-core), or nothing. */
 export async function faults(page: Page, within: string): Promise<readonly Fault[]> {
-  return page.evaluate((within) => {
+  const own = await page.evaluate((within) => {
     const root = document.querySelector(within), found: { rule: string; what: string }[] = [];
     if (!root) return [{ rule: "name", what: `nothing at ${within}` }] as never;
     const shown = (e: Element): boolean => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && (e as HTMLElement).checkVisibility({ visibilityProperty: true, opacityProperty: true }); };
@@ -33,9 +46,59 @@ export async function faults(page: Page, within: string): Promise<readonly Fault
     for (const e of root.querySelectorAll("button, select, input:not([type=checkbox]):not([type=radio]):not([type=file]), summary")) if (shown(e) && e.getBoundingClientRect().height < 23.5) found.push({ rule: "too small", what: `${Math.round(e.getBoundingClientRect().height)} px ${say(e)}` });
     // A view scrolls by itself, so it can be too wide while the page is not.
     for (const box of [document.documentElement, root]) if (box.scrollWidth > box.clientWidth + 1) { found.push({ rule: "too wide", what: `${box.scrollWidth} in ${box.clientWidth}` }); break; }
-    return found as never;
+    return found as readonly Fault[];
+  }, within);
+
+  const src = await axeSource();
+  await page.evaluate((code) => {
+    if (!(window as unknown as { axe?: unknown }).axe) (0, eval)(code);
+  }, src);
+  const axe = await page.evaluate(async (selector) => {
+    const run = (window as unknown as { axe: { run: (at: string, o: object) => Promise<{ violations: { id: string; impact: string; nodes: { html: string; failureSummary: string }[] }[] }> } }).axe.run;
+    return (await run(selector, { resultTypes: ["violations"] })).violations
+      .filter((v) => v.impact === "serious" || v.impact === "critical")
+      .map((v) => ({ rule: "axe" as const, what: `${v.id}: ${v.nodes[0]!.html.slice(0, 140)} ${v.nodes[0]!.failureSummary.slice(0, 180)}` }));
+  }, within);
+  return [...own, ...axe];
+}
+
+/** Verifies reduced-motion preference is active and nothing visible under `within` animates or transitions beyond 10ms. */
+export async function assertReducedMotion(page: Page, within: string): Promise<readonly Fault[]> {
+  return page.evaluate((selector) => {
+    const out: Fault[] = [];
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      out.push({ rule: "motion", what: "prefers-reduced-motion: reduce is not active" });
+    }
+    const root = document.querySelector<HTMLElement>(selector);
+    if (!root) return [...out, { rule: "motion", what: `nothing at ${selector}` }];
+    const active = root.getAnimations({ subtree: true });
+    if (active.length > 0) out.push({ rule: "motion", what: `${active.length} active animation(s) under ${selector}` });
+    const toSeconds = (t: string): number => {
+      const s = t.trim();
+      if (s.endsWith("ms")) return parseFloat(s) / 1000;
+      if (s.endsWith("s")) return parseFloat(s);
+      return 0;
+    };
+    const maxSec = (list: string): number => Math.max(0, ...list.split(",").map(toSeconds).filter((n) => Number.isFinite(n)));
+    const checkStyle = (label: string, cs: CSSStyleDeclaration): void => {
+      if (maxSec(cs.transitionDuration) > 0.01) out.push({ rule: "motion", what: `transition ${cs.transitionDuration} on ${label}` });
+      if (cs.animationName !== "none" && maxSec(cs.animationDuration) > 0.01) out.push({ rule: "motion", what: `animation ${cs.animationName} (${cs.animationDuration}) on ${label}` });
+    };
+    for (const el of [root, ...root.querySelectorAll<HTMLElement>("*")]) {
+      if (!el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+      const tag = `<${el.tagName.toLowerCase()}>`;
+      checkStyle(tag, getComputedStyle(el));
+      for (const pseudo of ["::before", "::after"] as const) {
+        const ps = getComputedStyle(el, pseudo);
+        if (ps.content && ps.content !== "none" && ps.content !== "normal" && ps.content !== '""' && ps.content !== "''") {
+          checkStyle(`${tag}${pseudo}`, ps);
+        }
+      }
+    }
+    return out;
   }, within);
 }
+
 /** Goes through with the Tab key, and names what took the focus without showing it. */
 export async function unseenFocus(page: Page, within: string, steps = 40): Promise<readonly Fault[]> {
   const found: Fault[] = [];

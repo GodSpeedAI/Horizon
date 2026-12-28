@@ -1,0 +1,7 @@
+{
+  "preregistered_at": "2026-12-28T22:38:14+00:00",
+  "workbench_commit": "28fe8bf2bf838b6144a1380170435beee8ae5486",
+  "limits_sha256": "sha256:4f8d6d743e0751c1a918a86cf5b5494a6cf10dad18b63e769604d312d103a196",
+  "before_walk_sha256": "sha256:92bacb5e1f0f4b117fc18f1ad36d4070104fae567bfa2d9b572cfb313040d274",
+  "source_readme": "docs/design/organization-experience/README.md"
+}
