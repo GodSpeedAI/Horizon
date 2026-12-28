@@ -66,8 +66,8 @@ export interface Terms {
   readonly claims: readonly { readonly resource: string; readonly amount: number }[]; readonly priority: number; readonly expiresAt: string;
   /** What it does to things others count on, what it counts on itself, and when it needs or blocks something. */
   readonly effects?: readonly { readonly subject: string; readonly change: "raise" | "lower" | "keep" | "set"; readonly value?: string | number | boolean }[]; readonly relies?: readonly { readonly subject: string; readonly expects: string }[]; readonly windows?: readonly { readonly subject: string; readonly from: string; readonly to: string; readonly use: "needs" | "blocks" }[];
-  /** When a person is asked before a case goes on, when all of it is over, and what the team may do to itself without asking. */
-  readonly intervene?: string | null; readonly endWhen?: string | null; readonly allows?: readonly string[];
+  /** When a person is asked before a case goes on, when all of it is over, what evidence is required, and what the team may do to itself without asking. */
+  readonly intervene?: string | null; readonly endWhen?: string | null; readonly evidence?: string | null; readonly allows?: readonly string[];
 }
 export interface Duty {
   readonly mandateId: string; readonly institutionId: string; readonly institution: string; readonly worldRef: string; readonly terms: Terms; readonly by: string; readonly at: string;
@@ -95,9 +95,13 @@ const watch = z.discriminatedUnion("kind", [
 const terms = z.object({
   title: text.max(100), direction: text.max(2000), serves: z.object({ kind: z.enum(["policy", "measure", "step"]), name: text.max(200) }).strict(), owner: role,
   watches: z.array(watch).min(1).max(8), done_when: z.array(text.max(500)).min(1).max(12),
-  limits: z.object({ open: whole(1, 5), perDay: whole(1, 200), tokens: whole(1000, 1_000_000_000) }).strict(),
+  limits: z.object({ open: whole(1, 5), perDay: whole(1, 200), tokens: whole(1000, 1_000_000_000), payment: z.number().min(0).max(1_000_000_000).optional() }).strict(),
   claims: z.array(z.object({ resource: resourceName, amount: whole(1, 1_000_000) }).strict()).max(8),
   priority: whole(0, 9), ends: ref, workspace: ref, start_now: z.boolean(),
+  /** Required by Workbench mandates (#323); omitted fields fall back to existing `like` values or Workbench defaults. */
+  intervene: z.string().trim().min(1).max(200).optional(),
+  endWhen: z.string().trim().min(1).max(200).optional(),
+  evidence: z.string().trim().min(1).max(200).optional(),
   /** Whether its Experts may read the teams, the duties and their own earlier cases. Left out: as it was. */ may_look: z.boolean().optional(),
 }).strict();
 export const WorkInput = z.discriminatedUnion("op", [
@@ -293,9 +297,30 @@ export async function changeWork(ports: OrganizationPorts, access: Access, input
       const t = body.terms, ends = Date.parse(t.ends);
       if (!Number.isFinite(ends)) throw new NoteRefused("Say when this ends. Nothing was changed.");
       // A change must not quietly lose what this desk has no field for, least of all when a person has to be asked.
-      const like = body.like ? ownDuty(body.like).terms : null, kept = like ? Object.fromEntries((["effects", "relies", "windows", "intervene", "endWhen", "allows"] as const).flatMap((k) => (like[k] === undefined || like[k] === null ? [] : [[k, like[k]]]))) : {};
+      const like = body.like ? ownDuty(body.like).terms : null, kept = like ? Object.fromEntries((["effects", "relies", "windows", "intervene", "endWhen", "evidence", "allows"] as const).flatMap((k) => (like[k] === undefined || like[k] === null ? [] : [[k, like[k]]]))) : {};
       const LOOK = "organization.overview", before = Array.isArray(kept.allows) ? (kept.allows as string[]) : [], allows = t.may_look === undefined ? before : [...before.filter((a) => a !== LOOK), ...(t.may_look ? [LOOK] : [])];
-      await call(access, "mandate.propose", { ...which, ...kept, ...(allows.length || before.length ? { allows } : {}), title: t.title, direction: t.direction, serves: t.serves, owner: t.owner, watches: t.watches, doneWhen: t.done_when, facts: like?.facts ?? {}, workspaceId: t.workspace, startNow: t.start_now, limits: { ...t.limits, ...(like?.limits.payment === undefined ? {} : { payment: like.limits.payment }) }, failuresBeforePause: like?.failuresBeforePause ?? 2, claims: t.claims, priority: t.priority, expiresAt: new Date(ends).toISOString() }, true);
+      await call(access, "mandate.propose", {
+        ...which,
+        ...kept,
+        ...(allows.length || before.length ? { allows } : {}),
+        title: t.title,
+        direction: t.direction,
+        serves: t.serves,
+        owner: t.owner,
+        watches: t.watches,
+        doneWhen: t.done_when,
+        facts: like?.facts ?? {},
+        workspaceId: t.workspace,
+        startNow: t.start_now,
+        limits: { ...t.limits, payment: t.limits.payment ?? like?.limits.payment ?? 0 },
+        intervene: t.intervene ?? like?.intervene ?? "risk = high",
+        endWhen: t.endWhen ?? like?.endWhen ?? "settled >= 1000",
+        evidence: t.evidence ?? like?.evidence ?? "evidence_recorded = true",
+        failuresBeforePause: like?.failuresBeforePause ?? 2,
+        claims: t.claims,
+        priority: t.priority,
+        expiresAt: new Date(ends).toISOString(),
+      }, true);
       break;
     }
     case "start_duty": {
