@@ -12,7 +12,21 @@ export interface IfLine {
   /** `set`: follows from what was approved. `seen`: counted in what happened. `guess`: the past carried forward. */
   readonly basis: "set" | "seen" | "guess"; readonly words: string; /** Whose team it is about, when it is another one. */ readonly team?: string;
 }
-export interface IfAnswer { readonly change: IfChange; readonly title: string; readonly lines: readonly IfLine[]; readonly unknown: readonly string[] }
+export interface TeamConsequence {
+  readonly institutionId: string;
+  readonly team: string;
+  readonly standing: "hypothetical";
+  readonly summary: string;
+  readonly waits: boolean | null;
+}
+export interface IfAnswer {
+  readonly change: IfChange;
+  readonly title: string;
+  readonly standing: "hypothetical";
+  readonly lines: readonly IfLine[];
+  readonly unknown: readonly string[];
+  readonly teamConsequences?: readonly TeamConsequence[];
+}
 
 const DAY = 86_400_000;
 const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
@@ -42,7 +56,7 @@ export function whatIf(d: Duty, change: IfChange, all: readonly Duty[], resource
   const add = (basis: IfLine["basis"], words: string, team?: string): void => void lines.push({ basis, words, ...(team === undefined ? {} : { team }) });
   if (change.kind === "pause" || change.kind === "end") {
     const end = change.kind === "end";
-    if (d.status === "paused" && !end) return { change, title: "If it were paused", lines: [{ basis: "seen", words: "Nothing would change: it is paused already." }], unknown };
+    if (d.status === "paused" && !end) return { change, title: "If it were paused", standing: "hypothetical", lines: [{ basis: "seen", words: "Nothing would change: it is paused already." }], unknown };
     add("set", end ? "It would start no more cases, and could not go on again. You could set up the same one anew." : "It would start no new case until you let it go on.");
     if (open) add("seen", `${plural(open, "case")} already open would stay open.`);
     if (p) add("guess", `It has started ${often(p.perDay)}. That work would not be started.`); else unknown.push("How much work would be left undone: it has not run long enough to tell.");
@@ -56,7 +70,7 @@ export function whatIf(d: Duty, change: IfChange, all: readonly Duty[], resource
     const same = all.filter((o) => o.mandateId !== d.mandateId && o.status === "active" && o.institutionId === d.institutionId && o.terms.serves.name === d.terms.serves.name);
     add("set", same.length ? `${same.map((s) => `“${s.terms.title}”`).join(" and ")} would still serve the same purpose.` : "No other responsibility of this team serves the same purpose, so nobody would look after it.");
   } else if (change.kind === "daily") {
-    if (change.perDay === d.terms.limits.perDay) return { change, title: `If it could start ${plural(change.perDay, "case")} a day`, lines: [{ basis: "seen", words: "Nothing would change: that is its limit now." }], unknown };
+    if (change.perDay === d.terms.limits.perDay) return { change, title: `If it could start ${plural(change.perDay, "case")} a day`, standing: "hypothetical", lines: [{ basis: "seen", words: "Nothing would change: that is its limit now." }], unknown };
     add("set", `It could start ${plural(change.perDay, "case")} a day instead of ${d.terms.limits.perDay}.`);
     if (p) {
       const each = new Map<string, number>();
@@ -84,5 +98,59 @@ export function whatIf(d: Duty, change: IfChange, all: readonly Duty[], resource
     if (rate > 0) add("guess", `At what a case has used so far, its AI allowance would last ${plural(Math.max(1, Math.round(left / each / rate)), "more day", "more days")}.`);
   }
   if (d.terms.effects === undefined) unknown.push("What else it changes for others: that was not written down when it was set up.");
-  return { change, title: change.kind === "pause" ? "If it were paused" : change.kind === "end" ? "If it ended" : change.kind === "daily" ? `If it could start ${plural(change.perDay, "case")} a day` : `If “${d.terms.title}” went first`, lines, unknown };
+  let teamConsequences: TeamConsequence[] | undefined;
+  if (change.kind === "first") {
+    const other = all.find((o) => o.mandateId === change.over);
+    if (other) {
+      const both = d.terms.claims.filter((c) => other.terms.claims.some((x) => x.resource === c.resource));
+      const shared = both.map((c) => ({ c, limit: resources.find((r) => r.resource === c.resource), wants: other.terms.claims.find((x) => x.resource === c.resource)!.amount }));
+      const otherWaits: boolean | null = shared.some(({ c, limit, wants }) => limit && c.amount + wants > limit.amount)
+        ? true
+        : shared.length && shared.every((x) => x.limit)
+          ? false
+          : null;
+      const clashEffects = (d.terms.effects ?? []).some(
+        (e) =>
+          (other.terms.relies ?? []).some((r) => r.subject === e.subject && (e.change === "set" ? r.expects !== String(e.value) : e.change !== "keep")) ||
+          (other.terms.effects ?? []).some(
+            (oe) => oe.subject === e.subject && (oe.change !== e.change || (e.change === "set" && oe.change === "set" && e.value !== oe.value)),
+          ),
+      );
+      teamConsequences = [
+        {
+          institutionId: d.institutionId,
+          team: d.institution,
+          standing: "hypothetical",
+          waits: false,
+          summary: `“${d.terms.title}” proceeds first as scheduled.`,
+        },
+        {
+          institutionId: other.institutionId,
+          team: other.institution,
+          standing: "hypothetical",
+          waits: otherWaits,
+          summary:
+            otherWaits === true
+              ? `“${other.terms.title}” waits until “${d.terms.title}” finishes its case.`
+              : otherWaits === null
+                ? clashEffects
+                  ? `Whether “${other.terms.title}” waits for capacity cannot be determined, and it faces an effect/reliance conflict with “${d.terms.title}”.`
+                  : `Whether “${other.terms.title}” waits for shared capacity cannot be determined.`
+                : clashEffects
+                  ? `“${other.terms.title}” proceeds without waiting for capacity, but faces an effect/reliance conflict with “${d.terms.title}”.`
+                  : `“${other.terms.title}” proceeds without waiting for shared capacity.`,
+        },
+      ];
+      if (clashEffects && otherWaits !== true) {
+        add(
+          "set",
+          otherWaits === null
+            ? `“${other.terms.title}” faces an effect/reliance conflict with “${d.terms.title}”.`
+            : `“${other.terms.title}” proceeds without waiting for capacity, but faces an effect/reliance conflict with “${d.terms.title}”.`,
+          other.institution,
+        );
+      }
+    }
+  }
+  return { change, title: change.kind === "pause" ? "If it were paused" : change.kind === "end" ? "If it ended" : change.kind === "daily" ? `If it could start ${plural(change.perDay, "case")} a day` : `If “${d.terms.title}” went first`, standing: "hypothetical", lines, unknown, ...(teamConsequences ? { teamConsequences } : {}) };
 }

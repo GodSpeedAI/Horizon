@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { holds, type EventMap, type Facts, type Institution } from "../src/domain/organization/manifest.ts";
 import { envelopesOf, observe, readEvents } from "../src/domain/organization/observe.ts";
 
-const PIN = "9c6ee8b0c2ebfaa7e35358f7365b99d271d15391e5317475aaa9215a3d41aeb0"; // The same value stands in every repository's test.
+const PIN = "da12b9934240467a7b288f2fe26530e4c030b6c985494b180ad2a35368a82b8a"; // The same value stands in every repository's test.
 const file = (name: string): string => readFileSync(join(import.meta.dir, "fixtures/institution-conformance", name), "utf8");
 const sha = (text: string): string => createHash("sha256").update(text).digest("hex");
 interface Readings {
@@ -20,11 +20,18 @@ interface Readings {
   readonly unreadable_conditions: readonly string[];
   readonly cases: readonly { readonly facts: Facts; readonly applies: readonly string[]; readonly does_not_apply: readonly string[]; readonly cannot_tell: readonly string[] }[];
   readonly records: readonly { readonly operation: string; readonly semantic_ref: string; readonly declaration_key: string }[];
+  readonly actors: readonly { readonly id: string; readonly role: string; readonly unit: string; readonly substrate: string }[];
+  readonly relations: readonly { readonly name: string; readonly from: string; readonly to: string; readonly kind: string; readonly via: string | null }[];
+  readonly resources: readonly string[];
+  readonly capacities: readonly { readonly id: string; readonly resource: string; readonly holder: string; readonly amount: number }[];
+  readonly duties: readonly { readonly id: string; readonly unit: string; readonly owner: string; readonly serves: string; readonly watch: string }[];
+  readonly commitments: readonly string[];
+  readonly evidence_rules: readonly string[];
 }
 const readings = JSON.parse(file("readings.json")) as Readings, institution = JSON.parse(file("institution.json")) as Institution, map = JSON.parse(file("event-map.json")) as EventMap;
 /** One case in which every step was recorded in order, by a different person for each role unless `who` says otherwise. */
 const recorded = (who: Record<string, string> = {}, facts: Facts = { risk: "high", weight: 80 }) =>
-  readEvents(["record_id,case_id,operation,actor,role,at,outcome," + Object.keys(facts).map((f) => `fact.${f}`).join(","), ...readings.steps.map((s, n) => [`r-${n}`, "case-1", s.id, who[s.role] ?? `holder of ${s.role}`, s.role, `2026-12-01T0${n}:00:00Z`, "done", ...Object.values(facts)].join(","))].join("\n"), "test");
+  readEvents(["record_id,case_id,operation,actor,role,at,outcome," + Object.keys(facts).map((f) => `fact.${f}`).join(","), ...readings.steps.map((s, n) => [`r-${n}`, "case-1", s.id, who[s.role] ?? `holder of ${s.role}`, s.role, `2026-12-01T00:0${n}:00Z`, "done", ...Object.values(facts)].join(","))].join("\n"), "test");
 
 describe("the shared organization, as Horizon reads it", () => {
   test("the copy is the pinned one", () => {
@@ -67,5 +74,15 @@ describe("the shared organization, as Horizon reads it", () => {
     // RealityTrace refuses any other word for how a step ended.
     const ended = envelopesOf(map, recorded().events.map((e, n) => ({ ...e, outcome: (["done", "failed", "refused"] as const)[n % 3]! }))).envelopes;
     expect([...new Set([...JSON.stringify(ended).matchAll(/"outcome":\{"status":"(\w+)"/g)].map((m) => m[1]!))].sort()).toEqual(["denied", "failed", "succeeded"]);
+  });
+  test("all 12 TWIN-1 projected kinds and relation via references match readings.json", () => {
+    expect((institution.actors ?? []).map((a) => ({ id: a.id, role: a.role, unit: a.unit, substrate: a.substrate }))).toEqual([...readings.actors]);
+    expect((institution.relations ?? []).map((r) => ({ name: r.name, from: r.from, to: r.to, kind: r.kind, via: r.via }))).toEqual([...readings.relations]);
+    expect((institution.resources ?? []).map((r) => r.name)).toEqual([...readings.resources]);
+    expect((institution.capacities ?? []).map((c) => ({ id: c.id, resource: c.resource, holder: c.holder, amount: c.amount }))).toEqual([...readings.capacities]);
+    expect((institution.duties ?? []).map((d) => ({ id: d.id, unit: d.unit, owner: d.owner, serves: d.serves, watch: d.watch }))).toEqual([...readings.duties]);
+    expect((institution.commitments ?? []).map((c) => c.id)).toEqual([...readings.commitments]);
+    expect((institution.evidence_rules ?? []).map((e) => e.interaction)).toEqual([...readings.evidence_rules]);
+    expect(institution.relations?.find((r) => r.name === "PieceReview")?.via).toBe("Piece");
   });
 });

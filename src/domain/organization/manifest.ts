@@ -14,6 +14,13 @@ export interface Institution {
   readonly roles: readonly ManifestRole[]; readonly interactions: readonly Interaction[];
   readonly policies: readonly { readonly name: string; readonly rationale: string | null; readonly tags: readonly string[]; readonly separates: readonly [string, string] | null }[];
   readonly measures: readonly { readonly name: string; readonly semantic_ref: string }[]; readonly gaps: readonly Gap[];
+  readonly actors?: readonly Record<string, unknown>[];
+  readonly relations?: readonly { readonly name: string; readonly semantic_ref: string; readonly declaration_key: string; readonly from: string; readonly to: string; readonly kind: string; readonly via: string | null }[];
+  readonly resources?: readonly { readonly name: string; readonly unit: string; readonly semantic_ref: string; readonly declaration_key: string }[];
+  readonly capacities?: readonly Record<string, unknown>[];
+  readonly duties?: readonly Record<string, unknown>[];
+  readonly commitments?: readonly Record<string, unknown>[];
+  readonly evidence_rules?: readonly Record<string, unknown>[];
 }
 export interface EventMap {
   readonly schema_version: "domainforge-event-map/v1"; readonly namespace: string; readonly world_ref: string;
