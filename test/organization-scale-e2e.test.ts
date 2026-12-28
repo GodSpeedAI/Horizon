@@ -20,7 +20,7 @@ const LIMITS = JSON.parse(readFileSync(join(import.meta.dir, "../docs/design/org
   regression_tolerance: { relative_pct: number; absolute_ms: number };
 };
 const BEFORE_WALK = JSON.parse(readFileSync(join(import.meta.dir, "../docs/design/organization-experience/before/walk.json"), "utf8")) as {
-  journeys: Record<string, { ms: number; ok: boolean }>;
+  results: Record<string, { ms: number; ok: boolean }>;
 };
 const HOUR = 3_600_000, ago = (hours: number): string => new Date(Date.now() - hours * HOUR).toISOString();
 const world = (n: number): string => `world:team-${n}@sha256:${String(n).padStart(64, "0")}`;
@@ -159,7 +159,7 @@ describe.skipIf(binary === null)("the organization in the browser", () => {
       console.log(JSON.stringify(measured));
       if (OUT) {
         mkdirSync(OUT, { recursive: true });
-        writeFileSync(join(OUT, "scale.json"), `${JSON.stringify({ at: new Date().toISOString(), teams: 3000, responsibilities: d.bench.duties.length, waiting: 40, limits: LIMITS.m2_section_30_items, beforeR7Ms: BEFORE_WALK.journeys.R7?.ms ?? null, idleUrls, measured }, null, 1)}\n`);
+        writeFileSync(join(OUT, "scale.json"), `${JSON.stringify({ at: new Date().toISOString(), teams: 3000, responsibilities: d.bench.duties.length, waiting: 40, limits: LIMITS.m2_section_30_items, beforeR7Ms: BEFORE_WALK.results.R7?.ms ?? null, idleUrls, measured }, null, 1)}\n`);
         await page.screenshot({ path: join(OUT, "20-three-thousand.jpg"), type: "jpeg", quality: 62 });
       }
       const lim = LIMITS.m2_section_30_items;

@@ -39,11 +39,28 @@ function Some({ of, name, ...asks }: { readonly of: readonly TeamGlance[]; reado
   return <><ul className="org-teams">{of.slice(0, upTo).map((t) => <Line key={t.id} t={t} {...asks} />)}</ul>{of.length > upTo && <p><button type="button" onClick={() => goTo({ shown: { ...placeNow().shown, [name]: upTo + PAGE } })}>Show {Math.min(PAGE, of.length - upTo)} more of {(of.length - upTo).toLocaleString()}</button></p>}</>;
 }
 
+interface TeamCache {
+  readonly index: readonly (readonly [TeamGlance, string])[];
+  readonly groups: readonly { readonly state: TeamState; readonly teams: readonly TeamGlance[] }[];
+  readonly byInstitution: ReadonlyMap<string, TeamGlance>;
+}
+const teamCache = new WeakMap<readonly TeamGlance[], TeamCache>();
+function cachedTeams(teams: readonly TeamGlance[]): TeamCache {
+  const hit = teamCache.get(teams);
+  if (hit) return hit;
+  const built: TeamCache = {
+    index: teams.map((t) => [t, `${t.title} ${t.about} ${t.duties.map((d) => d.title).join(" ")}`.toLowerCase()] as const),
+    groups: ORDER.map((state) => ({ state, teams: teams.filter((t) => t.state === state) })).filter((g) => g.teams.length > 0),
+    byInstitution: new Map(teams.flatMap((t) => t.institutions.map((i) => [i, t] as const))),
+  };
+  teamCache.set(teams, built);
+  return built;
+}
+
 export function Teams({ view, ...asks }: { readonly view: OverviewView } & Asks): ReactNode {
   const place = usePlace(), words = useDeferredValue(place.find).trim().toLowerCase(), many = view.teams.length > FEW;
-  const index = useMemo(() => view.teams.map((t) => [t, `${t.title} ${t.about} ${t.duties.map((d) => d.title).join(" ")}`.toLowerCase()] as const), [view.teams]);
+  const { index, groups } = useMemo(() => cachedTeams(view.teams), [view.teams]);
   const found = useMemo(() => (words ? index.filter(([, has]) => words.split(/\s+/).every((w) => has.includes(w))).map(([t]) => t) : view.teams), [index, words, view.teams]);
-  const groups = useMemo(() => ORDER.map((state) => ({ state, teams: view.teams.filter((t) => t.state === state) })).filter((g) => g.teams.length > 0), [view.teams]);
   const sum = groups.map((g) => `${g.teams.length.toLocaleString()} ${g.teams.length === 1 ? STATES[g.state].one : STATES[g.state].many}`);
   return (
     <section aria-labelledby="org-teams">
@@ -62,7 +79,7 @@ export function Teams({ view, ...asks }: { readonly view: OverviewView } & Asks)
 const TIED = 6;
 /** How teams hang together, one plain sentence each. For one team only what touches it. */
 export function Ties({ view, team, toNeeds }: { readonly view: OverviewView; readonly team?: string; readonly toNeeds: (card: string) => void }): ReactNode {
-  const place = usePlace(), by = useMemo(() => new Map(view.teams.flatMap((t) => t.institutions.map((i) => [i, t] as const))), [view.teams]);
+  const place = usePlace(), by = useMemo(() => cachedTeams(view.teams).byInstitution, [view.teams]);
   const mine = team === undefined ? null : new Set(view.teams.find((t) => t.id === team)?.institutions ?? []);
   const ties = view.ties.filter((t) => mine === null || mine.has(t.from) || mine.has(t.to)), clashes = view.clashes.filter((c) => mine === null || mine.has(c.institution)), all = place.shown.ties === 1, name = team === undefined ? "org-ties" : "org-team-ties";
   // The list is cut before it is narrowed to one team, so an empty one may only mean that team's ties were cut.
