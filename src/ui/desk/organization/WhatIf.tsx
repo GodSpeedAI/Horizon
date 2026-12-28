@@ -7,7 +7,7 @@ import { change, type Answer } from "./client.ts";
 const RESTS_ON = { set: "from what was set down", seen: "counted so far", guess: "if it goes on as before" } as const;
 export function IfShown({ found }: { readonly found: IfAnswer }): ReactNode {
   return (
-    <div className="org-if" data-hypothetical role="group" aria-label={`${found.title}. Not real`}>
+    <div className="org-if" data-hypothetical data-standing={found.standing} role="group" aria-label={`${found.title}. Not real`}>
       <p><strong>Not real. Nothing was changed.</strong> Worked out from what is set down and what was seen so far.</p>
       <h3>{found.title}</h3>
       <ul>{found.lines.map((l) => <li key={l.words}>{l.words} <small>({RESTS_ON[l.basis]})</small></li>)}</ul>

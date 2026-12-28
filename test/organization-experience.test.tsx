@@ -146,7 +146,7 @@ describe("a standing responsibility", () => {
 });
 
 // ── all of it at once, and what would happen if ──
-const teams = (n: number): OverviewView => ({ connected: true, words: "", changes: null, clashes: [], ties: [], tiesInAll: 0, teams: Array.from({ length: n }, (_, i) => ({ id: `t${i}`, institution: `i${i}`, institutions: [`i${i}`], title: `Team ${i}`, about: "", synthetic: false, state: i % 3 ? "asleep" : "waiting", needs: i % 3 ? 0 : 1, duties: [], cases: 0 })) });
+const teams = (n: number): OverviewView => ({ connected: true, words: "", changes: null, clashes: [], ties: [], tiesInAll: 0, teams: Array.from({ length: n }, (_, i) => ({ id: `t${i}`, institution: `i${i}`, institutions: [`i${i}`], title: `Team ${i}`, about: "", synthetic: false, standing: "observed", state: i % 3 ? "asleep" : "waiting", needs: i % 3 ? 0 : 1, duties: [], cases: 0 })) });
 describe("the overview", () => {
   test("three teams are three lines: no search, no groups, no empty parts", () => {
     const html = renderToStaticMarkup(<><Teams view={teams(3)} /><Ties view={teams(3)} toNeeds={() => undefined} /></>);
