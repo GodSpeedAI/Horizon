@@ -17,7 +17,7 @@ export interface TeamConsequence {
   readonly team: string;
   readonly standing: "hypothetical";
   readonly summary: string;
-  readonly waits: boolean;
+  readonly waits: boolean | null;
 }
 export interface IfAnswer {
   readonly change: IfChange;
@@ -104,8 +104,18 @@ export function whatIf(d: Duty, change: IfChange, all: readonly Duty[], resource
     if (other) {
       const both = d.terms.claims.filter((c) => other.terms.claims.some((x) => x.resource === c.resource));
       const shared = both.map((c) => ({ c, limit: resources.find((r) => r.resource === c.resource), wants: other.terms.claims.find((x) => x.resource === c.resource)!.amount }));
-      const otherWaits = shared.some(({ c, limit, wants }) => limit && c.amount + wants > limit.amount);
-      const clashEffects = (d.terms.effects ?? []).some((e) => (other.terms.relies ?? []).some((r) => r.subject === e.subject && r.expects !== e.change) || (other.terms.effects ?? []).some((oe) => oe.subject === e.subject && oe.change !== e.change));
+      const otherWaits: boolean | null = shared.some(({ c, limit, wants }) => limit && c.amount + wants > limit.amount)
+        ? true
+        : shared.length && shared.every((x) => x.limit)
+          ? false
+          : null;
+      const clashEffects = (d.terms.effects ?? []).some(
+        (e) =>
+          (other.terms.relies ?? []).some((r) => r.subject === e.subject && (e.change === "set" ? r.expects !== String(e.value) : e.change !== "keep")) ||
+          (other.terms.effects ?? []).some(
+            (oe) => oe.subject === e.subject && (oe.change !== e.change || (e.change === "set" && oe.change === "set" && e.value !== oe.value)),
+          ),
+      );
       teamConsequences = [
         {
           institutionId: d.institutionId,
@@ -119,13 +129,27 @@ export function whatIf(d: Duty, change: IfChange, all: readonly Duty[], resource
           team: other.institution,
           standing: "hypothetical",
           waits: otherWaits,
-          summary: otherWaits
-            ? `“${other.terms.title}” waits until “${d.terms.title}” finishes its case.`
-            : clashEffects
-              ? `“${other.terms.title}” proceeds without waiting for capacity, but faces an effect/reliance conflict with “${d.terms.title}”.`
-              : `“${other.terms.title}” proceeds without waiting for shared capacity.`,
+          summary:
+            otherWaits === true
+              ? `“${other.terms.title}” waits until “${d.terms.title}” finishes its case.`
+              : otherWaits === null
+                ? clashEffects
+                  ? `Whether “${other.terms.title}” waits for capacity cannot be determined, and it faces an effect/reliance conflict with “${d.terms.title}”.`
+                  : `Whether “${other.terms.title}” waits for shared capacity cannot be determined.`
+                : clashEffects
+                  ? `“${other.terms.title}” proceeds without waiting for capacity, but faces an effect/reliance conflict with “${d.terms.title}”.`
+                  : `“${other.terms.title}” proceeds without waiting for shared capacity.`,
         },
       ];
+      if (clashEffects && otherWaits !== true) {
+        add(
+          "set",
+          otherWaits === null
+            ? `“${other.terms.title}” faces an effect/reliance conflict with “${d.terms.title}”.`
+            : `“${other.terms.title}” proceeds without waiting for capacity, but faces an effect/reliance conflict with “${d.terms.title}”.`,
+          other.institution,
+        );
+      }
     }
   }
   return { change, title: change.kind === "pause" ? "If it were paused" : change.kind === "end" ? "If it ended" : change.kind === "daily" ? `If it could start ${plural(change.perDay, "case")} a day` : `If “${d.terms.title}” went first`, standing: "hypothetical", lines, unknown, ...(teamConsequences ? { teamConsequences } : {}) };

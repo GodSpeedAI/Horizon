@@ -231,6 +231,43 @@ describe("CONF-7: two distinct teams what-if consequences and hypothetical label
 
     const alphaAmple = whatIf(alpha, { kind: "first", over: "m-beta" }, [alpha, beta], ample)!;
     expect(alphaAmple.teamConsequences![1]!.summary).toContain("effect/reliance conflict");
+    expect(alphaAmple.lines.some((l) => l.words.includes("effect/reliance conflict"))).toBe(true);
+    expect(renderToStaticMarkup(<IfShown found={alphaAmple} />)).toContain("effect/reliance conflict");
+
+    // Missing resource capacity must preserve unknown wait outcome (null), not report no wait.
+    const alphaUnknown = whatIf(alpha, { kind: "first", over: "m-beta" }, [alpha, beta], [])!;
+    expect(alphaUnknown.teamConsequences![1]!.waits).toBeNull();
+    expect(alphaUnknown.teamConsequences![1]!.summary).toContain("cannot be determined");
+    expect(alphaUnknown.lines.some((l) => l.words.includes("effect/reliance conflict"))).toBe(true);
+
+    // Matching set/expects value and keep effect must not report a conflict; mismatched set/set values must.
+    const setOnline = duty({
+      mandateId: "m-s1",
+      institutionId: "i-alpha",
+      institution: "Team Alpha",
+      terms: { title: "Set online", claims: [{ resource: "press", amount: 1 }], effects: [{ subject: "mode", change: "set", value: "online" }] },
+    });
+    const expectsOnline = duty({
+      mandateId: "m-s2",
+      institutionId: "i-beta",
+      institution: "Team Beta",
+      terms: { title: "Expect online", claims: [{ resource: "press", amount: 1 }], relies: [{ subject: "mode", expects: "online" }] },
+    });
+    const setOffline = duty({
+      mandateId: "m-s3",
+      institutionId: "i-beta",
+      institution: "Team Beta",
+      terms: { title: "Set offline", claims: [{ resource: "press", amount: 1 }], effects: [{ subject: "mode", change: "set", value: "offline" }] },
+    });
+    const keepMode = duty({
+      mandateId: "m-s4",
+      institutionId: "i-alpha",
+      institution: "Team Alpha",
+      terms: { title: "Keep mode", claims: [{ resource: "press", amount: 1 }], effects: [{ subject: "mode", change: "keep" }] },
+    });
+    expect(whatIf(setOnline, { kind: "first", over: "m-s2" }, [setOnline, expectsOnline], ample)!.teamConsequences![1]!.summary).not.toContain("conflict");
+    expect(whatIf(keepMode, { kind: "first", over: "m-s2" }, [keepMode, expectsOnline], ample)!.teamConsequences![1]!.summary).not.toContain("conflict");
+    expect(whatIf(setOnline, { kind: "first", over: "m-s3" }, [setOnline, setOffline], ample)!.teamConsequences![1]!.summary).toContain("effect/reliance conflict");
 
     const html = renderToStaticMarkup(<IfShown found={alphaFirst} />);
     expect(html).toContain("data-hypothetical");
