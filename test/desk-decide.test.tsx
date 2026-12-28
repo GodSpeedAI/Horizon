@@ -365,7 +365,7 @@ describe("a matter from a working organization", () => {
   test("shows each choice and what follows, the work behind it, and no advice unless there is some", () => {
     const card = fromMatter(), html = draw(withCards([card])), shown = text(html);
     for (const words of ["Institute", "Check the finding", "It holds up", "The case stops here", "Ada holds Skeptic", "The draft"]) expect(shown).toContain(words);
-    expect(html).toContain("/workbench/#trajectories/as-1");
+    expect(html).toContain("/workbench/#trajectories/assignment%3Aas-1");
     expect(html).not.toContain("data-recommend");
     expect(card.preview.records).toEqual([{ ref: "step:case-1:review-finding", expected_digest: "sha256:m1" }]);
     expect(card.preview.code).not.toBe(fromMatter({ digest: "sha256:m2" }).preview.code);
