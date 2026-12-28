@@ -170,6 +170,17 @@ async function placed(items: readonly AttentionItem[], access: Access): Promise<
  * What the person's working organizations are waiting on them for. Only matters of institutions made from a model this
  * person approved are shown. It never fails quietly: when Workbench cannot be asked, that is said.
  */
+const HUMAN_ATTENTION_KINDS: ReadonlySet<string> = new Set(["step", "stopped", "paused", "conflict", "change", "ended", "authority", "resource", "mandate"]);
+
+/** Filter out any non-human or agent-to-agent message payloads from Needs You attention items (NERV-5). */
+export function filterHumanAttentionItems(items: readonly AttentionItem[]): AttentionItem[] {
+  return items.filter((item) => {
+    const raw = item as unknown as Record<string, unknown>;
+    if (raw.visibility === "addressed" || raw.kind === "agent_message" || raw.kind === "team_message") return false;
+    return HUMAN_ATTENTION_KINDS.has(item.kind);
+  });
+}
+
 export async function readAttention(ports: OrganizationPorts, access: () => Access): Promise<Attention> {
   const mine = await approvedWorlds(ports);
   if (mine.size === 0) return NONE;
@@ -194,7 +205,8 @@ export async function readAttention(ports: OrganizationPorts, access: () => Acce
   } catch (error) {
     return unasked(error instanceof NoteRefused ? error.message : "Workbench did not answer.");
   }
-  const shown = items.filter((i) => mine.has(i.worldRef)), other = items.length - shown.length;
+  const humanItems = filterHumanAttentionItems(items);
+  const shown = humanItems.filter((i) => mine.has(i.worldRef)), other = humanItems.length - shown.length;
   return { items: shown, unasked: null, notices: other === 0 ? [] : [`Workbench has ${other} more ${other === 1 ? "matter" : "matters"} from work this desk did not set up. Answer ${other === 1 ? "it" : "them"} there.`] };
 }
 

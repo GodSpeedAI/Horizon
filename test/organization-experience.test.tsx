@@ -365,3 +365,22 @@ describe("what a review of the pull request found", () => {
     expect(shownFor("Have the team monitor our responsibilities every Monday at 9 and report gaps")).toBeNull();
   });
 });
+
+describe("NERV-5: agent-to-agent messages stay out of Needs You while inspection links open trajectories", () => {
+  test("addressed agent-to-agent messages are filtered from Needs You and every evidence link points to assignment trajectory inspection", async () => {
+    const { filterHumanAttentionItems } = await import("../src/capabilities/organization-work.ts");
+    const agentLeak = {
+      ...KINDS.judgment,
+      id: "agent-msg:m-99",
+      kind: "team_message",
+      visibility: "addressed",
+      summary: "INTERNAL_AGENT_COORDINATION_TEXT",
+    } as unknown as AttentionItem;
+    const filtered = filterHumanAttentionItems([KINDS.judgment, agentLeak]);
+    expect(filtered.map((x) => x.id)).toEqual([KINDS.judgment.id]);
+
+    const html = draw(listed(filtered));
+    expect(html).not.toContain("INTERNAL_AGENT_COORDINATION_TEXT");
+    expect(html).toContain('/workbench/#trajectories/assignment%3Aas-1');
+  });
+});

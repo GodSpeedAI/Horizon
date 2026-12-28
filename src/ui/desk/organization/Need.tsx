@@ -52,7 +52,7 @@ export function NeedBody({ card, matter, highlighted, dispatch }: { readonly car
           <details key={e.step} data-evidence>
             <summary>{readable(e.step)}: {e.by}{e.verdict === null ? "" : e.verdict === "holds" ? ", says it holds up" : ", says it does not hold up"}</summary>
             {e.output ? <pre>{e.output}</pre> : <p className="muted">Nothing was written down.</p>}
-            {e.assignmentId === null ? null : <a href={`/workbench/#trajectories/${encodeURIComponent(e.assignmentId)}`} target="_blank" rel="noreferrer">Everything it did, in Workbench</a>}
+            {e.assignmentId === null ? null : <a href={`/workbench/#trajectories/${encodeURIComponent(e.assignmentId.includes(":") ? e.assignmentId : `assignment:${e.assignmentId}`)}`} target="_blank" rel="noreferrer">Everything it did, in Workbench</a>}
           </details>
         ))}
       </details>
