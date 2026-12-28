@@ -105,8 +105,9 @@ try {
   await walk("R3", "See what a responsibility promises and whether it is well", "today", async () => { await openDuty("Keep the disk from filling up"); await shot("6-responsibility"); });
   await walk("R4", "Pause a responsibility and let it go on", "today", async () => { await openDuty("Keep the disk from filling up"); await press(inRow("Keep the disk from filling up", "Pause")); await see(inRow("Keep the disk from filling up", "Resume")); await press(inRow("Keep the disk from filling up", "Resume")); await see(inRow("Keep the disk from filling up", "Pause")); });
   await walk("R7", "Understand what went wrong and get going again", "today", async () => {
-    await press(page.locator('.nav [data-view="decide"]')); pageTurned(); const card = page.locator(".decision-card", { hasText: /Try|stopped|again/i }).first(); await see(card);
-    await press(card.locator('[data-choice="accept"]')); await see(page.locator("[data-confirm]")); await press(page.locator("[data-confirm]")); await see(page.locator("[data-decide-note]"));
+    await press(page.locator('.nav [data-view="decide"]')); pageTurned(); const card = page.locator('.decision-card:has(strong[data-need="blocked"])').first(); await see(card); const id = await card.getAttribute("data-card-id");
+    await press(card.locator('[data-choice="accept"]')); await see(page.locator("[data-confirm]")); await press(page.locator("[data-confirm]")); await see(page.locator("[data-decide-note].notice"));
+    await page.locator(`[data-card-id="${id}"]`).waitFor({ state: "detached", timeout: 20_000 });
   });
   await walk("R5", "Change a responsibility", "today", async () => {
     await openDuty("Keep the disk from filling up"); await press(inRow("Keep the disk from filling up", "Change")); await type(page.getByLabel("Cases a day"), "2"); await see(page.locator(".org-diff")); await shot("10-change");

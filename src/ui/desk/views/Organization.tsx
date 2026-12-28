@@ -36,26 +36,26 @@ let lastOverview: { readonly origin: string; readonly view: OverviewView } | nul
 const cachedOverview = (): OverviewView | null => (lastOverview && lastOverview.origin === location.origin ? lastOverview.view : null);
 
 export function Organization({ presenting, waiting = NONE, toNeeds = () => undefined }: Props): ReactNode {
-  const at = usePlace(), [view, setView] = useState<OverviewView | null>(cachedOverview), [open, setOpen] = useState<OrganizationView | null>(null);
+  const at = usePlace(), [view, setView] = useState<OverviewView | null>(cachedOverview), [fresh, setFresh] = useState(false), [open, setOpen] = useState<OrganizationView | null>(null);
   const [said, setSaid] = useState<Parameters<Say>[0]>(null), [busy, setBusy] = useState(false), [making, setMaking] = useState<string | null>(null), [step, setStep] = useState<string | null>(null), [lost, setLost] = useState("");
   const alive = useRef(true), page = useRef<HTMLDivElement>(null), [looking] = useState(turns);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const refresh = useCallback(async () => {
     const a = await ask<OverviewView>("/overview");
     if (!alive.current) return;
-    if (a.ok) { lastOverview = { origin: location.origin, view: a }; setView(a); setLost(""); } else setLost(a.message);
+    if (a.ok) { lastOverview = { origin: location.origin, view: a }; setView(a); setFresh(true); setLost(""); } else setLost(a.message);
   }, []);
   // Read again when something was answered or arrived, and while a team works. A page where nothing moves asks for nothing.
   const answered = waiting.map((w) => w.card).join("\n"), moving = view?.teams.some((t) => t.state === "working") ?? false;
   useEffect(() => { if (!presenting) void refresh(); }, [presenting, refresh, answered, at.team]);
   useEffect(() => { if (!moving || presenting) return; const timer = setInterval(() => { if (document.visibilityState === "visible") void refresh(); }, 15_000); return () => clearInterval(timer); }, [moving, presenting, refresh]);
-  // Sent here for work of which only the working copy is known.
+  // Sent here for work of which only the working copy is known. Wait for a fresh overview for this mount before declaring a team missing.
   useEffect(() => {
     // A read that failed says nothing about whether the team is there, so where the person was going is kept.
-    if (at.institution === null || view === null || !view.connected) return;
+    if (!fresh || at.institution === null || view === null || !view.connected) return;
     const team = view.teams.find((t) => t.institutions.includes(at.institution!));
     if (team) goTo({ team: team.id, institution: null }); else { goTo({ institution: null, duty: null, case: null }); setSaid({ tone: "bad", words: "That team is no longer at work here." }); }
-  }, [at.institution, view]);
+  }, [fresh, at.institution, view]);
   const team = at.team, load = useCallback(async (id: string): Promise<void> => {
     looking.leave(); setBusy(true); setSaid(null); setStep(null);
     const still = looking.here(), a = await ask<{ organization: OrganizationView }>(`?id=${encodeURIComponent(id)}`);

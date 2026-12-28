@@ -90,7 +90,7 @@ export async function assertReducedMotion(page: Page, within: string): Promise<r
       checkStyle(tag, getComputedStyle(el));
       for (const pseudo of ["::before", "::after"] as const) {
         const ps = getComputedStyle(el, pseudo);
-        if (ps.content && ps.content !== "none" && ps.content !== "normal" && ps.content !== '""' && ps.content !== "''") {
+        if (ps.content && ps.content !== "none" && ps.content !== "normal") {
           checkStyle(`${tag}${pseudo}`, ps);
         }
       }

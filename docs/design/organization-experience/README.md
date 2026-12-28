@@ -74,7 +74,7 @@ Measured **after** `PREREGISTRATION.json` (Commit #1 `4dd694261f8a06936f3f7869cb
 | 1 | Actions for a frequent, ordinary intention (`R1`, `G`) | `3` | `R1`: `3`, `G`: `1` | `R1`: `3`, `G`: `1` | **Passed** |
 | 2 | Fields for a frequent, ordinary intention (`R1`, `G`, `R2`) | `1` | `R1`: `0`, `G`: `0`, `R2`: `3` | `R1`: `0`, `G`: `0`, `R2`: `1` | **Passed** |
 | 3 | Page changes for a frequent, ordinary intention (`R1`, `G`) | `1` | `R1`: `1`, `G`: `1` | `R1`: `1`, `G`: `1` | **Passed** |
-| 4 | Things to remember between screens (`R1`–`R9`, `C`, `G`) | `0` | `R2`: `2`, `R9`: `2`, `C`: `1`, `G`: `1` | `0` on `R1`–`R9`, `C`, `G` (`D`: `1` — machine address) | **Passed** (note `D`) |
+| 4 | Things to remember between screens (`R1`–`R9`, `C`, `G`) | `0` | `R2`: `2`, `R9`: `2`, `C`: `1`, `G`: `1` | `0` on `R1`–`R9`, `C`, `G` (`D`: `1` — machine address) | **Partial** (`D` exceeds `0`; standalone `D` also refused without SEA-Forge + RealityTrace) |
 | 5 | First visual sign / waiting with nothing said | `<= 1,000 ms` | `maxFirst` up to `573 ms` (`E`) | `maxFirst` `5–164 ms` (`R1`: `13 ms`, `R2`: `12 ms`, `R7`: `10 ms`, `E`: `39 ms`) | **Passed** |
 | 6 | Typing and switching, 95th percentile (3,000 teams) | `<= 100 ms` | Not captured in `before/walk.json` | Search typing p95: **`26.5 ms`**; ask typing p95: **`19.4 ms`**; view switching p95: **`44.9 ms`** | **Passed** (no multiplier) |
 | 7 | Organization overview, 3 and 3,000 teams | `<= 1,000 ms` | Switch to Organization: `120, 96 ms` | First time (3,000 teams): **`410.0 ms`**; again (3,000 teams): **`16.5 ms`**; walk switch: `92 ms` | **Passed** |

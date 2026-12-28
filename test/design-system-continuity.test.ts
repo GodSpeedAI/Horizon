@@ -101,6 +101,7 @@ describe("design-system continuity and UX-10/11/16 contracts", () => {
     if (existsSync(scalePath)) {
       const limits = JSON.parse(readFileSync(join(base, "LIMITS.json"), "utf8")) as {
         m2_section_30_items: Record<string, number>;
+        regression_tolerance: { relative_pct: number; absolute_ms: number };
       };
       const scale = JSON.parse(readFileSync(scalePath, "utf8")) as {
         measured: Record<string, number>;
@@ -114,6 +115,22 @@ describe("design-system continuity and UX-10/11/16 contracts", () => {
       expect(scale.measured["page memory, MB"]).toBeLessThan(limits.m2_section_30_items.page_memory_at_3000_teams_mb!);
       expect(scale.measured["organization requests in 8 s at rest"]).toBeLessThanOrEqual(limits.m2_section_30_items.organization_idle_requests_8s_max!);
       expect(scale.measured["total requests in 8 s at rest"]).toBeLessThanOrEqual(limits.m2_section_30_items.total_desk_idle_requests_8s_max!);
+
+      const afterWalkPath = join(base, "after/walk.json");
+      if (existsSync(afterWalkPath)) {
+        const beforeWalk = JSON.parse(readFileSync(join(base, "before/walk.json"), "utf8")) as { times: Record<string, number[]> };
+        const afterWalk = JSON.parse(readFileSync(afterWalkPath, "utf8")) as { times: Record<string, number> };
+        const mean = (xs: readonly number[]): number => xs.reduce((a, b) => a + b, 0) / xs.length;
+        const allowed = (beforeMs: number): number => Math.max(beforeMs * (1 + limits.regression_tolerance.relative_pct / 100), beforeMs + limits.regression_tolerance.absolute_ms);
+        for (const [afterKey, beforeKey] of [
+          ["switch to Needs you", "switch to Needs you"],
+          ["switch to Organization", "switch to Organization"],
+          ["open a team, at its work", "open a team"],
+        ] as const) {
+          const beforeMean = mean(beforeWalk.times[beforeKey]!);
+          expect(afterWalk.times[afterKey], `${afterKey} vs ${beforeKey} mean ${beforeMean}ms`).toBeLessThanOrEqual(allowed(beforeMean));
+        }
+      }
     }
   });
 });

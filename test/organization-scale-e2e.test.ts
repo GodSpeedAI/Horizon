@@ -192,7 +192,6 @@ describe.skipIf(binary === null)("the organization in the browser", () => {
           for (const f of await assertReducedMotion(page, within)) wrong.push(`${screen} ${width} ${theme}: ${f.rule}: ${f.what}`);
         }
         await page.setViewportSize({ width: 1440, height: 900 });
-        for (const f of await unseenFocus(page, within)) wrong.push(`${screen}: ${f.rule}: ${f.what}`);
       };
       const reach = async (what: string, dir: "Tab" | "Shift+Tab" = "Tab"): Promise<void> => {
         for (let n = 0; n < 120; n++) {
@@ -224,7 +223,22 @@ describe.skipIf(binary === null)("the organization in the browser", () => {
       await reachAny(() => reach(".need-more > summary", "Tab"), () => reach(".need-more > summary", "Shift+Tab")); await page.keyboard.press("Enter"); await look("Needs You", '[data-view-id="decide"]');
       await reachAny(() => reach('.decision-card [data-choice="accept"]', "Tab"), () => reach('.decision-card [data-choice="accept"]', "Shift+Tab")); await page.keyboard.press("Enter"); await page.locator(".preview").waitFor(); await look("an answer before it is given", '[data-view-id="decide"]'); await page.keyboard.press("Escape");
       expect(checkedScreens).toEqual(["all teams", "a team", "responsibility detail", "what if", "a new responsibility", "Needs You", "an answer before it is given"]);
+      // Focus visibility audit runs in a separate pass after the pure keyboard-only journey so .focus() never runs mid-journey.
+      const focusScreens: string[] = [];
+      const checkFocus = async (screen: string, within: string): Promise<void> => {
+        focusScreens.push(screen);
+        for (const f of await unseenFocus(page, within)) wrong.push(`${screen}: ${f.rule}: ${f.what}`);
+      };
+      await checkFocus("Needs You", '[data-view-id="decide"]');
+      await page.locator('.decision-card [data-choice="accept"]').first().click(); await page.locator(".preview").waitFor(); await checkFocus("an answer before it is given", '[data-view-id="decide"]'); await page.keyboard.press("Escape");
+      await nav(page, "organization").click(); await page.locator("textarea").first().waitFor(); await checkFocus("a new responsibility", ".org");
+      await page.getByRole("button", { name: "All teams" }).click(); await page.locator("[data-sum]").waitFor(); await checkFocus("all teams", ".org");
+      await page.locator(".org-open").first().click(); await page.locator("#org-duties").waitFor(); await checkFocus("a team", ".org");
+      await page.locator(".org-duty > summary").first().click(); await page.locator(".org-duty[open] .org-promise").waitFor(); await checkFocus("responsibility detail", ".org");
+      await page.getByRole("button", { name: "What if…" }).first().click(); await page.getByRole("button", { name: "it were paused" }).first().click(); await page.locator("[data-hypothetical]").waitFor(); await checkFocus("what if", ".org");
+      expect(focusScreens).toEqual(["Needs You", "an answer before it is given", "a new responsibility", "all teams", "a team", "responsibility detail", "what if"]);
       expect(wrong).toEqual([]);
+      await nav(page, "decide").click(); await page.locator(".decision-card").first().waitFor();
       // The same checks on a screen broken on purpose: both built-in checks AND unconditional axe-core catch defects.
       await page.evaluate(() => { const at = document.querySelector('[data-view-id="decide"]')!; at.insertAdjacentHTML("beforeend", '<button id="decide-h"></button><h2>Fine</h2><h4>Skips one</h4><p>Too faint</p><button>Small</button><div>wide</div>'); const [faint, small, wide] = [...at.children].slice(-3) as HTMLElement[]; Object.assign(faint!.style, { color: "#bbb", background: "#fff" }); Object.assign(small!.style, { height: "12px", minHeight: "0", padding: "0", outline: "none", boxShadow: "none" }); Object.assign(wide!.style, { width: "3000px", height: "1px" }); });
       expect([...new Set((await faults(page, '[data-view-id="decide"]')).map((f) => f.rule))].sort()).toEqual(["axe", "contrast", "duplicate id", "heading order", "name", "too small", "too wide"]);
