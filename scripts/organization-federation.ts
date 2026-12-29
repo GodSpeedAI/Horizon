@@ -360,8 +360,9 @@ try {
   for (const [who, read, words] of [["Improvement", improving, org.improvement!.title], ["Product", product, org.product!.title]] as const) {
     await until(`${who} reaches Sam`, async () => { const c = await read(); if (c?.steps.some((s) => s.status === "waiting")) return true; for (const i of await hq.items()) if (i.kind === "stopped") { tell(`- ${i.institution} stopped (“${i.because.slice(0, 160)}”); Sam said to try again.`); await hq.answer(i, "again"); } return false; }, MODEL ? 600_000 : 60_000, 1000);
     const caseId = (await read())?.caseId;
-    const stepItem = (await hq.items()).find((i) => i.kind === "step" && (!caseId || i.caseId === caseId));
-    await answerOnScreen(words, "accept", `5-${who.toLowerCase()}`, stepItem?.id);
+    must(caseId, `${who} has no case to answer`);
+    const stepItem = await until(`${who}'s step is in Needs You`, async () => (await hq.items()).find((i) => i.kind === "step" && i.caseId === caseId), 60_000, 500);
+    await answerOnScreen(words, "accept", `5-${who.toLowerCase()}`, stepItem.id);
     const c = await until(`${who} is settled`, async () => { const x = await read(); return x?.status === "done" ? x : null; });
     tell(`- **${who}** settled. ${c.steps.filter((s) => s.substrate === "expert").map((s) => `${s.participant} (${s.interaction}, ${s.tokens ?? "?"} tokens)`).join(", ")}`);
     writeFileSync(join(OUT, `${who.toLowerCase()}-case.json`), `${JSON.stringify(c, null, 2)}\n`);
