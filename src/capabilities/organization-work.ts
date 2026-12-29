@@ -13,7 +13,7 @@ import { NoteRefused } from "./notes.ts";
 const WAIT_MS = 20_000;
 /** The desk's own views ask this often, so they do not wait long. */
 const ATTENTION_WAIT_MS = 5_000;
-export interface RoleHolder { readonly role: string; readonly substrate: "person" | "expert" | "program" | "institution" | "unassigned"; readonly participant: string; readonly instructions: string; readonly reason: string }
+export interface RoleHolder { readonly role: string; readonly substrate: "person" | "expert" | "program" | "institution" | "unassigned"; readonly participant: string; readonly actorId?: string; readonly instructions: string; readonly reason: string }
 export interface WorkStep { readonly interaction: string; readonly role: string; readonly participant: string; readonly substrate: string; readonly status: "pending" | "waiting" | "working" | "done" | "skipped" | "failed"; readonly startedAt: string | null; readonly endedAt: string | null; readonly assignmentId: string | null; readonly output: string; readonly verdict: "holds" | "fails" | null; readonly tokens: number | null; readonly note: string; readonly answers: readonly string[]; /** The version a person is shown, which their answer names. */ readonly digest?: string | null }
 export interface WorkCase { readonly caseId: string; readonly revision: number; readonly status: "running" | "waiting" | "stopped" | "done"; readonly reason: string; readonly facts: Readonly<Record<string, string | number | boolean>>; readonly text: string; readonly openedAt: string; readonly ready: boolean; readonly steps: readonly WorkStep[] }
 export interface WorkingInstitution {
@@ -81,7 +81,7 @@ export interface Duty {
 export interface Resource { readonly resource: string; readonly amount: number; readonly why: string; readonly used: number }
 
 const text = z.string().trim().min(1), ref = text.max(100), role = text.max(80);
-const holder = { substrate: z.enum(["person", "expert", "program", "institution", "unassigned"]), participant: z.string().trim().max(100), instructions: z.string().trim().max(4000), reason: z.string().trim().max(500) };
+const holder = { substrate: z.enum(["person", "expert", "program", "institution", "unassigned"]), participant: z.string().trim().max(100), actorId: z.string().trim().max(100).optional(), instructions: z.string().trim().max(4000), reason: z.string().trim().max(500) };
 const facts = z.record(z.string().regex(/^\w{1,60}$/), z.union([z.string().max(300), z.number().finite(), z.boolean()]));
 const at = { id: ref }, inst = { ...at, institution: ref };
 const whole = (min: number, max: number) => z.number().int().min(min).max(max);
@@ -274,13 +274,19 @@ export async function changeWork(ports: OrganizationPorts, access: Access, input
   if (!asked.success) throw new NoteRefused(`That could not be read (${asked.error.issues[0]?.path.join(".") || "request"}). Nothing was changed.`);
   const body = asked.data, approved = await approvedInstitution(ports, body.id);
   // A role held by another team names one of the person's own running teams, never an id the page made up.
-  const holders = body.op === "propose" ? body.bindings : body.op === "rebind" ? [body.binding] : [];
+  const normalizeHolder = <T extends { readonly substrate: RoleHolder["substrate"]; readonly actorId?: string | undefined }>(h: T): Omit<T, "actorId"> & { readonly actorId?: string } => {
+    const actorId = h.actorId?.trim() ?? "";
+    if (actorId !== "" && h.substrate !== "person") throw new NoteRefused("Only a person role may name a sign-in actor id. Nothing was changed.");
+    const { actorId: _drop, ...rest } = h;
+    return h.substrate === "person" && actorId !== "" ? { ...rest, actorId } : rest;
+  };
+  const holders = body.op === "propose" ? body.bindings.map(normalizeHolder) : body.op === "rebind" ? [normalizeHolder(body.binding)] : [];
   if (holders.some((h) => h.substrate === "institution")) {
     const { teams = [] } = await readWork(ports, access, body.id);
     if (holders.some((h) => h.substrate === "institution" && ((body.op === "rebind" && h.participant === body.institution) || !teams.some((t) => t.id === h.participant)))) throw new NoteRefused(access.kind === "ready" ? "Choose another of your running teams. Nothing was changed." : access.words);
   }
   if (body.op === "propose") {
-    await call(access, "institution.propose", { title: approved.title, manifest: approved.institution, bindings: body.bindings }, true);
+    await call(access, "institution.propose", { title: approved.title, manifest: approved.institution, bindings: holders }, true);
     return { work: await readWork(ports, access, body.id) };
   }
   // An institution made from another organization is not this desk's to touch, whatever name is sent.
@@ -373,7 +379,7 @@ export async function changeWork(ports: OrganizationPorts, access: Access, input
       await call(access, "institution.activate", { ...which, expectedDigest: body.digest }, true);
       break;
     }
-    case "rebind": await call(access, "institution.rebind", { ...which, role: body.binding.role, expectedRevision: body.expected_revision, binding: body.binding }, true); break;
+    case "rebind": await call(access, "institution.rebind", { ...which, role: holders[0]!.role, expectedRevision: body.expected_revision, binding: holders[0]! }, true); break;
     case "open": await call(access, "institution.open_case", { ...which, text: body.text, facts: body.facts, ...(body.done_when.length ? { doneWhen: body.done_when } : {}) }, true); break;
     case "decide": await call(access, "institution.decide", { ...which, caseId: body.case, interaction: body.step, decision: body.decision, ...(body.note ? { note: body.note } : {}), expectedDigest: body.digest }, true); break;
     case "advance": await call(access, "institution.advance", { ...which, caseId: body.case, facts: body.facts }, true); break;

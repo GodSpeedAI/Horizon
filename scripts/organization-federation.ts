@@ -94,7 +94,7 @@ class Cell {
   /** This machine's own authority and record: a sea-forge-server with its own root, socket and policy, and its own RealityTrace. */
   async govern(): Promise<void> {
     const at = join(root, this.name), sf = join(at, "sf"), socket = join(at, "sf.sock"), data = join(at, "rt-data"), state = join(at, "rt-state");
-    for (const d of [join(sf, "worlds"), data, state]) mkdirSync(d, { recursive: true, mode: 0o700 });
+    for (const d of [join(sf, "worlds"), join(sf, "ledger-signing"), data, state]) mkdirSync(d, { recursive: true, mode: 0o700 });
     copyFileSync(join(WORKBENCH, ".sea/interaction/interaction-model.sea"), join(sf, "worlds/interaction-model.sea"));
     // The DomainForge that agrees with this SEA-Forge about world references, which may be another than the one that reads organizations.
     const world = spawnSync(process.env.DOMAINFORGE_BIN || DOMAINFORGE, ["envelope", "--emit", "cep", "--world-name", "workbench", "interaction-model.sea"], { cwd: join(sf, "worlds"), encoding: "utf8" });
@@ -104,6 +104,7 @@ class Cell {
     writeFileSync(join(sf, "server.yaml"), JSON.stringify({ socket_path: socket, root: sf,
       identity: { bindings: [{ uid, actor_id: "cognate-service", roles: ["service"] }, { actor_id: "operator", roles: ["operator"] }] },
       gateway: { uid, actor: "cognate-service", delegable_actors: ["operator"] },
+      ledger_signing: { key_dir: join(sf, "ledger-signing"), key_id: `${this.name}-ledger-1` },
       cep_authority: { enabled: true, policy: "policy.yaml", worlds: [{ name: "workbench", base: "worlds", entry: "interaction-model.sea", files: ["interaction-model.sea"] }], realitytrace: { bin: REALITYTRACE, data_home: data, state_home: state } } }));
     this.authority = Bun.spawn([SEA_FORGE!], { cwd: at, env: { ...process.env, SEA_FORGE_ROOT: sf, SEA_FORGE_SOCKET: socket }, stdout: Bun.file(join(OUT, `${this.name}-sea-forge.log`)), stderr: "inherit" });
     await until(`${this.name}'s SEA-Forge listens`, async () => existsSync(socket), 60_000, 200);
@@ -186,7 +187,7 @@ try {
 
   part("Four teams are read from their charters and approved");
   const PERSON = "Sam", org: Record<string, OrganizationView> = {}, running: Record<string, string> = {};
-  const facts = (instructions: string) => ({ substrate: "program", participant: "facts.present", instructions }), expert = (participant: string, instructions = "Answer in at most six short sentences.") => ({ substrate: "expert", participant, instructions }), person = (participant = PERSON) => ({ substrate: "person", participant, instructions: "" });
+  const facts = (instructions: string) => ({ substrate: "program", participant: "facts.present", instructions }), expert = (participant: string, instructions = "Answer in at most six short sentences.") => ({ substrate: "expert", participant, instructions }), person = (participant = PERSON) => ({ substrate: "person", participant, actorId: "operator", instructions: "" });
   const approveModel = async (name: string): Promise<void> => {
     const text = readFileSync(join(CHARTERS, `${name}.md`), "utf8");
     const o = (await taken(post("", { op: "create", title: `GodSpeed AI ${name}`, namespace: `godspeed-${name}`, origin: "existing", synthetic: false, documents: [{ id: name.toUpperCase(), title: `${name}.md`, text }] }), `create ${name}`)).organization!;
@@ -358,7 +359,9 @@ try {
   part("The person settles, in Needs You");
   for (const [who, read, words] of [["Improvement", improving, org.improvement!.title], ["Product", product, org.product!.title]] as const) {
     await until(`${who} reaches Sam`, async () => { const c = await read(); if (c?.steps.some((s) => s.status === "waiting")) return true; for (const i of await hq.items()) if (i.kind === "stopped") { tell(`- ${i.institution} stopped (“${i.because.slice(0, 160)}”); Sam said to try again.`); await hq.answer(i, "again"); } return false; }, MODEL ? 600_000 : 60_000, 1000);
-    await answerOnScreen(words, "accept", `5-${who.toLowerCase()}`);
+    const caseId = (await read())?.caseId;
+    const stepItem = (await hq.items()).find((i) => i.kind === "step" && (!caseId || i.caseId === caseId));
+    await answerOnScreen(words, "accept", `5-${who.toLowerCase()}`, stepItem?.id);
     const c = await until(`${who} is settled`, async () => { const x = await read(); return x?.status === "done" ? x : null; });
     tell(`- **${who}** settled. ${c.steps.filter((s) => s.substrate === "expert").map((s) => `${s.participant} (${s.interaction}, ${s.tokens ?? "?"} tokens)`).join(", ")}`);
     writeFileSync(join(OUT, `${who.toLowerCase()}-case.json`), `${JSON.stringify(c, null, 2)}\n`);
