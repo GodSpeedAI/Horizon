@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.9.0](https://github.com/GodSpeedAI/Horizon/compare/horizon-v0.8.1...horizon-v0.9.0) (2026-12-29)
+
+
+### Features
+
+* **ux:** preregister UX-10 limits, enforce unconditional axe-core/keyboard-only/reduced-motion, and record after measurements (SEA-Forge[#332](https://github.com/GodSpeedAI/Horizon/issues/332)) ([#164](https://github.com/GodSpeedAI/Horizon/issues/164)) ([3a8b604](https://github.com/GodSpeedAI/Horizon/commit/3a8b6040b64aea737917c72a29d2fcb9a4987a50))
+
+
+### Bug Fixes
+
+* **needs-you:** classify raw proposed.kind and add live HUM-1/HUM-7 tests (SEA-Forge[#335](https://github.com/GodSpeedAI/Horizon/issues/335)) ([#165](https://github.com/GodSpeedAI/Horizon/issues/165)) ([ae4be3c](https://github.com/GodSpeedAI/Horizon/commit/ae4be3c12e35eb743d07bd4915eec517391081b8))
+* **organization:** CONF-7 and TWIN-1,3,4 closure + conformance PIN da12b993 (SEA-Forge[#328](https://github.com/GodSpeedAI/Horizon/issues/328), [#322](https://github.com/GodSpeedAI/Horizon/issues/322)) ([#162](https://github.com/GodSpeedAI/Horizon/issues/162)) ([ea8a686](https://github.com/GodSpeedAI/Horizon/commit/ea8a686fc929dbf98272d39e45c42278acf243b5))
+* **organization:** filter agent-to-agent messages from Needs You and normalize trajectory inspection links (SEA-Forge[#325](https://github.com/GodSpeedAI/Horizon/issues/325)) ([#161](https://github.com/GodSpeedAI/Horizon/issues/161)) ([ffd6414](https://github.com/GodSpeedAI/Horizon/commit/ffd6414b325fdc795a5378022dae3d33c6717f9d))
+
 ## [0.8.1](https://github.com/GodSpeedAI/Horizon/compare/horizon-v0.8.0...horizon-v0.8.1) (2026-12-27)
 
 
