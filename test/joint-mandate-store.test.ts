@@ -7,6 +7,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
+import { buildDesk } from "../scripts/build-desk.ts";
 import { seed, startRig } from "./support/organization-rig.ts";
 
 const wbDir = process.env.COGNATE_WORKBENCH_DIR;
@@ -14,6 +15,7 @@ const runLive = wbDir !== undefined && existsSync(wbDir);
 
 describe.skipIf(!runLive)("HUM-7: Horizon and Workbench share one mandate store", () => {
   test("mandate created and paused through Horizon appears identically in Workbench, and Workbench mutations appear in Horizon", async () => {
+    await buildDesk();
     const rig = await startRig(wbDir!);
     try {
       const { watching } = await seed(rig);

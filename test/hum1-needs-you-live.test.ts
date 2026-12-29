@@ -72,8 +72,9 @@ describe.skipIf(!runLive)("HUM-1: all eight M1 section 9 kinds generated, shown 
         const item = hits[0]!;
         expect(needKind({ kind: item.kind, choices: item.choices, change: item.proposal?.kind ?? item.proposed?.kind ?? null })).toBe(expectedKind);
 
+        const cardId = `organization:${item.id}`;
         const groups = toCards(items);
-        const matchingGroups = groups.filter((g) => g.lead.organization?.need === expectedKind && (g.lead.id === item.id || g.lead.id.includes(item.id.split(":")[1] ?? item.id)));
+        const matchingGroups = groups.filter((g) => g.lead.organization?.need === expectedKind && (g.lead.id === cardId || g.rest.some((c) => c.id === cardId)));
         expect(matchingGroups.length, `expected exactly 1 Needs You card for ${expectedKind}`).toBe(1);
 
         await go("institution.answer", { item: item.id, choice, expectedDigest: item.digest, ...(note ? { note } : {}) });
@@ -81,7 +82,10 @@ describe.skipIf(!runLive)("HUM-1: all eight M1 section 9 kinds generated, shown 
 
         const after = await attention();
         expect(after.some((i) => i.id === item.id), `${expectedKind} item ${item.id} should be removed after resolution`).toBe(false);
-        expect(toCards(after).some((g) => g.lead.id === item.id), `${expectedKind} card should be removed from Needs You`).toBe(false);
+        expect(
+          toCards(after).some((g) => g.lead.id === cardId || g.rest.some((c) => c.id === cardId)),
+          `${expectedKind} card ${cardId} should be removed from Needs You`,
+        ).toBe(false);
         seenKinds.add(expectedKind);
       };
 

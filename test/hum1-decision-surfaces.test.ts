@@ -53,15 +53,31 @@ describe("HUM-1: Needs You is the single decision surface across Horizon", () =>
     expect(overviewSrc).toContain("attention.items");
     expect(overviewSrc).not.toMatch(/createTable|INSERT INTO .*decision|decisionList\s*=/);
 
-    // Every UI file that renders decision cards or filters Needs You goes through needsShown().
-    const cardRenderers = uiFiles
+    // Discover decision-card consumers independently of needsShown() so an unfiltered component using cards.map() or <DecisionCard> fails immediately.
+    const discoveredConsumers = uiFiles
       .filter((f) => {
         const src = readFileSync(f, "utf8");
-        return src.includes("needsShown(");
+        return /<DecisionCard\b|\bcards\.map\s*\(|\bdecide\.cards\b/.test(src);
       })
       .map((f) => f.slice(ROOT.length + 1))
       .sort();
-    expect(cardRenderers).toEqual([
+    // Each consumer must either route through needsShown() or be an explicitly allowed non-rendering/held-filtered caller.
+    const nonNeedsShownAllowlist = new Set([
+      "src/ui/desk/Desk.tsx",           // find() by id and .filter(c => c.held === null) summary for prompt context
+      "src/ui/desk/Inspector.tsx",      // passes raw steps array into ConnectionDetails for linkage lookup
+      "src/ui/desk/agent-view.ts",      // agent summary explicitly filters held === null && kind !== "organization"
+      "src/ui/desk/attention.ts",       // notification id tracking and single-card find()
+      "src/ui/desk/decide-build.ts",    // card builder that constructs DecisionCardData before filtering
+    ]);
+    const unfiltered = discoveredConsumers.filter((rel) => {
+      if (nonNeedsShownAllowlist.has(rel)) return false;
+      const src = readFileSync(join(ROOT, rel), "utf8");
+      return !src.includes("needsShown(");
+    });
+    expect(unfiltered).toEqual([]);
+    expect(
+      discoveredConsumers.filter((rel) => readFileSync(join(ROOT, rel), "utf8").includes("needsShown(")),
+    ).toEqual([
       "src/ui/desk/Composer.tsx",
       "src/ui/desk/client/main.tsx",
       "src/ui/desk/model.ts",
@@ -79,5 +95,23 @@ describe("HUM-1: Needs You is the single decision surface across Horizon", () =>
       }
     }
     expect(offenders).toEqual([]);
+  });
+
+  test("needsShown() excludes held cards and cards excluded by the active filter", async () => {
+    const { needsShown } = await import("../src/ui/desk/organization/needs.ts");
+    const makeCard = (id: string, held: string | null, need: NeedKind, title = id, institution = "Team A") => ({
+      id,
+      title,
+      held,
+      organization: { need, joined: id, institution, happened: "happened" },
+    });
+    const cards = [
+      makeCard("visible-judgment", null, "judgment", "Approve invoice", "Finance"),
+      makeCard("held-judgment", "waiting", "judgment", "Held invoice", "Finance"),
+      makeCard("visible-blocked", null, "blocked", "Blocked duty", "Ops"),
+    ];
+    expect(needsShown(cards).map((g) => g.lead.id)).toEqual(["visible-judgment", "visible-blocked"]);
+    expect(needsShown(cards, { needFind: "", needOnly: "blocked" }).map((g) => g.lead.id)).toEqual(["visible-blocked"]);
+    expect(needsShown(cards, { needFind: "finance", needOnly: null }).map((g) => g.lead.id)).toEqual(["visible-judgment"]);
   });
 });
