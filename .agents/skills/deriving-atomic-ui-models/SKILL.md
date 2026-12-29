@@ -73,3 +73,11 @@ Do not call the Atomic UI IR ready for rendering until:
 Give renderer agents: `atomic-ui-contract.yaml`, view IRs, `traceability.yaml`, `projection-decisions.yaml`, platform constraints, unresolved UI questions, Behavioral IR references, and acceptance criteria for behavioral fidelity (recorded in `handoff.md`). The renderer may choose mechanisms freely while preserving the Atomic UI IR and upstream behavior.
 
 The goal is not to turn every sequential interaction into a screen but to discover which distinctions deserve persistence, simultaneity, comparison, spatial organization, or richer manipulation. A richer interface is justified when it makes consequential behavior cheaper to perceive, judge, execute, verify, or recover without inventing domain truth.
+
+## Verification obligations for rendered views (`UX-10`, `UX-11`, `UX-16`)
+
+When rendering or extending Atomic UI views in Horizon:
+- **Single design system:** reuse shared `--cg-*` tokens from `src/ui/desk/desk.css` and `@astryxdesign/core`; never add a competing UI/CSS framework or parallel `[data-theme=...]` root. Verify via `test/design-system-continuity.test.ts`.
+- **Unconditional `axe-core` and reduced motion:** `test/support/accessible.ts` runs `axe-core` unconditionally (reporting all `serious`/`critical` violations) alongside built-in checks and `assertReducedMotion()` across every changed screen in both light and dark themes at desktop and narrow viewports.
+- **Pure keyboard-only journeys:** E2E keyboard journeys must drive interactions strictly via keyboard events (`Tab`/`Shift+Tab`/`Enter`/`Space`/`Escape`/arrows), with zero `.focus()` or `.click()` shortcuts.
+- **Preregistered M2 §30 benchmarks:** write and digest-freeze `LIMITS.json` and `before/walk.json` in `PREREGISTRATION.json` before recording `after/` results; enforce strict `<= 100 ms` p95 typing/switching (no multiplier), delayed unrelated-network independence, baseline tolerance (`max(before * 1.10, before + 20 ms)`), and comprehensive idle request counts.

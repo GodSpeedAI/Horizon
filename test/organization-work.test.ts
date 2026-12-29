@@ -217,7 +217,43 @@ describe("standing responsibilities", () => {
       expect(view.duties!.map((d) => d.mandateId)).toEqual(["m-1"]);
       expect(view.teams).toEqual([{ id: "i-1", title: "Institute" }]);
       await changeWork(s.ports, w.access, { op: "duty", id: o.id, institution: "i-1", terms });
-      expect(w.asked.find((a) => a.capability === "mandate.propose")!.input).toEqual({ institutionId: "i-1", title: "Watch", direction: "Look at new findings", serves: terms.serves, owner: "Analyst", watches: terms.watches, doneWhen: terms.done_when, facts: {}, workspaceId: "ws-1", startNow: false, limits: terms.limits, failuresBeforePause: 2, claims: [], priority: 0, expiresAt: "2027-03-01T23:59:00.000Z" });
+      expect(w.asked.find((a) => a.capability === "mandate.propose")!.input).toEqual({
+        institutionId: "i-1",
+        title: "Watch",
+        direction: "Look at new findings",
+        serves: terms.serves,
+        owner: "Analyst",
+        watches: terms.watches,
+        doneWhen: terms.done_when,
+        facts: {},
+        workspaceId: "ws-1",
+        startNow: false,
+        limits: { ...terms.limits, payment: 0 },
+        intervene: "risk = high",
+        endWhen: "settled >= 1000",
+        evidence: "evidence_recorded = true",
+        failuresBeforePause: 2,
+        claims: [],
+        priority: 0,
+        expiresAt: "2027-03-01T23:59:00.000Z",
+      });
+    } finally { s.clean(); }
+  });
+
+  test("proposing forwards explicit payment, intervene, endWhen, and evidence rules and preserves them on edit", async () => {
+    const { s, o, w } = await working_();
+    try {
+      await changeWork(s.ports, w.access, {
+        op: "duty",
+        id: o.id,
+        institution: "i-1",
+        terms: { ...terms, limits: { ...terms.limits, payment: 50 }, intervene: "cost > 10", endWhen: "settled >= 5", evidence: "digest_verified = true" },
+      });
+      const first = w.asked.find((a) => a.capability === "mandate.propose")!.input as Record<string, unknown>;
+      expect(first.limits).toEqual({ ...terms.limits, payment: 50 });
+      expect(first.intervene).toBe("cost > 10");
+      expect(first.endWhen).toBe("settled >= 5");
+      expect(first.evidence).toBe("digest_verified = true");
     } finally { s.clean(); }
   });
 

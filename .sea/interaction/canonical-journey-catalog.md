@@ -180,3 +180,26 @@ says "five J01–J05"; per the ruler hierarchy the spec wins. Recorded as
   condition and settlement target.
 - **Projections:** `SurfaceSpecRecord` and renderers (Clack/GUI) are projections;
   flows and relations are process narrative, not operation contracts.
+
+## Organization experience journeys (`UX-10`, `UX-11`, `UX-16`)
+
+These journeys extend the existing Horizon desk views in place (`src/ui/desk/organization/*`,
+`src/ui/desk/views/Organization.tsx`, `src/ui/desk/views/Decide.tsx`) using shared `--cg-*`
+tokens from `src/ui/desk/desk.css` with no second design system.
+
+| Journey | Shared surface | Executable verification |
+| --- | --- | --- |
+| `R1` answer something needing me | `src/ui/desk/views/Decide.tsx` | `test/organization-scale-e2e.test.ts`, `scripts/organization-walk.ts` |
+| `R2` set up a standing responsibility | `src/ui/desk/organization/Duties.tsx`, `Terms.tsx` | `test/organization-scale-e2e.test.ts`, `scripts/organization-walk.ts` |
+| `R3` see whether a responsibility is well | `src/ui/desk/organization/Duties.tsx` | `test/organization-scale-e2e.test.ts`, `scripts/organization-walk.ts` |
+| `R4` pause and resume | `src/ui/desk/organization/Duties.tsx` | `test/organization-scale-e2e.test.ts`, `scripts/organization-walk.ts` |
+| `R5` change a responsibility | `src/ui/desk/organization/Terms.tsx` | `test/organization-scale-e2e.test.ts`, `scripts/organization-walk.ts` |
+| `R7` get a stopped case going again | `src/ui/desk/views/Decide.tsx` | `test/organization-scale-e2e.test.ts`, `scripts/organization-walk.ts` |
+| `R9` jump from a decision to its team and work | `src/ui/desk/views/Decide.tsx`, `Organization.tsx` | `test/organization-scale-e2e.test.ts`, `scripts/organization-walk.ts` |
+| `A` say what I want, a team takes it | `src/ui/desk/organization/Overview.tsx` | `test/organization-scale-e2e.test.ts`, `scripts/organization-walk.ts` |
+| `C` two teams would do the same | `src/ui/desk/organization/WhatIf.tsx`, `Together.tsx` | `test/organization-scale-e2e.test.ts`, `scripts/organization-walk.ts` |
+| `D` let another machine give us work | `src/ui/desk/views/Organization.tsx` | `scripts/organization-walk.ts` |
+| `E` Workbench stops and comes back | `src/ui/desk/organization/client.ts` | `test/organization-scale-e2e.test.ts`, `scripts/organization-walk.ts` |
+| `F` look for a simpler way | `src/ui/desk/organization/Overview.tsx` | `scripts/organization-walk.ts` |
+| `G` see what the whole organization does | `src/ui/desk/organization/Overview.tsx` | `test/organization-scale-e2e.test.ts`, `scripts/organization-walk.ts` |
+| Design-system continuity & preregistered limits | `src/ui/desk/organization/organization.css`, `src/ui/desk/desk.css` | `test/design-system-continuity.test.ts` (normal `bun test` suite) |

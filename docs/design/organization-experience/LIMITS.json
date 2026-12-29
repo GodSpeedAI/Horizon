@@ -1,0 +1,22 @@
+{
+  "frozen_date": "2026-12-26",
+  "source": "docs/design/organization-experience/README.md",
+  "m2_section_30_items": {
+    "actions_for_frequent_ordinary_intention": 3,
+    "fields_for_frequent_ordinary_intention": 1,
+    "page_changes_for_frequent_ordinary_intention": 1,
+    "things_to_remember_between_screens": 0,
+    "waiting_with_nothing_said_ms": 1000,
+    "typing_and_switching_p95_ms": 100,
+    "organization_overview_3_and_3000_teams_ms": 1000,
+    "finding_one_team_among_3000_ms": 100,
+    "page_memory_at_3000_teams_mb": 150,
+    "organization_idle_requests_8s_max": 1,
+    "total_desk_idle_requests_8s_max": 8
+  },
+  "regression_tolerance": {
+    "relative_pct": 10,
+    "absolute_ms": 20,
+    "rule": "max(before * 1.10, before + 20 ms)"
+  }
+}

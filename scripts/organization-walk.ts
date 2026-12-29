@@ -104,18 +104,23 @@ try {
   });
   await walk("R3", "See what a responsibility promises and whether it is well", "today", async () => { await openDuty("Keep the disk from filling up"); await shot("6-responsibility"); });
   await walk("R4", "Pause a responsibility and let it go on", "today", async () => { await openDuty("Keep the disk from filling up"); await press(inRow("Keep the disk from filling up", "Pause")); await see(inRow("Keep the disk from filling up", "Resume")); await press(inRow("Keep the disk from filling up", "Resume")); await see(inRow("Keep the disk from filling up", "Pause")); });
+  await walk("R7", "Understand what went wrong and get going again", "today", async () => {
+    await press(page.locator('.nav [data-view="decide"]')); pageTurned(); const card = page.locator('.decision-card:has(strong[data-need="blocked"])').first(); await see(card); const id = await card.getAttribute("data-card-id");
+    await press(card.locator('[data-choice="accept"]')); await see(page.locator("[data-confirm]")); await press(page.locator("[data-confirm]")); await see(page.locator("[data-decide-note].notice"));
+    await page.locator(`[data-card-id="${id}"]`).waitFor({ state: "detached", timeout: 20_000 });
+  });
   await walk("R5", "Change a responsibility", "today", async () => {
     await openDuty("Keep the disk from filling up"); await press(inRow("Keep the disk from filling up", "Change")); await type(page.getByLabel("Cases a day"), "2"); await see(page.locator(".org-diff")); await shot("10-change");
     await press(button("Write the change down")); await see(button("Use the new one")); await shot("11-change-proposed"); await withCode(() => button("Use the new one")); await see(page.getByText(/^Changed\./), 30_000);
   });
   await walk("R6", "See what would happen if one were paused", "today", async () => { await openDuty("Keep the disk from filling up"); await press(inRow("Keep the disk from filling up", "What if…")); await press(button("it were paused")); await see(page.locator("[data-hypothetical]")); await shot("12-what-if"); });
-  await walk("R7", "Understand what went wrong and get going again", "today", async () => {
-    await press(page.locator('.nav [data-view="decide"]')); pageTurned(); const card = page.locator(".decision-card", { hasText: /Try|stopped|again/i }).first(); await see(card);
-    await press(card.locator('[data-choice="accept"]')); await see(page.locator("[data-confirm]")); await press(page.locator("[data-confirm]")); await see(page.locator("[data-decide-note]"));
-  });
+  await walk("C", "Notice that two teams would do the same", "today", async () => { await rig.duty("operations", "Watch the disk as well", "Look at the same disk.", { watches: [{ kind: "event", source: "this-computer", type: "disk.measured", when: null }] }, false); await openDuty("Watch the disk as well"); await see(page.getByText(/already looks after this/)); await shot("8-overlap"); });
   await walk("R8", "End a responsibility, and set it up again", "today", async () => {
     await openDuty("Keep the disk from filling up"); await press(inRow("Keep the disk from filling up", "End it")); await press(button("End it for good")); await see(page.getByText(/ended just now$/));
-    await press(page.getByText(/ended just now$/)); await press(page.locator('.org-duty[data-state="ended"] summary').first()); await press(button("Set it up again").first()); await see(page.locator(".org-reads"));
+    await press(page.getByText(/ended just now$/));
+    const endedRow = page.locator('.org-duty[data-state="ended"]').first();
+    if ((await endedRow.getAttribute("open")) === null) await press(endedRow.locator("summary").first());
+    await press(button("Set it up again").first()); await see(page.locator(".org-reads"));
   });
   await walk("R9", "Go from a decision to the team, its work and evidence, and back", "decide", async () => {
     const card = page.locator(".decision-card", { has: page.locator("[data-to-work]") }).first(); await see(card); const id = await card.getAttribute("data-card-id");
@@ -126,7 +131,6 @@ try {
     await start(); await type(page.locator("#org-want-words"), "The organization page feels slow. I want to know why, and one small change proposed."); await press(button("Go")); await see(button("Give it to them"), 40_000); await shot("7-direction"); await press(button("Give it to them")); await see(page.getByText(/^Given to/));
   });
   await walk("B", "Ask what needs me, in my own words", "today", async () => { await start(); await type(page.locator("#org-want-words"), "Tell me what needs my attention"); await press(button("Go")); await see(page.locator(".org-shown h3")); await shot("14-needs-me"); });
-  await walk("C", "Notice that two teams would do the same", "today", async () => { await rig.duty("operations", "Watch the disk as well", "Look at the same disk.", {}, false); await openDuty("Watch the disk as well"); await see(page.getByText(/already looks after this/)); await shot("8-overlap"); });
   await walk("D", "Let another machine give us work", "today", async (cost) => {
     await start(); await press(page.getByText("Teams on other machines")); await press(button("Let another machine give you work"));
     await type(page.getByLabel("Who is it for"), "Research lab"); await type(page.getByLabel("Where they reach this machine"), "http://127.0.0.1:9"); await withCode(() => button("Make the code")); cost.remember.push("the address of this machine"); const code = page.getByLabel("Invitation code"), bad = page.locator('.org-said[data-tone="bad"]'); await see(code.or(bad)); if (await bad.count()) throw new Error(await bad.first().innerText()); if (!(await code.inputValue().catch(() => code.innerText())).trim()) throw new Error("No invitation code was made.");
