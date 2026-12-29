@@ -44,7 +44,7 @@ export interface AttentionItem {
   // A Workbench from before these were added leaves them out. Then the desk says nothing about them, and never makes one up.
   /** Who may answer. */ readonly who?: { readonly institution: string; readonly holder: string }; readonly stake?: string; readonly ifNothing?: string; readonly since?: string;
   /** Said when it is not something that was seen. */ readonly standing?: Standing;
-  /** Others just like it, which one answer settles. */ readonly count?: number; /** The change it is about. Looked up by this desk. */ readonly proposal?: Change; /** The responsibilities that clash, the one that is asked about first. Looked up by this desk. */ readonly between?: readonly { readonly id: string; readonly title: string }[]; readonly alike?: readonly { readonly id: string; readonly caseId: string | null; readonly title: string; readonly digest: string }[];
+  /** Others just like it, which one answer settles. */ readonly count?: number; /** The change it is about. Looked up by this desk. */ readonly proposal?: Change; /** Raw change payload returned directly by Workbench `institution.attention`. */ readonly proposed?: { readonly kind?: string | null }; /** The responsibilities that clash, the one that is asked about first. Looked up by this desk. */ readonly between?: readonly { readonly id: string; readonly title: string }[]; readonly alike?: readonly { readonly id: string; readonly caseId: string | null; readonly title: string; readonly digest: string }[];
 }
 export type Standing = "declared" | "observed" | "inferred" | "hypothetical";
 type Said = { readonly value: unknown; readonly because: string };

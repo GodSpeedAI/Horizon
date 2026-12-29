@@ -280,7 +280,7 @@ function organizationCard(item: AttentionItem): DecisionCardData {
   const choice = (c: AttentionItem["choices"][number] | undefined): ChoicePreview | null =>
     c === undefined ? null : { kind: "changes things", button: c.label, effects: [{ text: `${say(c.then)}.`, certainty: "follows from the rules" }], undo: "An answer cannot be taken back here.", next: say(c.then) };
   const first = item.choices[0], answerable = first !== undefined;
-  const about = item.caseId !== null ? "Case" : item.mandateId !== null || item.kind === "paused" || item.kind === "resource" ? "Standing responsibility" : "Team", need = needKind({ kind: item.kind, choices: item.choices, change: item.proposal?.kind ?? null });
+  const about = item.caseId !== null ? "Case" : item.mandateId !== null || item.kind === "paused" || item.kind === "resource" ? "Standing responsibility" : "Team", need = needKind({ kind: item.kind, choices: item.choices, change: item.proposal?.kind ?? item.proposed?.kind ?? null });
   // A step says what is known and asks for a judgment. Everything else says what happened as its reason.
   const step = item.kind === "step", more = item.choices.slice(2).flatMap((c) => { const p = choice(c); return p ? [{ id: c.id, choice: p }] : []; });
   const body: Omit<PreviewBody, "hold"> = {
