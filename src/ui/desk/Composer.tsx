@@ -630,7 +630,7 @@ export function Composer({
     bringWords(words);
     dispatch({ type: "sent" });
     dispatch({ type: "view", view: "organization" });
-    notify("Your words are in Organization. Nothing starts until you say so there.");
+    notify("Moved to Organization. Set up or approve a team, or press Go there — nothing starts until you say so.");
   };
 
   const send = async (): Promise<void> => {

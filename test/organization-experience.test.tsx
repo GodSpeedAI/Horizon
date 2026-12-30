@@ -384,3 +384,27 @@ describe("NERV-5: agent-to-agent messages stay out of Needs You while inspection
     expect(html).toContain('/workbench/#trajectories/assignment%3Aas-1');
   });
 });
+
+describe("critic UX blockers (#316)", () => {
+  test("Nav explains when the case keeper is unavailable instead of rendering an inert Open a case link", async () => {
+    const { Nav } = await import("../src/ui/desk/Nav.tsx");
+    const unavailable = deskState();
+    const withReason = { ...unavailable, cases: [], home: { ...unavailable.home, caseTemplatesUnavailable: "The case keeper is not set up here." } };
+    const blocked = renderToStaticMarkup(<Nav ui={START} data={withReason} dispatch={() => undefined} />);
+    expect(blocked).toContain("The case keeper is not set up here.");
+    expect(blocked).not.toContain('href="/desk#open-case"');
+
+    const ready = { ...unavailable, cases: [], home: { ...unavailable.home, caseTemplatesUnavailable: null } };
+    const openable = renderToStaticMarkup(<Nav ui={START} data={ready} dispatch={() => undefined} />);
+    expect(openable).toContain('href="/desk#open-case"');
+  });
+  test("Preview labels organization confirm buttons with Confirm: instead of Answer:", async () => {
+    const { Preview } = await import("../src/ui/desk/Preview.tsx");
+    const card = listed([item("step", "s-1", [["done", "Done", "Moves on"], ["refused", "Not done", "Stops"]])]).cards[0]!;
+    const html = renderToStaticMarkup(
+      <Preview card={card} decision={{ cardId: card.id, choice: "accept", code: card.preview.code, records: card.preview.records, reason: "", busy: false, problem: null }} onReason={() => undefined} onConfirm={() => undefined} onCancel={() => undefined} onRefresh={() => undefined} />,
+    );
+    expect(html).toContain("Confirm: Done");
+    expect(html).not.toContain("Answer: Done");
+  });
+});

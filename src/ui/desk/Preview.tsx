@@ -149,7 +149,7 @@ export function Preview({ card, decision, onReason, onConfirm, onCancel, onRefre
           Cancel (Esc)
         </button>
         <button type="button" className="primary" disabled={off !== null} aria-disabled={off !== null} onClick={onConfirm} data-confirm data-autofocus={!stale && !needsReason ? true : undefined} aria-describedby="confirm-why">
-          {stale ? `${choice ? choice.button : "This choice"} (${OUT_OF_DATE.toLowerCase()})` : choice ? (card.organization !== undefined && decision.choice !== "hold" ? `Answer: ${choice.button}` : choice.button) : "This choice is not available"}
+          {stale ? `${choice ? choice.button : "This choice"} (${OUT_OF_DATE.toLowerCase()})` : choice ? (card.organization !== undefined && decision.choice !== "hold" ? `Confirm: ${choice.button}` : choice.button) : "This choice is not available"}
         </button>
       </div>
       <p id="confirm-why" className="muted" role="status">

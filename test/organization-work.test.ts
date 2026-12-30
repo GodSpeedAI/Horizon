@@ -331,4 +331,42 @@ describe("teams on other machines, and all teams at once", () => {
       expect(got.organization.improvements?.at(-1)).toMatchObject({ plan: null, branch: null });
     } finally { s.clean(); }
   });
+  test("person bindings forward optional actorId on propose and rebind, omit blanks, and refuse actorId on non-person roles", async () => {
+    const s = await setup();
+    try {
+      const o = await s.make("Institute", "institute"), world = o.approved!.institution.world_ref;
+      const w = bench([world]);
+      await changeWork(s.ports, w.access, {
+        op: "propose",
+        id: o.id,
+        bindings: [
+          { role: "Analyst", substrate: "person", participant: "Sam", actorId: "operator", instructions: "", reason: "" },
+          { role: "Skeptic", substrate: "person", participant: "Alex", actorId: "   ", instructions: "", reason: "" },
+        ],
+      });
+      const proposed = w.asked.find((a) => a.capability === "institution.propose")!.input.bindings as Record<string, unknown>[];
+      expect(proposed[0]).toMatchObject({ role: "Analyst", substrate: "person", participant: "Sam", actorId: "operator" });
+      expect("actorId" in proposed[1]!).toBe(false);
+
+      await changeWork(s.ports, w.access, {
+        op: "rebind",
+        id: o.id,
+        institution: "i-1",
+        expected_revision: 1,
+        binding: { role: "Analyst", substrate: "person", participant: "Sam", actorId: "operator", instructions: "", reason: "Bind actor" },
+      });
+      const rebound = w.asked.find((a) => a.capability === "institution.rebind")!.input.binding as Record<string, unknown>;
+      expect(rebound).toMatchObject({ role: "Analyst", substrate: "person", participant: "Sam", actorId: "operator" });
+
+      for (const substrate of ["expert", "program", "institution"] as const) {
+        const bad = bench([world]);
+        await expect(changeWork(s.ports, bad.access, {
+          op: "propose",
+          id: o.id,
+          bindings: [{ role: "Analyst", substrate, participant: substrate === "institution" ? "cell:cell_b" : "x", actorId: "operator", instructions: "", reason: "" }],
+        })).rejects.toThrow("Only a person role");
+        expect(wrote(bad.asked)).toEqual([]);
+      }
+    } finally { s.clean(); }
+  });
 });
