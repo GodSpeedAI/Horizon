@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.9.2](https://github.com/GodSpeedAI/Horizon/compare/horizon-v0.9.1...horizon-v0.9.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **desk,docs,ci:** align DomainForge 0.25.0, render tie standings, and fix [#316](https://github.com/GodSpeedAI/Horizon/issues/316) critic UX blockers ([#168](https://github.com/GodSpeedAI/Horizon/issues/168)) ([7755405](https://github.com/GodSpeedAI/Horizon/commit/7755405897950e7366105020c8e9270ab4059c40))
+* **desk:** add Back/Forward view navigation and clarify terminal confirmation copy ([#170](https://github.com/GodSpeedAI/Horizon/issues/170)) ([0af8724](https://github.com/GodSpeedAI/Horizon/commit/0af87246aa3f13ef0d80f5d189d052c19aaae98e))
+
 ## [0.9.1](https://github.com/GodSpeedAI/Horizon/compare/horizon-v0.9.0...horizon-v0.9.1) (2026-12-30)
 
 
