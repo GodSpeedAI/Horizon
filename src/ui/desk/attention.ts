@@ -219,6 +219,7 @@ export interface NavEntry {
   readonly view: ViewId;
   readonly day: string | null;
   readonly board: string | null;
+  readonly beneath?: Beneath | null;
 }
 const MAX_NAV_HISTORY = 50;
 function pushNav(ui: UiState, entry: NavEntry): Pick<UiState, "viewHistory" | "viewIndex"> {
@@ -355,27 +356,34 @@ function step(ui: UiState, action: Action): UiState {
     case "close-conversation": {
       if (ui.view !== "conversation") return ui;
       const { view, day, cursor, selection } = ui.beneath ?? BENEATH_NOTHING;
-      return { ...ui, view, day, cursor, selection, beneath: null, focus: "kept" };
+      const hist = ui.viewHistory ?? [];
+      const idx = ui.viewIndex ?? 0;
+      const prev = idx > 0 ? hist[idx - 1] : undefined;
+      const nav = prev && prev.view === view && prev.day === day && prev.board === ui.board
+        ? { viewHistory: hist, viewIndex: idx - 1 }
+        : pushNav(ui, { view, day, board: ui.board });
+      return { ...ui, view, day, cursor, selection, beneath: null, focus: "kept", ...nav };
     }
     case "nav-back": {
       const hist = ui.viewHistory ?? [];
       const idx = ui.viewIndex ?? 0;
       if (idx <= 0 || !hist[idx - 1]) return ui;
       const target = hist[idx - 1]!;
-      return { ...ui, composing: false, connection: null, beneath: null, decision: null, view: target.view, day: target.day, board: target.board, cursor: 0, feed: FEED_START, focus: "heading", viewIndex: idx - 1 };
+      return { ...ui, composing: false, connection: null, beneath: target.view === "conversation" ? (target.beneath ?? null) : null, decision: null, view: target.view, day: target.day, board: target.board, cursor: 0, feed: FEED_START, focus: "heading", viewIndex: idx - 1 };
     }
     case "nav-forward": {
       const hist = ui.viewHistory ?? [];
       const idx = ui.viewIndex ?? 0;
       if (idx >= hist.length - 1 || !hist[idx + 1]) return ui;
       const target = hist[idx + 1]!;
-      return { ...ui, composing: false, connection: null, beneath: null, decision: null, view: target.view, day: target.day, board: target.board, cursor: 0, feed: FEED_START, focus: "heading", viewIndex: idx + 1 };
+      return { ...ui, composing: false, connection: null, beneath: target.view === "conversation" ? (target.beneath ?? null) : null, decision: null, view: target.view, day: target.day, board: target.board, cursor: 0, feed: FEED_START, focus: "heading", viewIndex: idx + 1 };
     }
     case "view":
       if (action.view === "conversation") {
         // Opened over the work, which stays as it is.
         if (ui.view === "conversation") return ui;
-        return { ...ui, view: "conversation", beneath: { view: ui.view, day: ui.day, cursor: ui.cursor, selection: ui.selection }, cursor: 0, focus: "heading", ...pushNav(ui, { view: "conversation", day: ui.day, board: ui.board }) };
+        const beneath: Beneath = { view: ui.view, day: ui.day, cursor: ui.cursor, selection: ui.selection };
+        return { ...ui, view: "conversation", beneath, cursor: 0, focus: "heading", ...pushNav(ui, { view: "conversation", day: ui.day, board: ui.board, beneath }) };
       }
       // Focus lands on the view's heading, so the reader sees where they are and J/K starts from the top.
       return { ...ui, composing: false, board: null, connection: null, beneath: null, view: action.view, cursor: 0, feed: FEED_START, focus: "heading", decision: null, ...pushNav(ui, { view: action.view, day: ui.day, board: null }) };

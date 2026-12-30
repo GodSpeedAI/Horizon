@@ -132,8 +132,17 @@ const BOARD_IO: BoardIo = {
 function initial(): UiState {
   const draft = read<string>(DRAFT_KEY, "");
   const view = viewFromPath();
+  const board = view === "today" ? (lastPlace()?.case_ref ?? null) : null;
   // Back to the case worked on last, in this browser. The server decides again whether it may be shown.
-  return { ...START, view, board: view === "today" ? (lastPlace()?.case_ref ?? null) : null, pins: read<Pin[]>(PINS_KEY, []), composer: { ...START.composer, text: draft, selStart: draft.length, selEnd: draft.length } };
+  return {
+    ...START,
+    view,
+    board,
+    viewHistory: [{ view, day: START.day, board }],
+    viewIndex: 0,
+    pins: read<Pin[]>(PINS_KEY, []),
+    composer: { ...START.composer, text: draft, selStart: draft.length, selEnd: draft.length },
+  };
 }
 
 function focusTarget(focus: string): HTMLElement | null {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { START, deskReducer as reduce } from "../src/ui/desk/attention.ts";
+import { START, deskReducer as reduce, type UiState } from "../src/ui/desk/attention.ts";
 import { Nav } from "../src/ui/desk/Nav.tsx";
 import { waitWords, waitsForCode } from "../src/ui/desk/organization/client.ts";
 
@@ -54,11 +54,56 @@ describe("Desk Back/Forward view history and terminal confirmation copy", () => 
     expect(backHtml).not.toMatch(/data-nav="forward"[^>]*disabled/);
   });
 
-  test("waitWords explains how to pull up Horizon's terminal while keeping waitsForCode matching", () => {
+  test("waitWords explains how to return to Horizon's attached terminal while keeping waitsForCode matching", () => {
     const legacy = "Confirm this on the Horizon terminal: type the code it shows. Then press the button again. Nothing was changed yet.";
     const shown = waitWords(legacy);
     expect(waitsForCode(shown)).toBe(true);
-    expect(shown).toContain("horizon-terminal");
+    expect(shown).toContain("already-running horizon-terminal");
+    expect(shown).not.toContain("run horizon-terminal");
     expect(shown).toContain("It goes on by itself then.");
+
+    const attached = "Confirm this on the Horizon terminal (return to your already-running horizon-terminal window, or the terminal where Horizon was started; starting a new horizon-terminal replaces it and requires pressing the button again): type the code it shows. Then press the button again. Nothing was changed yet.";
+    const shownAttached = waitWords(attached);
+    expect(waitsForCode(shownAttached)).toBe(true);
+    expect(shownAttached).toContain("already-running horizon-terminal");
+    expect(shownAttached).toContain("starting a new horizon-terminal replaces it");
+    expect(shownAttached).toContain("It goes on by itself then.");
+
+    const noTerminal = "Horizon has no terminal attached yet, so nothing was changed. Run horizon-terminal on the machine Horizon runs on, then press the button again.";
+    expect(waitsForCode(noTerminal)).toBe(false);
+    expect(waitWords(noTerminal)).toBe(noTerminal);
+  });
+
+  test("closing Conversation synchronizes history and Back/Forward preserves Conversation beneath state", () => {
+    // Today -> Decide -> Conversation -> close -> Back should go directly to Today (not repeat Decide).
+    let ui = START;
+    ui = reduce(ui, { type: "view", view: "decide" });
+    ui = reduce(ui, { type: "view", view: "conversation" });
+    ui = reduce(ui, { type: "close-conversation" });
+    expect(ui.view).toBe("decide");
+    expect(ui.viewIndex).toBe(1);
+    ui = reduce(ui, { type: "nav-back" });
+    expect(ui.view).toBe("today");
+    expect(ui.viewIndex).toBe(0);
+
+    // Explore -> Conversation -> Decide -> Back (to Conversation) -> close should return to Explore.
+    let exp: UiState = { ...START, view: "explore", viewHistory: [{ view: "explore", day: null, board: null }], viewIndex: 0 };
+    exp = reduce(exp, { type: "view", view: "conversation" });
+    exp = reduce(exp, { type: "view", view: "decide" });
+    exp = reduce(exp, { type: "nav-back" });
+    expect(exp.view).toBe("conversation");
+    exp = reduce(exp, { type: "close-conversation" });
+    expect(exp.view).toBe("explore");
+    expect(exp.viewIndex).toBe(0);
+    // And Back from Explore at startup is a no-op.
+    expect(reduce(exp, { type: "nav-back" })).toBe(exp);
+  });
+
+  test("nav-back returns to a non-Today startup view seeded into viewHistory", () => {
+    let ui: UiState = { ...START, view: "decide", board: null, viewHistory: [{ view: "decide", day: null, board: null }], viewIndex: 0 };
+    ui = reduce(ui, { type: "view", view: "work" });
+    ui = reduce(ui, { type: "nav-back" });
+    expect(ui.view).toBe("decide");
+    expect(ui.viewIndex).toBe(0);
   });
 });
