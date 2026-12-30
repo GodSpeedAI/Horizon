@@ -137,7 +137,7 @@ export function SetupWizard({ wizard }: { readonly wizard: WizardView }): ReactN
         <h2 id="heading-wizard">Set up this desk</h2>
         <form method="post" action="/desk/onboarding/skip" className="row">
           <button type="submit">Skip setup</button>
-          <span className="muted">Cases and Records stay offline until paired.</span>
+          <span className="muted">Cases need a configured case-keeper socket; Records need configured record sources or RealityTrace.</span>
         </form>
       </div>
       {wizard.error === null ? null : (

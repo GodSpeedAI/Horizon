@@ -355,6 +355,7 @@ export function Composer({
     setDiscResult(null);
     setDiscBusy(false);
     if (mode === "ask") dispatch({ type: "typing", text: "", selStart: 0, selEnd: 0 });
+    dispatch({ type: "notice", text: null });
     onClearDisclosureRequest?.();
   }, [presenting]);
   const loadDisclosurePreview = async (
@@ -635,7 +636,9 @@ export function Composer({
     bringWords(trimmed);
     dispatch({ type: "sent" });
     dispatch({ type: "view", view: "organization" });
-    notify(`Moved "${trimmed.length > 60 ? `${trimmed.slice(0, 60)}…` : trimmed}" to Organization. Press Go or choose a team there — nothing starts until you say so.`);
+    notify(presentingRef.current
+      ? "Moved your request to Organization. Press Go or choose a team there — nothing starts until you say so."
+      : `Moved "${trimmed.length > 60 ? `${trimmed.slice(0, 60)}…` : trimmed}" to Organization. Press Go or choose a team there — nothing starts until you say so.`);
   };
 
   const send = async (): Promise<void> => {

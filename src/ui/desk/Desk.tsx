@@ -151,24 +151,27 @@ export function Desk(props: DeskProps): ReactNode {
     here.current = true;
     return () => { here.current = false; };
   }, []);
+  const decisionSeq = useRef(0);
   const confirm = (): void => {
     const open = ui.decision;
     const card = open === null ? undefined : ui.data?.decide.cards.find((c) => c.id === open.cardId);
     if (open === null || card === undefined || confirmOffReason(card, open) !== null) return;
-    const send = () => io.decide({ card_id: card.id, choice: open.choice, preview_code: open.code, records: open.records, reason: open.reason, ...(open.because === undefined ? {} : { because: open.because.on }) });
+    const choice = open.choice;
+    const send = () => io.decide({ card_id: card.id, choice, preview_code: open.code, records: open.records, reason: open.reason, ...(open.because === undefined ? {} : { because: open.because.on }) });
     dispatch({ type: "decision-busy" });
     void send().then(async (result) => {
-      dispatch({ type: "decision-result", ok: result.ok, message: result.message });
+      const eventId = ++decisionSeq.current;
+      dispatch({ type: "decision-result", ok: result.ok, message: result.message, choice, eventId });
       // The code is typed in Horizon's terminal. For an organization's matter the answer goes on by itself once it is, for as
       // long as the same preview stays open; closing it takes the answer back.
       if (card.organization === undefined || !waitsForCode(result.message)) return;
       const same = (): boolean => here.current && stillThePreview(open, live.current.decision);
       const last = await untilConfirmed(send, same);
-      if (last && same()) dispatch({ type: "decision-result", ok: last.ok, message: last.message });
+      if (last && same()) dispatch({ type: "decision-result", ok: last.ok, message: last.message, choice, eventId: ++decisionSeq.current });
     });
   };
   const release = (cardId: string): void => {
-    void io.decide({ card_id: cardId, choice: "release", preview_code: "", records: [], reason: "" }).then((result) => dispatch({ type: "decision-result", ok: result.ok, message: result.message }));
+    void io.decide({ card_id: cardId, choice: "release", preview_code: "", records: [], reason: "" }).then((result) => dispatch({ type: "decision-result", ok: result.ok, message: result.message, choice: "release", eventId: ++decisionSeq.current }));
   };
   const data = ui.data;
   // One composer, one record: the conversation asks the composer for a preview through this request, never through a copy of its state.

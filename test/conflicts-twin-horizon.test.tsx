@@ -293,10 +293,15 @@ describe("CONF-7: two distinct teams what-if consequences and hypothetical label
       clashes: [],
     };
     const tiesHtml = renderToStaticMarkup(<Ties view={overview} toNeeds={() => {}} />);
-    expect(tiesHtml).toContain('data-standing="declared"');
-    expect(tiesHtml).toContain('data-standing="observed"');
-    expect(tiesHtml).toContain("(said by a team, not seen)");
-    expect(tiesHtml).toContain("(observed)");
+    const tieRows = tiesHtml.match(/<li\b[^>]*>[\s\S]*?<\/li>/g) ?? [];
+    const declaredRow = tieRows.find((r) => r.includes("press"));
+    const observedRow = tieRows.find((r) => r.includes("done"));
+    expect(declaredRow).toBeDefined();
+    expect(declaredRow).toContain('data-standing="declared"');
+    expect(declaredRow).toContain("(said by a team, not seen)");
+    expect(observedRow).toBeDefined();
+    expect(observedRow).toContain('data-standing="observed"');
+    expect(observedRow).toContain("(observed)");
   });
 });
 

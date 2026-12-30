@@ -33,7 +33,7 @@ export function OpenCaseForm({ home }: { readonly home: HomeState }): ReactNode 
     {caseOpenUnavailable === null ? null : (
       <p id="case-templates-unavailable" role="alert" className="error">
         {plainWords(caseOpenUnavailable)}
-        {/not set up/i.test(caseOpenUnavailable) ? <> <a href="/desk#getting-started">Finish Step 1 (Identity and access)</a> to connect it.</> : null}
+        {/not set up/i.test(caseOpenUnavailable) ? <> Configure the case-keeper socket at startup to open cases.</> : null}
       </p>
     )}
     <label htmlFor="case-template">Kind of case</label>
