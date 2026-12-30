@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.1](https://github.com/GodSpeedAI/Horizon/compare/horizon-v0.9.0...horizon-v0.9.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **organization:** support person actorId bindings, federation harness fixes, and critic UX blockers ([#166](https://github.com/GodSpeedAI/Horizon/issues/166)) ([a9ef42b](https://github.com/GodSpeedAI/Horizon/commit/a9ef42be0344ab8b71f0ccc1dd42971701d370a3))
+
 ## [0.9.0](https://github.com/GodSpeedAI/Horizon/compare/horizon-v0.8.1...horizon-v0.9.0) (2026-12-29)
 
 
