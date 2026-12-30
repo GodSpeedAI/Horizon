@@ -61,7 +61,11 @@ export async function untilConfirmed<T extends { readonly ok: boolean; readonly 
   return null;
 }
 /** What is said while a code is awaited. The server's own words ask for a second press, which `untilConfirmed` makes needless. */
-export const waitWords = (message: string): string => message.replace("Then press the button again. Nothing was changed yet.", "It goes on by itself then. Nothing was changed yet.");
+export const waitWords = (message: string): string => {
+  const updated = message.replace("Then press the button again. Nothing was changed yet.", "It goes on by itself then. Nothing was changed yet.");
+  if (updated.includes("horizon-terminal") || !waitsForCode(updated)) return updated;
+  return updated.replace("Confirm this on the Horizon terminal:", "Confirm this on the attached Horizon terminal (return to your already-running horizon-terminal window, or the terminal where Horizon was started):");
+};
 export type Work = Answer<{ readonly work?: WorkView; readonly organization?: OrganizationView }>;
 export const changeWork = (body: Record<string, unknown>): Promise<Work> => change(body, "/work") as unknown as Promise<Work>;
 /** Sends a change and, when it needs a code, says so and goes on once the code was typed. */

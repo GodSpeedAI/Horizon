@@ -5602,9 +5602,13 @@ function confirmationWords(pending: string | null, place: ConfirmationPlace): st
       ? "Horizon has no terminal to confirm on, so nothing was changed. Run horizon-terminal on the machine Horizon runs on, then try again."
       : "Horizon has no terminal to confirm on, so nothing was changed.";
   }
-  return place === "unread"
-    ? "Horizon cannot read what you type where it was started, so nothing was changed. Start Horizon in a terminal of its own, then try again."
-    : "Confirm this on the Horizon terminal: type the code it shows. Then press the button again. Nothing was changed yet.";
+  if (place === "unread") {
+    return "Horizon cannot read what you type where it was started, so nothing was changed. Start Horizon in a terminal of its own, then try again.";
+  }
+  if (place === "service") {
+    return "Horizon has no terminal attached yet, so nothing was changed. Run horizon-terminal on the machine Horizon runs on, then press the button again.";
+  }
+  return "Confirm this on the Horizon terminal (return to your already-running horizon-terminal window, or the terminal where Horizon was started; starting a new horizon-terminal replaces it and requires pressing the button again): type the code it shows. Then press the button again. Nothing was changed yet.";
 }
 
 /** A `return` field is a query string for our own compare page, never a URL: no open redirect. */
