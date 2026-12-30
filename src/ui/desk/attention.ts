@@ -149,6 +149,8 @@ export const choiceOf = (preview: DecisionPreview, choice: OpenDecision["choice"
 export interface DecideNote {
   readonly ok: boolean;
   readonly message: string;
+  readonly choice?: OpenDecision["choice"] | "release";
+  readonly eventId?: number;
 }
 /** The one move the first-run path offers, as the fields a plain form posts. `null`: nothing can be submitted from here. */
 export interface FirstMove {
@@ -285,7 +287,7 @@ export type Action =
   | { readonly type: "propose"; readonly cardId: string; readonly on: Because; readonly words: string }
   | { readonly type: "reason"; readonly text: string }
   | { readonly type: "decision-busy" }
-  | { readonly type: "decision-result"; readonly ok: boolean; readonly message: string }
+  | { readonly type: "decision-result"; readonly ok: boolean; readonly message: string; readonly choice?: OpenDecision["choice"] | "release"; readonly eventId?: number }
   | { readonly type: "first-move"; readonly move: FirstMove | null }
   | { readonly type: "next"; readonly next: NextState }
   | { readonly type: "inspect-start"; readonly operation: string; readonly query: string }
@@ -426,8 +428,8 @@ function step(ui: UiState, action: Action): UiState {
     case "decision-busy":
       return ui.decision === null ? ui : { ...ui, decision: { ...ui.decision, busy: true, problem: null } };
     case "decision-result":
-      if (action.ok) return { ...ui, decision: null, decideNote: { ok: true, message: action.message }, focus: "list" };
-      return ui.decision === null ? { ...ui, decideNote: { ok: false, message: action.message } } : { ...ui, decision: { ...ui.decision, busy: false, problem: action.message } };
+      if (action.ok) return { ...ui, decision: null, decideNote: { ok: true, message: action.message, ...(action.choice !== undefined ? { choice: action.choice } : {}), ...(action.eventId !== undefined ? { eventId: action.eventId } : {}) }, focus: "list" };
+      return ui.decision === null ? { ...ui, decideNote: { ok: false, message: action.message, ...(action.choice !== undefined ? { choice: action.choice } : {}), ...(action.eventId !== undefined ? { eventId: action.eventId } : {}) } } : { ...ui, decision: { ...ui.decision, busy: false, problem: action.message } };
     case "next":
       return { ...ui, next: action.next };
     case "inspect-start":

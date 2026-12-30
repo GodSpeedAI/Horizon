@@ -94,7 +94,7 @@ export function Ties({ view, team, toNeeds }: { readonly view: OverviewView; rea
       <h2 id={name}>{team === undefined ? "How they hang together" : "What it hangs together with"}</h2>
       <ul className="org-ties">
         {clashes.map((c) => <li key={c.item} data-clash><b>{c.title}</b> <span>{c.because}{c.standing && STANDING[c.standing] ? ` (${STANDING[c.standing]!.toLowerCase()})` : ""}</span> <button type="button" onClick={() => toNeeds(`organization:${c.item}`)}>Settle it in Needs You</button></li>)}
-        {(all ? ties : ties.slice(0, TIED)).map((t, n) => <li key={`${t.kind}:${t.duty}:${t.to}:${t.what}:${n}`} data-tight={t.tight || undefined}>{said(t)}</li>)}
+        {(all ? ties : ties.slice(0, TIED)).map((t, n) => <li key={`${t.kind}:${t.duty}:${t.to}:${t.what}:${n}`} data-tight={t.tight || undefined} data-standing={t.standing}>{said(t)} <span className="org-quiet">({(STANDING[t.standing] || t.standing).toLowerCase()})</span></li>)}
       </ul>
       {ties.length > TIED && !all && <p><button type="button" onClick={() => goTo({ shown: { ...place.shown, ties: 1 } })}>Show all {ties.length}</button></p>}
       {all && mine === null && cut && <p className="org-quiet">{view.tiesInAll - view.ties.length} more are not listed here.</p>}

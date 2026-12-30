@@ -101,6 +101,7 @@ runs:
           test -n "$found"
           chmod +x "$found"
           echo "$var=$found" >> "$GITHUB_ENV"
+          if [ "$bin" = "domainforge" ]; then echo "HORIZON_DOMAINFORGE_BIN=$found" >> "$GITHUB_ENV"; fi
           echo "$bin: $("$found" --version)"
         }
         fetch GodSpeedAI/DomainForge "v${DOMAINFORGE_VERSION}" domainforge "$DOMAINFORGE_VERSION" domainforge DOMAINFORGE_BIN

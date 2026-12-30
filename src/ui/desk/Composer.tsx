@@ -355,6 +355,7 @@ export function Composer({
     setDiscResult(null);
     setDiscBusy(false);
     if (mode === "ask") dispatch({ type: "typing", text: "", selStart: 0, selEnd: 0 });
+    dispatch({ type: "notice", text: null });
     onClearDisclosureRequest?.();
   }, [presenting]);
   const loadDisclosurePreview = async (
@@ -625,12 +626,19 @@ export function Composer({
 
   /** Work for a team is asked for in Organization, where the teams are. The words go along; nothing is given to anybody yet. */
   const giveToTeam = (words: string): void => {
+    const trimmed = words.trim();
+    if (!trimmed) {
+      notify("Type what you want a team to do after /handoff.");
+      return;
+    }
     // All teams, whatever was looked at last: that is where the words are.
     goTo({ team: null, institution: null, part: null, duty: null, case: null, from: null });
-    bringWords(words);
+    bringWords(trimmed);
     dispatch({ type: "sent" });
     dispatch({ type: "view", view: "organization" });
-    notify("Moved to Organization. Set up or approve a team, or press Go there — nothing starts until you say so.");
+    notify(presentingRef.current
+      ? "Moved your request to Organization. Press Go or choose a team there — nothing starts until you say so."
+      : `Moved "${trimmed.length > 60 ? `${trimmed.slice(0, 60)}…` : trimmed}" to Organization. Press Go or choose a team there — nothing starts until you say so.`);
   };
 
   const send = async (): Promise<void> => {

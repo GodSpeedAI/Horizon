@@ -28,7 +28,19 @@ function ahead(groups: readonly NeedGroup<DecisionCardData>[], cards: number): s
 
 export function Decide({ ui, data, dispatch, confirm, release, nowMs }: DecideViewProps): ReactNode {
   const place = usePlace(), all = data === null ? [] : needsShown(data.decide.cards), groups = data === null ? [] : needsShown(data.decide.cards, place);
+  const presenting = data?.status.presenting === true;
+  const [answeredLog, setAnsweredLog] = useState<readonly { readonly id: string; readonly message: string; readonly at: string }[]>([]);
   const wanted = place.card;
+  useEffect(() => {
+    if (presenting) setAnsweredLog([]);
+  }, [presenting]);
+  useEffect(() => {
+    if (presenting || !ui.decideNote?.ok || !ui.decideNote.message) return;
+    if (ui.decideNote.choice === "hold" || ui.decideNote.choice === "release") return;
+    const message = ui.decideNote.message;
+    const id = ui.decideNote.eventId !== undefined ? `ev:${ui.decideNote.eventId}` : `msg:${message}`;
+    setAnsweredLog((prev) => (prev.some((entry) => entry.id === id) ? prev : [{ id, message, at: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) }, ...prev].slice(0, 20)));
+  }, [presenting, ui.decideNote?.ok, ui.decideNote?.message, ui.decideNote?.choice, ui.decideNote?.eventId]);
   // Back from the work behind a card, or sent here for one: that card is marked and in sight.
   useEffect(() => {
     if (wanted === null || data === null) return;
@@ -61,10 +73,22 @@ export function Decide({ ui, data, dispatch, confirm, release, nowMs }: DecideVi
     <section aria-labelledby="decide-h" className="view" data-view-id="decide">
       <h1 id="decide-h" tabIndex={-1}>{LABEL}</h1>
       {cards > 0 && <p className="muted" data-ahead>{ahead(all, cards)}</p>}
-      {ui.decideNote !== null ? (
+      {!presenting && ui.decideNote !== null ? (
         <p role="status" className={ui.decideNote.ok ? "notice" : "error"} data-decide-note>
           <Words text={ui.decideNote.message} />
         </p>
+      ) : null}
+      {!presenting && answeredLog.length > 0 ? (
+        <section aria-label="Answered in this session" data-answered-recap>
+          <h2>Answered in this session ({answeredLog.length})</h2>
+          <ul>
+            {answeredLog.map((entry) => (
+              <li key={entry.id}>
+                <Words text={entry.message} /> <span className="muted">({entry.at})</span>
+              </li>
+            ))}
+          </ul>
+        </section>
       ) : null}
       {data.decide.notices.length > 0 ? (
         <div className="notices" role="region" aria-label="Notices">
