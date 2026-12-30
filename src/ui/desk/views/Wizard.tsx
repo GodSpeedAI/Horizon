@@ -135,8 +135,9 @@ export function SetupWizard({ wizard }: { readonly wizard: WizardView }): ReactN
     <section id="setup-wizard" aria-labelledby="heading-wizard" className="getting-started" data-wizard-current={wizard.current ?? ""}>
       <div className="row">
         <h2 id="heading-wizard">Set up this desk</h2>
-        <form method="post" action="/desk/onboarding/skip">
+        <form method="post" action="/desk/onboarding/skip" className="row">
           <button type="submit">Skip setup</button>
+          <span className="muted">Cases and Records stay offline until paired.</span>
         </form>
       </div>
       {wizard.error === null ? null : (
@@ -153,6 +154,11 @@ export function SetupWizard({ wizard }: { readonly wizard: WizardView }): ReactN
             <p>{step.detail}</p>
             {wizard.current === step.id && step.id === "identity" ? (
               <form method="post" action="/desk/wizard/identity" className="case-form">
+                {wizard.identityMethod === "headless_bootstrap" ? (
+                  <p role="note" data-wizard-host-required>
+                    <strong>Action required on the host machine:</strong> run <code>godspeed pair --bootstrap</code> there and open its link before returning here.
+                  </p>
+                ) : null}
                 <fieldset>
                   <legend>How do you sign in?</legend>
                   <label>
@@ -185,7 +191,7 @@ export function SetupWizard({ wizard }: { readonly wizard: WizardView }): ReactN
                         Enrol a passkey above or on the <a href="/desk/remote">phone control page</a>, then continue.
                       </>
                     ) : (
-                      <>Run the bootstrap command on the host, open its link, then come back.</>
+                      <>No passkey is enrolled yet. Saving here keeps this setting — run the bootstrap command on the host, open its link, then come back.</>
                     )}
                     {wizard.tailscale === true ? (wizard.tailscaleLive ? " Tailscale: this host has a public address." : " Tailscale: this host has no public address yet, so nothing is exposed.") : null}
                   </p>

@@ -28,7 +28,13 @@ function ahead(groups: readonly NeedGroup<DecisionCardData>[], cards: number): s
 
 export function Decide({ ui, data, dispatch, confirm, release, nowMs }: DecideViewProps): ReactNode {
   const place = usePlace(), all = data === null ? [] : needsShown(data.decide.cards), groups = data === null ? [] : needsShown(data.decide.cards, place);
+  const [answeredLog, setAnsweredLog] = useState<readonly { readonly message: string; readonly at: string }[]>([]);
   const wanted = place.card;
+  useEffect(() => {
+    if (!ui.decideNote?.ok || !ui.decideNote.message) return;
+    const message = ui.decideNote.message;
+    setAnsweredLog((prev) => (prev[0]?.message === message ? prev : [{ message, at: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) }, ...prev].slice(0, 20)));
+  }, [ui.decideNote?.ok, ui.decideNote?.message]);
   // Back from the work behind a card, or sent here for one: that card is marked and in sight.
   useEffect(() => {
     if (wanted === null || data === null) return;
@@ -65,6 +71,18 @@ export function Decide({ ui, data, dispatch, confirm, release, nowMs }: DecideVi
         <p role="status" className={ui.decideNote.ok ? "notice" : "error"} data-decide-note>
           <Words text={ui.decideNote.message} />
         </p>
+      ) : null}
+      {answeredLog.length > 0 ? (
+        <section aria-label="Answered in this session" data-answered-recap>
+          <h2>Answered in this session ({answeredLog.length})</h2>
+          <ul>
+            {answeredLog.map((entry, idx) => (
+              <li key={`${idx}:${entry.at}`}>
+                <Words text={entry.message} /> <span className="muted">({entry.at})</span>
+              </li>
+            ))}
+          </ul>
+        </section>
       ) : null}
       {data.decide.notices.length > 0 ? (
         <div className="notices" role="region" aria-label="Notices">

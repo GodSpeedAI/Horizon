@@ -15,6 +15,8 @@ import { whatIf } from "../src/capabilities/organization-what-if.ts";
 import type { AttentionItem, Duty, Resource } from "../src/capabilities/organization-work.ts";
 import { changeOrganization, type OrganizationPorts } from "../src/capabilities/organization.ts";
 import { IfShown } from "../src/ui/desk/organization/WhatIf.tsx";
+import { Ties } from "../src/ui/desk/organization/Overview.tsx";
+import type { OverviewView } from "../src/capabilities/organization-overview.ts";
 import { createSqliteStore } from "./support/organization-store.ts";
 
 const DOMAINFORGE = process.env.HORIZON_DOMAINFORGE_BIN || "domainforge";
@@ -273,6 +275,28 @@ describe("CONF-7: two distinct teams what-if consequences and hypothetical label
     expect(html).toContain("data-hypothetical");
     expect(html).toContain('data-standing="hypothetical"');
     expect(html).toContain("Not real. Nothing was changed.");
+
+    // TWIN-3: rendered relationship ties must always carry explicit standing.
+    const overview: OverviewView = {
+      connected: true,
+      words: "",
+      changes: [],
+      teams: [
+        { id: "t-a", institution: "i-a", institutions: ["i-a"], title: "Alpha", about: "", synthetic: false, standing: "declared", state: "working", needs: 0, duties: [], cases: 0 },
+        { id: "t-b", institution: "i-b", institutions: ["i-b"], title: "Beta", about: "", synthetic: false, standing: "declared", state: "working", needs: 0, duties: [], cases: 0 },
+      ],
+      ties: [
+        { kind: "shares", standing: "declared", from: "i-a", duty: "d-a", dutyTitle: "Duty A", to: "i-b", toDuty: "d-b", what: "press", tight: true },
+        { kind: "waits-for", standing: "observed", from: "i-a", duty: "d-a", dutyTitle: "Duty A", to: "i-b", toDuty: null, what: "done", tight: false },
+      ],
+      tiesInAll: 2,
+      clashes: [],
+    };
+    const tiesHtml = renderToStaticMarkup(<Ties view={overview} toNeeds={() => {}} />);
+    expect(tiesHtml).toContain('data-standing="declared"');
+    expect(tiesHtml).toContain('data-standing="observed"');
+    expect(tiesHtml).toContain("(said by a team, not seen)");
+    expect(tiesHtml).toContain("(observed)");
   });
 });
 
