@@ -210,6 +210,26 @@ export interface UiState {
   readonly next: NextState | null;
   /** The last debugger answer asked for in the inspector. */
   readonly inspection: { readonly operation: string; readonly query: string; readonly busy: boolean; readonly answer: InspectionAnswer | null; readonly problem: string | null } | null;
+  /** Visited desk views for Back / Forward navigation. */
+  readonly viewHistory?: readonly NavEntry[];
+  readonly viewIndex?: number;
+}
+
+export interface NavEntry {
+  readonly view: ViewId;
+  readonly day: string | null;
+  readonly board: string | null;
+}
+const MAX_NAV_HISTORY = 50;
+function pushNav(ui: UiState, entry: NavEntry): Pick<UiState, "viewHistory" | "viewIndex"> {
+  const hist = ui.viewHistory ?? [{ view: ui.view, day: ui.day, board: ui.board }];
+  const idx = ui.viewIndex ?? hist.length - 1;
+  const cur = hist[idx];
+  if (cur && cur.view === entry.view && cur.day === entry.day && cur.board === entry.board) {
+    return { viewHistory: hist, viewIndex: idx };
+  }
+  const next = [...hist.slice(0, idx + 1), entry].slice(-MAX_NAV_HISTORY);
+  return { viewHistory: next, viewIndex: next.length - 1 };
 }
 
 interface Beneath {
@@ -249,12 +269,16 @@ export const START: UiState = {
   workQuery: { source: null, repo: null, day: null, session: null, only: null },
   next: null,
   inspection: null,
+  viewHistory: [{ view: "today", day: null, board: null }],
+  viewIndex: 0,
 };
 
 export type Action =
   | { readonly type: "poll"; readonly state: DeskState; readonly now?: Date }
   | { readonly type: "view"; readonly view: ViewId }
   | { readonly type: "close-conversation" }
+  | { readonly type: "nav-back" }
+  | { readonly type: "nav-forward" }
   | { readonly type: "connection"; readonly view: ConnectionView | null; /** The connection it answers for. */ readonly of?: string }
   | { readonly type: "board"; readonly case_ref: string | null }
   | { readonly type: "day"; readonly day: string | null }
@@ -333,16 +357,30 @@ function step(ui: UiState, action: Action): UiState {
       const { view, day, cursor, selection } = ui.beneath ?? BENEATH_NOTHING;
       return { ...ui, view, day, cursor, selection, beneath: null, focus: "kept" };
     }
+    case "nav-back": {
+      const hist = ui.viewHistory ?? [];
+      const idx = ui.viewIndex ?? 0;
+      if (idx <= 0 || !hist[idx - 1]) return ui;
+      const target = hist[idx - 1]!;
+      return { ...ui, composing: false, connection: null, beneath: null, decision: null, view: target.view, day: target.day, board: target.board, cursor: 0, feed: FEED_START, focus: "heading", viewIndex: idx - 1 };
+    }
+    case "nav-forward": {
+      const hist = ui.viewHistory ?? [];
+      const idx = ui.viewIndex ?? 0;
+      if (idx >= hist.length - 1 || !hist[idx + 1]) return ui;
+      const target = hist[idx + 1]!;
+      return { ...ui, composing: false, connection: null, beneath: null, decision: null, view: target.view, day: target.day, board: target.board, cursor: 0, feed: FEED_START, focus: "heading", viewIndex: idx + 1 };
+    }
     case "view":
       if (action.view === "conversation") {
         // Opened over the work, which stays as it is.
         if (ui.view === "conversation") return ui;
-        return { ...ui, view: "conversation", beneath: { view: ui.view, day: ui.day, cursor: ui.cursor, selection: ui.selection }, cursor: 0, focus: "heading" };
+        return { ...ui, view: "conversation", beneath: { view: ui.view, day: ui.day, cursor: ui.cursor, selection: ui.selection }, cursor: 0, focus: "heading", ...pushNav(ui, { view: "conversation", day: ui.day, board: ui.board }) };
       }
       // Focus lands on the view's heading, so the reader sees where they are and J/K starts from the top.
-      return { ...ui, composing: false, board: null, connection: null, beneath: null, view: action.view, cursor: 0, feed: FEED_START, focus: "heading", decision: null };
+      return { ...ui, composing: false, board: null, connection: null, beneath: null, view: action.view, cursor: 0, feed: FEED_START, focus: "heading", decision: null, ...pushNav(ui, { view: action.view, day: ui.day, board: null }) };
     case "day":
-      return { ...ui, composing: false, board: null, connection: null, beneath: null, view: "today", day: action.day, cursor: 0, feed: FEED_START, focus: "list" };
+      return { ...ui, composing: false, board: null, connection: null, beneath: null, view: "today", day: action.day, cursor: 0, feed: FEED_START, focus: "list", ...pushNav(ui, { view: "today", day: action.day, board: null }) };
     case "cursor": {
       if (action.length === 0) return ui;
       const next = Math.min(action.length - 1, Math.max(0, ui.cursor + action.delta));
@@ -354,8 +392,10 @@ function step(ui: UiState, action: Action): UiState {
       // The answer for one that is no longer open changes nothing on the screen.
       if (action.of !== undefined && ui.connection?.connection_id !== action.of) return ui;
       return { ...ui, connection: action.view, ...(action.view !== null && action.view.connection_id !== ui.connection?.connection_id ? { selection: null, selections: ui.selections + 1 } : {}) };
-    case "board":
-      return { ...ui, composing: false, view: workView(ui), beneath: null, connection: null, board: action.case_ref, focus: "heading" };
+    case "board": {
+      const nextView = workView(ui);
+      return { ...ui, composing: false, view: nextView, beneath: null, connection: null, board: action.case_ref, focus: "heading", ...pushNav(ui, { view: nextView, day: ui.day, board: action.case_ref }) };
+    }
     case "compose":
       return { ...ui, composing: action.on };
     case "open-layer":

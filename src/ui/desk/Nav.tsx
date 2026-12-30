@@ -10,8 +10,20 @@ export function Nav({ ui, data, dispatch, composing }: { readonly composing?: bo
   const [open, setOpen] = useState(false);
   // The canvas is not drawn while presenting, so the view under it is the current one.
   const canvas = ui.composing && !!data && !data.status.presenting;
+  const hist = ui.viewHistory ?? [];
+  const histIdx = ui.viewIndex ?? 0;
+  const canBack = histIdx > 0;
+  const canForward = histIdx < hist.length - 1;
   return (
     <nav className="nav" aria-label="Views and lists">
+      <div className="nav-history" role="group" aria-label="History">
+        <button type="button" data-nav="back" aria-label="Go back" title="Back to previous view" disabled={!canBack} onClick={() => dispatch({ type: "nav-back" })}>
+          ← Back
+        </button>
+        <button type="button" data-nav="forward" aria-label="Go forward" title="Forward to next view" disabled={!canForward} onClick={() => dispatch({ type: "nav-forward" })}>
+          Forward →
+        </button>
+      </div>
       <ul className="views">
         {VIEWS.map((view) => (
           <li key={view.id}>

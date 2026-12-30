@@ -5604,7 +5604,7 @@ function confirmationWords(pending: string | null, place: ConfirmationPlace): st
   }
   return place === "unread"
     ? "Horizon cannot read what you type where it was started, so nothing was changed. Start Horizon in a terminal of its own, then try again."
-    : "Confirm this on the Horizon terminal: type the code it shows. Then press the button again. Nothing was changed yet.";
+    : "Confirm this on the Horizon terminal (switch to the terminal where Horizon was started, or run horizon-terminal if it runs as a service): type the code it shows. Then press the button again. Nothing was changed yet.";
 }
 
 /** A `return` field is a query string for our own compare page, never a URL: no open redirect. */
