@@ -33,6 +33,7 @@ const ROOT = join(import.meta.dir, ".."), CHARTERS = join(ROOT, "examples/organi
 const HOLD = option("hold");
 const LATE = process.argv.includes("--late-only") || !!HOLD;
 const DOMAINFORGE = resolveDomainforgeBin();
+const WORLD_DOMAINFORGE = process.env.DOMAINFORGE_BIN?.trim() ? resolveDomainforgeBin({ DOMAINFORGE_BIN: process.env.DOMAINFORGE_BIN }) : DOMAINFORGE;
 for (const [ok, what] of [[binary, "Chromium"], [Bun.which("script"), "the `script` command"], [spawnSync(DOMAINFORGE, ["project", "--help"], { encoding: "utf8" }).stdout?.includes("institution"), "a DomainForge that reads organizations (set DOMAINFORGE_BIN or HORIZON_DOMAINFORGE_BIN)"]] as const)
   if (!ok) { console.error(`This needs ${what}.`); process.exit(2); }
 const { SEA_FORGE_SERVER_BIN: SEA_FORGE, REALITYTRACE_BIN: REALITYTRACE, COGNATE_BWRAP_TEST_ATTESTATION: CONTAINMENT } = process.env;
@@ -98,7 +99,7 @@ class Cell {
     for (const d of [join(sf, "worlds"), join(sf, "ledger-signing"), data, state]) mkdirSync(d, { recursive: true, mode: 0o700 });
     copyFileSync(join(WORKBENCH, ".sea/interaction/interaction-model.sea"), join(sf, "worlds/interaction-model.sea"));
     // The DomainForge that agrees with this SEA-Forge about world references, which may be another than the one that reads organizations.
-    const world = spawnSync(process.env.DOMAINFORGE_BIN || DOMAINFORGE, ["envelope", "--emit", "cep", "--world-name", "workbench", "interaction-model.sea"], { cwd: join(sf, "worlds"), encoding: "utf8" });
+    const world = spawnSync(WORLD_DOMAINFORGE, ["envelope", "--emit", "cep", "--world-name", "workbench", "interaction-model.sea"], { cwd: join(sf, "worlds"), encoding: "utf8" });
     must(world.status === 0, `no world reference: ${world.stderr?.slice(0, 300)}`);
     this.allow([]);
     const uid = process.getuid!();
