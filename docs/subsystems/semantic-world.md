@@ -66,7 +66,7 @@ of the application.
 | --- | --- | --- |
 | Pinned world mismatch | startup throws `SemanticAdapterError` | recompile with pinned DomainForge; never edit frozen `.sea` |
 | Missing/corrupt sources | startup throws | restore `.sea/interaction` from git |
-| DomainForge version drift | caught by `just check-toolchain` (requires 0.25.1) | set `DOMAINFORGE_BIN` to the pinned binary |
+| DomainForge version drift | caught by `just check-toolchain` (requires `>=0.25.1, <0.26.0`) | set `DOMAINFORGE_BIN` to a compatible binary |
 
 ## Extension points
 
