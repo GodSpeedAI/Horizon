@@ -157,7 +157,7 @@ describe("an approved organization at work", () => {
 
 const matter = (worldRef: string, more: Partial<AttentionItem> = {}): AttentionItem => ({
   id: "step:case-1:publish-finding", kind: "step", at: "2026-12-26T10:10:00Z", title: "Publish it", asks: "publish-finding", because: "Cy holds Director", institutionId: "i-1", institution: "Institute", worldRef, mandateId: null, caseId: "case-1", step: "publish-finding",
-  choices: [{ id: "done", label: "Done", then: "The case goes on" }, { id: "refused", label: "Not done", then: "The case stops here" }], recommend: null, evidence: [], digest: "sha256:m1", ...more,
+  choices: [{ id: "done", label: "Done", then: "The case goes on" }, { id: "refused", label: "Not done", then: "The case stops here" }], standing: "observed", recommend: null, evidence: [], digest: "sha256:m1", ...more,
 });
 
 describe("what a working organization waits on a person for", () => {

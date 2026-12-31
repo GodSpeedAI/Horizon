@@ -30,7 +30,7 @@ the application.
 
 - Consumed by: `src/capabilities/semantic.ts` (capability), `src/app.ts` (boot + counts),
   `src/adapters/navigation.ts` (declared types/relations for navigation derivation).
-- Calls: `@godspeedai/cognate-domainforge` (vendored 0.6.1).
+- Calls: `@godspeedai/cognate-domainforge` (exact-pinned 0.32.1 registry package).
 
 ## Core abstractions
 
@@ -66,7 +66,7 @@ of the application.
 | --- | --- | --- |
 | Pinned world mismatch | startup throws `SemanticAdapterError` | recompile with pinned DomainForge; never edit frozen `.sea` |
 | Missing/corrupt sources | startup throws | restore `.sea/interaction` from git |
-| DomainForge version drift | caught by `just check-toolchain` (requires 0.25.0) | set `DOMAINFORGE_BIN` to the pinned binary |
+| DomainForge version drift | caught by `just check-toolchain` (requires 0.25.1) | set `DOMAINFORGE_BIN` to the pinned binary |
 
 ## Extension points
 

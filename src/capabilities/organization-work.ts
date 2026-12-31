@@ -14,8 +14,8 @@ const WAIT_MS = 20_000;
 /** The desk's own views ask this often, so they do not wait long. */
 const ATTENTION_WAIT_MS = 5_000;
 export interface RoleHolder { readonly role: string; readonly substrate: "person" | "expert" | "program" | "institution" | "unassigned"; readonly participant: string; readonly actorId?: string; readonly instructions: string; readonly reason: string }
-export interface WorkStep { readonly interaction: string; readonly role: string; readonly participant: string; readonly substrate: string; readonly status: "pending" | "waiting" | "working" | "done" | "skipped" | "failed"; readonly startedAt: string | null; readonly endedAt: string | null; readonly assignmentId: string | null; readonly output: string; readonly verdict: "holds" | "fails" | null; readonly tokens: number | null; readonly note: string; readonly answers: readonly string[]; /** The version a person is shown, which their answer names. */ readonly digest?: string | null }
-export interface WorkCase { readonly caseId: string; readonly revision: number; readonly status: "running" | "waiting" | "stopped" | "done"; readonly reason: string; readonly facts: Readonly<Record<string, string | number | boolean>>; readonly text: string; readonly openedAt: string; readonly ready: boolean; readonly steps: readonly WorkStep[] }
+export interface WorkStep { readonly interaction: string; readonly role: string; readonly participant: string; readonly substrate: string; readonly status: "pending" | "waiting" | "working" | "done" | "skipped" | "failed"; readonly startedAt: string | null; readonly endedAt: string | null; readonly assignmentId: string | null; readonly output: string; readonly verdict: "holds" | "fails" | null; readonly tokens: number | null; readonly note: string; readonly answers: readonly string[]; /** The version a person is shown, which their answer names. */ readonly digest?: string | null; readonly standing?: Standing }
+export interface WorkCase { readonly caseId: string; readonly revision: number; readonly status: "running" | "waiting" | "stopped" | "done"; readonly reason: string; readonly facts: Readonly<Record<string, string | number | boolean>>; readonly text: string; readonly openedAt: string; readonly ready: boolean; readonly steps: readonly WorkStep[]; readonly standing?: Standing }
 export interface WorkingInstitution {
   readonly institution: { readonly institutionId: string; readonly title: string; readonly status: "proposed" | "active" | "retired"; readonly worldRef: string; readonly revision: number; readonly digest: string; readonly revisions: readonly { readonly revision: number; readonly at: string; readonly by: string; readonly bindings: readonly RoleHolder[] }[] };
   readonly plan: { readonly blockers: readonly string[]; readonly canActivate: boolean };
@@ -43,7 +43,7 @@ export interface AttentionItem {
   readonly evidence: readonly { readonly step: string; readonly by: string; readonly verdict: "holds" | "fails" | null; readonly output: string; readonly assignmentId: string | null }[]; readonly digest: string;
   // A Workbench from before these were added leaves them out. Then the desk says nothing about them, and never makes one up.
   /** Who may answer. */ readonly who?: { readonly institution: string; readonly holder: string }; readonly stake?: string; readonly ifNothing?: string; readonly since?: string;
-  /** Said when it is not something that was seen. */ readonly standing?: Standing;
+  /** Mandatory epistemic standing; legacy items without one default to "inferred" in readAttention (never "observed"). */ readonly standing: Standing;
   /** Others just like it, which one answer settles. */ readonly count?: number; /** The change it is about. Looked up by this desk. */ readonly proposal?: Change; /** Raw change payload returned directly by Workbench `institution.attention`. */ readonly proposed?: { readonly kind?: string | null }; /** The responsibilities that clash, the one that is asked about first. Looked up by this desk. */ readonly between?: readonly { readonly id: string; readonly title: string }[]; readonly alike?: readonly { readonly id: string; readonly caseId: string | null; readonly title: string; readonly digest: string }[];
 }
 export type Standing = "declared" | "observed" | "inferred" | "hypothetical";
@@ -75,7 +75,8 @@ export interface Duty {
   readonly paused: { readonly why: string; readonly words: string; readonly at: string } | null;
   readonly wait: { readonly kind: "unset" | "too-little" | "contested" | "behind"; readonly resource: string; readonly amount: number } | null;
   readonly next: string | null; readonly expiresAt: string; readonly used: number; readonly allowed: number; readonly settled: number; readonly stopped: number; readonly waiting: number;
-  readonly episodes: readonly { readonly caseId: string; readonly why: string; readonly at: string; readonly status: "open" | "settled" | "stopped" }[];
+  readonly episodes: readonly { readonly caseId: string; readonly why: string; readonly at: string; readonly status: "open" | "settled" | "stopped"; readonly standing?: Standing }[];
+  readonly standing?: Standing;
   readonly overlaps: readonly { readonly mandateId: string; readonly title: string; readonly institution: string; readonly same: string }[]; readonly digest: string | null;
 }
 export interface Resource { readonly resource: string; readonly amount: number; readonly why: string; readonly used: number }
@@ -209,7 +210,10 @@ export async function readAttention(ports: OrganizationPorts, access: () => Acce
   } catch (error) {
     return unasked(error instanceof NoteRefused ? error.message : "Workbench did not answer.");
   }
-  const humanItems = filterHumanAttentionItems(items);
+  const humanItems = filterHumanAttentionItems(items).map((i): AttentionItem => ({
+    ...i,
+    standing: i.standing === "declared" || i.standing === "observed" || i.standing === "inferred" || i.standing === "hypothetical" ? i.standing : "inferred",
+  }));
   const shown = humanItems.filter((i) => mine.has(i.worldRef)), other = humanItems.length - shown.length;
   return { items: shown, unasked: null, notices: other === 0 ? [] : [`Workbench has ${other} more ${other === 1 ? "matter" : "matters"} from work this desk did not set up. Answer ${other === 1 ? "it" : "them"} there.`] };
 }

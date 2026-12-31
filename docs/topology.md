@@ -48,9 +48,10 @@ secret. This is a single-operator trust model, not a remote/multi-user security 
 
 ## Known release mismatch (at freeze)
 
-The pinned Cognate runtime release and the vendored 0.6.1 tarballs are the verified
-combination; later Cognate releases require re-verification rather than silent adoption.
-See [donors.md](donors.md) and `src/runtime/required-cognate.ts`.
+The exact-pinned `@godspeedai/cognate-*` registry packages (`0.32.1`, enforced by
+`scripts/check-cognate-pins.ts`) are the verified combination; later Cognate releases
+require re-verification rather than silent adoption. See [donors.md](donors.md) for the
+historical 0.6.1 origin.
 
 ## Open behavior (at freeze; since settled by T05–T10)
 

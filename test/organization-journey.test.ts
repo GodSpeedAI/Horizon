@@ -149,7 +149,7 @@ test("VER-1-12: resolveDomainforgeBin honors HORIZON_DOMAINFORGE_BIN, then DOMAI
   try {
     delete process.env.HORIZON_DOMAINFORGE_BIN;
     process.env.DOMAINFORGE_BIN = "/nonexistent/domainforge-ver112";
-    expect(await domainforgeCompiler().compile("", "x")).toMatchObject({ state: "unavailable", message: expect.stringContaining("0.25.0") });
+    expect(await domainforgeCompiler().compile("", "x")).toMatchObject({ state: "unavailable", message: expect.stringContaining("0.25.1") });
   } finally {
     if (prevHz === undefined) delete process.env.HORIZON_DOMAINFORGE_BIN; else process.env.HORIZON_DOMAINFORGE_BIN = prevHz;
     if (prevDf === undefined) delete process.env.DOMAINFORGE_BIN; else process.env.DOMAINFORGE_BIN = prevDf;

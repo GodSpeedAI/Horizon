@@ -12,10 +12,10 @@ import { domainforgeCompiler, resolveDomainforgeBin } from "../src/adapters/doma
 import type { Access } from "../src/adapters/workshop.ts";
 import { assertNotPromotedToObserved, askWhatIf, decisionsMade, readOverview } from "../src/capabilities/organization-overview.ts";
 import { whatIf } from "../src/capabilities/organization-what-if.ts";
-import type { AttentionItem, Duty, Resource } from "../src/capabilities/organization-work.ts";
+import { readAttention, type AttentionItem, type Duty, type Resource } from "../src/capabilities/organization-work.ts";
 import { changeOrganization, type OrganizationPorts } from "../src/capabilities/organization.ts";
 import { IfShown } from "../src/ui/desk/organization/WhatIf.tsx";
-import { Ties } from "../src/ui/desk/organization/Overview.tsx";
+import { Teams, Ties } from "../src/ui/desk/organization/Overview.tsx";
 import type { OverviewView } from "../src/capabilities/organization-overview.ts";
 import { createSqliteStore } from "./support/organization-store.ts";
 
@@ -109,7 +109,7 @@ const duty = (over: Omit<Partial<Duty>, "terms"> & { terms?: Partial<Duty["terms
   terms: { ...baseTerms, ...(over.terms ?? {}) },
 });
 
-function makeWorld(worldRef: string, opts: { duties: readonly Duty[]; resources: readonly Resource[]; items?: readonly AttentionItem[] }) {
+function makeWorld(worldRef: string, opts: { duties: readonly Duty[]; resources: readonly Resource[]; items?: readonly AttentionItem[]; synthetic?: boolean }) {
   const dir = mkdtempSync(join(tmpdir(), "hz-twin-"));
   const store = createSqliteStore(join(dir, "org.db"));
   const writes: string[] = [];
@@ -183,7 +183,7 @@ function makeWorld(worldRef: string, opts: { duties: readonly Duty[]; resources:
       title: "Two Teams",
       namespace: "two-teams",
       origin: "designed",
-      synthetic: true,
+      synthetic: opts.synthetic ?? false,
       documents: [{ id: "charter", title: "Charter", text: "Owner performs step-a." }],
     });
     await changeOrganization(ports, { op: "approve", id: o.id, expected_rev: o.rev, world_ref: worldRef });
@@ -301,7 +301,7 @@ describe("CONF-7: two distinct teams what-if consequences and hypothetical label
     expect(declaredRow).toContain("(said by a team, not seen)");
     expect(observedRow).toBeDefined();
     expect(observedRow).toContain('data-standing="observed"');
-    expect(observedRow).toContain("(observed)");
+    expect(observedRow).toContain("(observed on record)");
   });
 });
 
@@ -337,7 +337,7 @@ describe("TWIN-3 & TWIN-4: mandatory standing across all views, non-promotion, a
     const worldRef = "world:twin-horizon@sha256:abc";
     const emptyAlpha = duty({ mandateId: "m-alpha", institutionId: "i-alpha", institution: "Team Alpha", worldRef, episodes: [], used: 0 });
     const beta = duty({ mandateId: "m-beta", institutionId: "i-beta", institution: "Team Beta", worldRef, episodes: [], used: 0 });
-    const legacyClash: AttentionItem = {
+    const legacyClash = {
       id: "conflict:1",
       kind: "conflict",
       at: "2026-12-26T00:00:00Z",
@@ -354,7 +354,7 @@ describe("TWIN-3 & TWIN-4: mandatory standing across all views, non-promotion, a
       recommend: null,
       evidence: [],
       digest: "d-1",
-    };
+    } as Omit<AttentionItem, "standing"> as AttentionItem;
 
     const w1 = makeWorld(worldRef, { duties: [emptyAlpha, beta], resources: [{ resource: "press", amount: 3, why: "", used: 0 }], items: [legacyClash] });
     const busyAlpha = duty({
@@ -401,9 +401,152 @@ describe("TWIN-3 & TWIN-4: mandatory standing across all views, non-promotion, a
       expect(() => assertNotPromotedToObserved("hypothetical", "observed")).toThrow(/Cannot promote hypothetical/);
       expect(() => assertNotPromotedToObserved("inferred", "settled")).toThrow(/Cannot promote inferred/);
       expect(() => assertNotPromotedToObserved("declared", "observed")).not.toThrow();
+
+      // readAttention must normalize legacy items without standing to "inferred" (never "observed").
+      const att = await readAttention(w1.ports, () => w1.access);
+      expect(att.items).toHaveLength(1);
+      expect(att.items[0]!.standing).toBe("inferred");
     } finally {
       w1.clean();
       w2.clean();
+    }
+  });
+
+  test("TWIN-3: hypothetical and inferred source records are never promoted in projections, and Teams renders all four standings", async () => {
+    const worldAlpha = "world:twin-alpha@sha256:def";
+    const worldBeta = "world:twin-beta@sha256:ghi";
+    const hypDuty = duty({
+      mandateId: "m-hyp",
+      institutionId: "i-alpha",
+      institution: "Team Alpha",
+      worldRef: worldAlpha,
+      standing: "hypothetical",
+      episodes: [{ caseId: "c-hyp", why: "sim", at: "2026-12-22T09:00:00Z", status: "settled", standing: "hypothetical" }],
+    });
+    const infDuty = duty({
+      mandateId: "m-inf",
+      institutionId: "i-beta",
+      institution: "Team Beta",
+      worldRef: worldBeta,
+      standing: "inferred",
+      episodes: [{ caseId: "c-inf", why: "derived", at: "2026-12-23T09:00:00Z", status: "settled", standing: "inferred" }],
+    });
+    const dir = mkdtempSync(join(tmpdir(), "hz-twin3-"));
+    const store = createSqliteStore(join(dir, "org.db"));
+    const ports: OrganizationPorts = {
+      store: store.store,
+      who: { tenant: "plant", operator: "mara" },
+      now: () => new Date("2026-12-26T12:00:00Z"),
+      compiler: {
+        compile: async (_sea, ns) => {
+          const ref = ns === "team-alpha" ? worldAlpha : worldBeta;
+          return {
+            state: "compiled",
+            institution: {
+              schema_version: "domainforge-institution/v1",
+              status: "proposed",
+              namespace: ns,
+              world_ref: ref,
+              units: [],
+              roles: [{ name: "Owner", semantic_ref: "r::Owner", units: [], performs: [], reviews: [], independent_of: [], may_be: [] }],
+              interactions: [{ id: "step-a", semantic_ref: "r::a", declaration_key: "concept:a", resource: "a", from: "A", to: "A", performed_by: "Owner", kind: "work", after: [], reviews: null, when: null, requires_person: false, within_minutes: null, evidence: null, basis: "declared", source: [] }],
+              policies: [],
+              measures: [],
+              gaps: [],
+            },
+            event_map: { schema_version: "domainforge-event-map/v1", namespace: ns, world_ref: ref, operations: [], concepts: [] },
+          };
+        },
+      },
+      confirm: async () => null,
+    };
+    const access: Access = {
+      kind: "ready",
+      client: {
+        invoke: async (capability: string, input: Record<string, unknown>) => {
+          if (capability === "institution.list") {
+            return {
+              institutions: [
+                { institutionId: "i-alpha", title: "Team Alpha", worldRef: worldAlpha, status: "active", cases: 1, standing: "hypothetical" },
+                { institutionId: "i-beta", title: "Team Beta", worldRef: worldBeta, status: "active", cases: 1, standing: "inferred" },
+              ],
+            };
+          }
+          if (capability === "mandate.list") return { mandates: [hypDuty, infDuty], resources: [] };
+          if (capability === "institution.attention") return { items: [] };
+          if (capability === "change.list") return { changes: [] };
+          if (capability === "institution.read") {
+            const isAlpha = input.institutionId === "i-alpha";
+            return {
+              institution: { institutionId: input.institutionId, title: isAlpha ? "Team Alpha" : "Team Beta", status: "active", worldRef: isAlpha ? worldAlpha : worldBeta, revision: 1, digest: "d", revisions: [] },
+              plan: { blockers: [], canActivate: true },
+              cases: [
+                {
+                  caseId: isAlpha ? "case-hyp" : "case-inf",
+                  revision: 1,
+                  status: "done",
+                  reason: "",
+                  facts: {},
+                  text: isAlpha ? "Simulated case" : "Inferred case",
+                  openedAt: "2026-12-20T09:00:00Z",
+                  ready: false,
+                  standing: isAlpha ? "hypothetical" : "inferred",
+                  steps: [
+                    { interaction: "decide", role: "Owner", participant: "mara", substrate: "person", status: "done", startedAt: "2026-12-20T09:00:00Z", endedAt: "2026-12-20T10:00:00Z", assignmentId: null, output: "ok", verdict: "holds", tokens: 0, note: "check", answers: [] },
+                  ],
+                },
+              ],
+            };
+          }
+          throw new Error(`unexpected ${capability}`);
+        },
+      } as never,
+    };
+    try {
+      const a = await changeOrganization(ports, { op: "create", title: "Team Alpha", namespace: "team-alpha", origin: "designed", synthetic: true, documents: [{ id: "c", title: "C", text: "Owner performs step-a." }] });
+      await changeOrganization(ports, { op: "approve", id: a.id, expected_rev: a.rev, world_ref: worldAlpha });
+      const b = await changeOrganization(ports, { op: "create", title: "Team Beta", namespace: "team-beta", origin: "designed", synthetic: false, documents: [{ id: "c", title: "C", text: "Owner performs step-a." }] });
+      await changeOrganization(ports, { op: "approve", id: b.id, expected_rev: b.rev, world_ref: worldBeta });
+      const ov = await readOverview(ports, access);
+      const alpha = ov.teams.find((t) => t.institution === "i-alpha")!;
+      const beta = ov.teams.find((t) => t.institution === "i-beta")!;
+      expect(alpha.standing).toBe("hypothetical");
+      expect(alpha.duties[0]!.standing).toBe("hypothetical");
+      expect(alpha.duties[0]!.last?.standing).toBe("hypothetical");
+      expect(beta.standing).toBe("inferred");
+      expect(beta.duties[0]!.standing).toBe("inferred");
+      expect(beta.duties[0]!.last?.standing).toBe("inferred");
+
+      const dec = await decisionsMade(ports, access);
+      expect(dec.decisions.find((d) => d.case === "case-hyp")?.standing).toBe("hypothetical");
+      expect(dec.decisions.find((d) => d.case === "case-inf")?.standing).toBe("inferred");
+      expect(dec.decisions.every((d) => d.standing !== "observed")).toBe(true);
+
+      const view: OverviewView = {
+        connected: true,
+        words: "",
+        changes: [],
+        clashes: [],
+        ties: [],
+        tiesInAll: 0,
+        teams: [
+          { id: "t-obs", institution: "i-obs", institutions: ["i-obs"], title: "Obs Team", about: "", synthetic: false, standing: "observed", state: "working", needs: 0, cases: 1, duties: [{ id: "d-obs", title: "Obs Duty", standing: "observed", status: "active", state: "working", paused: null, pausedWhy: null, wait: null, next: null, settled: 1, stopped: 0, needs: 0, ends: "2027-06-01T00:00:00Z", last: null }] },
+          { id: "t-dec", institution: "i-dec", institutions: ["i-dec"], title: "Dec Team", about: "", synthetic: false, standing: "declared", state: "working", needs: 0, cases: 0, duties: [{ id: "d-dec", title: "Dec Duty", standing: "declared", status: "active", state: "dormant", paused: null, pausedWhy: null, wait: null, next: null, settled: 0, stopped: 0, needs: 0, ends: "2027-06-01T00:00:00Z", last: null }] },
+          alpha,
+          beta,
+        ],
+      };
+      const html = renderToStaticMarkup(<Teams view={view} />);
+      expect(html).toContain('data-standing="observed"');
+      expect(html).toContain("(observed on record)");
+      expect(html).toContain('data-standing="declared"');
+      expect(html).toContain("(said by a team, not seen)");
+      expect(html).toContain('data-standing="inferred"');
+      expect(html).toContain("(worked out, not seen)");
+      expect(html).toContain('data-standing="hypothetical"');
+      expect(html).toContain("(not real: this is what would happen)");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

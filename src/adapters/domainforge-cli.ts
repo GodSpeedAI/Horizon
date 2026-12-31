@@ -14,7 +14,7 @@ export type Compiled =
   | { readonly state: "unavailable"; readonly message: string };
 export interface OrganizationCompiler { readonly compile: (sea: string, worldName: string) => Promise<Compiled> }
 
-const MISSING = "DomainForge is not installed here, or is too old to read organizations (0.25.0 or later is needed). Nothing was checked.";
+const MISSING = "DomainForge is not installed here, or is too old to read organizations (0.25.1 or later is needed). Nothing was checked.";
 const SLOW = "DomainForge took too long. Nothing was checked.";
 
 /** Shared DomainForge CLI resolution used by both runtime compilation and tests. */
