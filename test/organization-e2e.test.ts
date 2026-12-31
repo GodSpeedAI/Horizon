@@ -8,11 +8,12 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, type Browser, type Page } from "playwright-core";
+import { resolveDomainforgeBin } from "../src/adapters/domainforge-cli.ts";
 import { binary } from "./support/desk-browser.ts";
 
 setDefaultTimeout(60_000);
 const ROOT = join(import.meta.dir, ".."), RESEARCH = join(ROOT, "examples/organizations/research/documents/CHARTER.md");
-const projection = spawnSync(process.env.HORIZON_DOMAINFORGE_BIN || "domainforge", ["project", "--help"], { encoding: "utf8" }).stdout?.includes("institution") ?? false;
+const projection = spawnSync(resolveDomainforgeBin(), ["project", "--help"], { encoding: "utf8" }).stdout?.includes("institution") ?? false;
 const missing = [!binary && "Chromium", !projection && "a DomainForge with the institution projection", !Bun.which("script") && "script", !existsSync(join(ROOT, "dist/desk")) && "the built desk (bun run build:desk)"].filter(Boolean);
 if (missing.length) console.warn(`[organization] NOT RUN in a browser: missing ${missing.join(", ")}.`);
 

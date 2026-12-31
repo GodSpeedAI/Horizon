@@ -13,11 +13,14 @@ Invoked as `bun run src/main.ts <verb>` (or `bun run dev` for the server).
 | Verb | Purpose | Key flags | Output | Errors |
 | --- | --- | --- | --- | --- |
 | *(none)* | HTTP server | — | banner: profile, listen URL, world refs, semantic counts | typed boot errors, exit non-zero |
+| `serve` | Headless HTTP server (also supervised by desktop shell) | `--port <0-65535>`, `--resources <dir>`, `--data <dir>`, `--desktop`, `--authority-profile hardened\|rootless_dev`, `--allow-rootless-remote` | banner (plus `horizon-desktop-ready` JSON line in `--desktop` mode) | invalid flag value or missing `config/horizon.toml` in `--resources`, exit non-zero |
 | `frame` | issue a navigation frame, open a session | `--focus <ref>`, `--case <ref>`, `--purpose <text>`, `--json`, `--text`, `--tui` | `horizon.frame/1` JSON, or text, or interactive TUI | `NavigationError` for unknown refs |
 | `surface` | render the role-bound closed surface | `--role human\|agent\|system` (default human) | text rendering | grammar-invalid surface → issues JSON on stderr, **exit 1** |
 | `schema` | print the published surface schema | — | JSON | — |
 | `act` | commit a surface intent via CLI | `--operation <op>` or `--node <id>`, optional `--frame <id>`, `--role` | outcome JSON | refusal → exit 1 (audit attempt still recorded) |
 | `mcp` | print MCP tool manifest | — | JSON (tools derived from `HORIZON_OPERATIONS`) | — |
+
+> **Note:** The Horizon CLI and compiled sidecar binary do **not** implement standalone `--version` or `--help` flags; unknown flags are ignored while booting `createApplication()`. Inspect release identity via package/tag/checksum metadata and the server boot banner.
 
 ---
 
@@ -50,7 +53,17 @@ Test fixtures generate equivalent TOML documents (`test/support/config.ts`).
 
 | Variable | Used by | Purpose |
 | --- | --- | --- |
-| `DOMAINFORGE_BIN` | `justfile` (`domainforge_bin`) | path to the pinned DomainForge CLI; must be version **0.25.0** (`just check-toolchain`) |
+| `DOMAINFORGE_BIN` | `justfile` (`domainforge_bin`), `src/adapters/domainforge-cli.ts` | path to the pinned DomainForge CLI; must be version **0.25.0** (`just check-toolchain`) and also serves as the runtime organization compiler fallback |
+| `HORIZON_DOMAINFORGE_BIN` | `src/adapters/domainforge-cli.ts` | runtime organization compiler override; takes precedence over `DOMAINFORGE_BIN` and `PATH` lookup |
+| `HORIZON_CONFIG` | `src/desktop.ts`, `src/config/load.ts` | path to `horizon.toml` configuration file |
+| `HORIZON_STORE` | `src/desktop.ts`, `src/app.ts` | path to SQLite runtime store (defaults under data dir as `app.sqlite` when using `serve`) |
+| `HORIZON_RESOURCE_ROOT` | `src/desktop.ts` | read-only resource tree directory (fallback when `--resources` is omitted) |
+| `HORIZON_DATA_DIR` | `src/desktop.ts` | writable data directory (fallback when `--data` is omitted) |
+| `HORIZON_SECRET_FILE` | `src/desktop.ts` | path to per-launch operator secret file |
+| `HORIZON_AGENT_KEY_FILE` | `src/desktop.ts` | path to agent identity key file |
+| `HORIZON_TERMINAL_SOCKET` | `src/main.ts` | Unix socket for attaching an external operator terminal to confirm codes |
+| `HORIZON_AUTHORITY_PROFILE` | `src/desktop.ts` (`--authority-profile`) | authority profile (`hardened` or `rootless_dev`) |
+| `HORIZON_ALLOW_ROOTLESS_REMOTE` | `src/desktop.ts` (`--allow-rootless-remote`) | set to `1` to permit rootless remote connections when explicitly enabled |
 
 ---
 

@@ -113,9 +113,11 @@ Direction rules (verified by `just boundaries` → `scripts/check-boundaries.ts`
 | everything → `config` types | Configuration is leaf-shaped and validated once |
 | `src/ui` ✗ `adapters/context-kernel` | Retrieval must not leak into rendering (T10 tooth PE-14) |
 
-External dependencies: Cognate 0.6.1 (vendored), OpenTUI + React (terminal and GUI
-rendering), DomainForge CLI 0.25.0 (gate-time only, pinned via `DOMAINFORGE_BIN`), Python
-≥ 3.12 with uv (research subsystem and behavioral proof engine).
+External dependencies: Cognate 0.32.1 packages, OpenTUI + React (terminal and GUI
+rendering), DomainForge CLI 0.25.0 (used at both gate-time via `just check-toolchain`
+and runtime for organization `.sea` validation/projection, resolved via
+`HORIZON_DOMAINFORGE_BIN`, `DOMAINFORGE_BIN`, or `PATH`), Python ≥ 3.12 with uv
+(research subsystem and behavioral proof engine).
 
 ## 4. Data architecture
 

@@ -4,7 +4,7 @@ The Organization view turns written procedures into a model you can approve, com
 
 ## What it needs
 
-- DomainForge with the institution projection (0.24 or later). Set `HORIZON_DOMAINFORGE_BIN` if it is not on your path.
+- DomainForge with the institution projection (0.25.0 or later). Set `DOMAINFORGE_BIN` (or `HORIZON_DOMAINFORGE_BIN` to override at runtime) if it is not on your path.
 - Workbench, for **Have an agent read them** and for **At work**. Everything else works without it.
 
 ## The five places
@@ -63,7 +63,7 @@ The Millbrook plant in `examples/organizations/plant` is the reference organizat
 
 ```sh
 bun run build:desk
-HORIZON_DOMAINFORGE_BIN=<domainforge 0.24 or later> bun run organization:lifecycle <Workbench checkout> --out <folder>
+DOMAINFORGE_BIN=<domainforge 0.25.0 or later> bun run organization:lifecycle <Workbench checkout> --out <folder>
 ```
 
 1. Three procedures are read. Where they disagree, approval is refused.

@@ -142,6 +142,8 @@ export interface OpenDecision {
   readonly problem: string | null;
   /** The condition a proposal rests on, with the words that say so. */
   readonly because?: { readonly on: Because; readonly words: string };
+  /** Monotonic preview generation used to correlate delayed decision responses (VER-1-11). */
+  readonly generation?: number;
 }
 /** What one choice of a card would do, or null when the card does not offer it. */
 export const choiceOf = (preview: DecisionPreview, choice: OpenDecision["choice"]): ChoicePreview | null =>
@@ -213,6 +215,8 @@ export interface UiState {
   /** Visited desk views for Back / Forward navigation. */
   readonly viewHistory?: readonly NavEntry[];
   readonly viewIndex?: number;
+  /** Monotonic counter incremented each time a decision preview opens (VER-1-11). */
+  readonly decisionGeneration?: number;
 }
 
 export interface NavEntry {
@@ -272,6 +276,7 @@ export const START: UiState = {
   inspection: null,
   viewHistory: [{ view: "today", day: null, board: null }],
   viewIndex: 0,
+  decisionGeneration: 0,
 };
 
 export type Action =
@@ -312,7 +317,7 @@ export type Action =
   | { readonly type: "propose"; readonly cardId: string; readonly on: Because; readonly words: string }
   | { readonly type: "reason"; readonly text: string }
   | { readonly type: "decision-busy" }
-  | { readonly type: "decision-result"; readonly ok: boolean; readonly message: string; readonly choice?: OpenDecision["choice"] | "release"; readonly eventId?: number }
+  | { readonly type: "decision-result"; readonly ok: boolean; readonly message: string; readonly choice?: OpenDecision["choice"] | "release"; readonly eventId?: number; readonly cardId?: string; readonly code?: string; readonly generation?: number }
   | { readonly type: "first-move"; readonly move: FirstMove | null }
   | { readonly type: "next"; readonly next: NextState }
   | { readonly type: "inspect-start"; readonly operation: string; readonly query: string }
@@ -334,7 +339,13 @@ export function currentRevOf(state: DeskState | null): (id: string) => string | 
  * so one that was cancelled and opened again is another, and waits for its own confirm.
  */
 export const stillThePreview = (asked: NonNullable<UiState["decision"]>, now: UiState["decision"]): boolean =>
-  now !== null && now.records === asked.records && now.reason === asked.reason;
+  now !== null
+  && now.cardId === asked.cardId
+  && now.choice === asked.choice
+  && now.code === asked.code
+  && now.generation === asked.generation
+  && now.records === asked.records
+  && now.reason === asked.reason;
 
 export function deskReducer(ui: UiState, action: Action): UiState {
   const next = step(ui, action);
@@ -440,7 +451,7 @@ function step(ui: UiState, action: Action): UiState {
     case "jump-to-new":
       return { ...ui, feed: FEED_START };
     case "find":
-      return { ...ui, composing: false, beneath: null, board: null, view: "explore", cursor: 0, feed: FEED_START, find: { q: action.q, day: action.day ?? null, tag: action.tag ?? null, ...(action.record === true ? { record: true as const } : {}) } };
+      return { ...ui, composing: false, beneath: null, board: null, view: "explore", cursor: 0, feed: FEED_START, find: { q: action.q, day: action.day ?? null, tag: action.tag ?? null, ...(action.record === true ? { record: true as const } : {}) }, ...pushNav(ui, { view: "explore", day: ui.day, board: null }) };
     case "rows":
       return { ...ui, rows: action.rows };
     case "results":
@@ -461,13 +472,15 @@ function step(ui: UiState, action: Action): UiState {
       if (!card) return ui;
       // A choice the card does not offer cannot be opened (a key press must not get past a button that is not drawn).
       if (action.choice !== "hold" && (choiceOf(card.preview, action.choice) === null || card.blocked !== null)) return { ...ui, decideNote: { ok: false, message: card.blocked ?? (action.choice === "accept" ? "Accepting is not available here." : "Rejecting is not available here.") } };
-      return { ...ui, decision: { cardId: card.id, choice: action.choice, code: card.preview.code, records: [...card.preview.records], reason: "", busy: false, problem: null }, decideNote: null, focus: "decision" };
+      const generation = (ui.decisionGeneration ?? 0) + 1;
+      return { ...ui, decisionGeneration: generation, decision: { cardId: card.id, choice: action.choice, code: card.preview.code, records: [...card.preview.records], reason: "", busy: false, problem: null, generation }, decideNote: null, focus: "decision" };
     }
     case "propose": {
       // The same preview as pressing the button on that card, with the condition named and a reason to start from. While
       // presenting names are replaced on the screen, and a replaced name must not become the recorded reason.
-      const there = deskReducer({ ...ui, composing: false, view: "decide", board: null, beneath: null }, { type: "preview-open", cardId: action.cardId, choice: "accept" });
-      return there.decision === null ? there : { ...there, decision: { ...there.decision, reason: ui.data?.status.presenting === true ? "" : action.words.slice(0, 400), because: { on: action.on, words: action.words } } };
+      const nav = pushNav(ui, { view: "decide", day: ui.day, board: null });
+      const there = deskReducer({ ...ui, composing: false, view: "decide", board: null, beneath: null, ...nav }, { type: "preview-open", cardId: action.cardId, choice: "accept" });
+      return there.decision === null ? { ...there, ...nav } : { ...there, ...nav, decision: { ...there.decision, reason: ui.data?.status.presenting === true ? "" : action.words.slice(0, 400), because: { on: action.on, words: action.words } } };
     }
     case "preview-close":
       return { ...ui, decision: null, focus: "list" };
@@ -475,9 +488,27 @@ function step(ui: UiState, action: Action): UiState {
       return ui.decision === null ? ui : { ...ui, decision: { ...ui.decision, reason: action.text } };
     case "decision-busy":
       return ui.decision === null ? ui : { ...ui, decision: { ...ui.decision, busy: true, problem: null } };
-    case "decision-result":
-      if (action.ok) return { ...ui, decision: null, decideNote: { ok: true, message: action.message, ...(action.choice !== undefined ? { choice: action.choice } : {}), ...(action.eventId !== undefined ? { eventId: action.eventId } : {}) }, focus: "list" };
-      return ui.decision === null ? { ...ui, decideNote: { ok: false, message: action.message, ...(action.choice !== undefined ? { choice: action.choice } : {}), ...(action.eventId !== undefined ? { eventId: action.eventId } : {}) } } : { ...ui, decision: { ...ui.decision, busy: false, problem: action.message } };
+    case "decision-result": {
+      const note: DecideNote = {
+        ok: action.ok,
+        message: action.message,
+        ...(action.choice !== undefined ? { choice: action.choice } : {}),
+        ...(action.eventId !== undefined ? { eventId: action.eventId } : {}),
+      };
+      const matchesCurrent =
+        ui.decision !== null
+        && (action.cardId === undefined || ui.decision.cardId === action.cardId)
+        && (action.code === undefined || ui.decision.code === action.code)
+        && (action.generation === undefined || ui.decision.generation === action.generation);
+      if (action.ok) {
+        return matchesCurrent
+          ? { ...ui, decision: null, decideNote: note, focus: "list" }
+          : { ...ui, decideNote: note };
+      }
+      return matchesCurrent
+        ? { ...ui, decision: { ...ui.decision!, busy: false, problem: action.message } }
+        : { ...ui, decideNote: note };
+    }
     case "next":
       return { ...ui, next: action.next };
     case "inspect-start":

@@ -448,3 +448,38 @@ describe("answering an organization's matter at the desk", () => {
     down = false;
   });
 });
+
+describe("VER-1-11: delayed decision response correlation", () => {
+  test("delayed success or failure for card A never closes or injects an error into open preview B", () => {
+    const [cardA, cardB] = cardsFrom([taskRow("apA", "sha256:aaa"), taskRow("apB", "sha256:bbb")]);
+    const openedA = run(withCards([cardA!, cardB!]), { type: "preview-open", cardId: cardA!.id, choice: "accept" });
+    const reqA = openedA.decision!;
+    expect(reqA.generation).toBe(1);
+
+    // User closes A and opens preview for B before A's response arrives.
+    const openedB = run(openedA, { type: "preview-close" }, { type: "preview-open", cardId: cardB!.id, choice: "accept" });
+    expect(openedB.decision?.cardId).toBe(cardB!.id);
+    expect(openedB.decision?.generation).toBe(2);
+
+    // Delayed success for A records A in decideNote without closing preview B.
+    const afterOkA = run(openedB, { type: "decision-result", ok: true, message: "Card A approved.", choice: "accept", eventId: 1, cardId: cardA!.id, code: reqA.code, generation: reqA.generation });
+    expect(afterOkA.decision?.cardId).toBe(cardB!.id);
+    expect(afterOkA.decision?.generation).toBe(2);
+    expect(afterOkA.decideNote).toEqual({ ok: true, message: "Card A approved.", choice: "accept", eventId: 1 });
+
+    // Delayed failure for A records A in decideNote without polluting preview B.
+    const afterFailA = run(afterOkA, { type: "decision-result", ok: false, message: "Card A failed.", choice: "accept", eventId: 2, cardId: cardA!.id, code: reqA.code, generation: reqA.generation });
+    expect(afterFailA.decision?.cardId).toBe(cardB!.id);
+    expect(afterFailA.decision?.problem).toBeNull();
+    expect(afterFailA.decision?.busy).toBe(false);
+    expect(afterFailA.decideNote).toEqual({ ok: false, message: "Card A failed.", choice: "accept", eventId: 2 });
+
+    // A matching response for preview B updates/closes B normally.
+    const reqB = afterFailA.decision!;
+    const afterFailB = run(afterFailA, { type: "decision-result", ok: false, message: "Card B refused.", choice: "accept", eventId: 3, cardId: cardB!.id, code: reqB.code, generation: reqB.generation });
+    expect(afterFailB.decision?.problem).toBe("Card B refused.");
+    const afterOkB = run(afterFailB, { type: "decision-result", ok: true, message: "Card B approved.", choice: "accept", eventId: 4, cardId: cardB!.id, code: reqB.code, generation: reqB.generation });
+    expect(afterOkB.decision).toBeNull();
+    expect(afterOkB.decideNote).toEqual({ ok: true, message: "Card B approved.", choice: "accept", eventId: 4 });
+  });
+});
