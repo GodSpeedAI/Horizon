@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.3](https://github.com/GodSpeedAI/Horizon/compare/horizon-v0.9.2...horizon-v0.9.3) (2026-12-31)
+
+
+### Bug Fixes
+
+* **desk,compiler:** remediate VER-1-11..13 and DOC-1 findings ([#171](https://github.com/GodSpeedAI/Horizon/issues/171)) ([4f59530](https://github.com/GodSpeedAI/Horizon/commit/4f595305a05703c5a4ba83ab853f37f504fd951b))
+
 ## [0.9.2](https://github.com/GodSpeedAI/Horizon/compare/horizon-v0.9.1...horizon-v0.9.2) (2026-12-30)
 
 
