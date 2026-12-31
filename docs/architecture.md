@@ -114,7 +114,7 @@ Direction rules (verified by `just boundaries` → `scripts/check-boundaries.ts`
 | `src/ui` ✗ `adapters/context-kernel` | Retrieval must not leak into rendering (T10 tooth PE-14) |
 
 External dependencies: Cognate 0.32.1 packages, OpenTUI + React (terminal and GUI
-rendering), DomainForge CLI 0.25.1 (gate-time `just check-toolchain` checks
+rendering), DomainForge CLI `>=0.25.1, <0.26.0` (gate-time `just check-toolchain` checks
 `DOMAINFORGE_BIN`, defaulting to `../domainforge/target/release/domainforge`;
 runtime organization `.sea` compilation resolves `HORIZON_DOMAINFORGE_BIN`, then
 `DOMAINFORGE_BIN`, then `PATH`), Python ≥ 3.12 with uv (research subsystem and

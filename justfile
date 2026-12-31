@@ -154,8 +154,8 @@ verify-static: check contract-checks boundaries idm-integrity test-py ledger way
     @echo "verify-static: ok (everything in verify except the bun suite)"
 
 check-toolchain:
-    @test -x "{{domainforge_bin}}" || (echo "domainforge missing: set DOMAINFORGE_BIN to the 0.25.1 binary" && exit 1)
-    @test "$({{domainforge_bin}} --version | tr -d '[:space:]')" = "domainforge0.25.1" || (echo "domainforge must be 0.25.1" && exit 1)
+    @test -x "{{domainforge_bin}}" || (echo "domainforge missing: set DOMAINFORGE_BIN to a >=0.25.1, <0.26.0 binary" && exit 1)
+    @v="$({{domainforge_bin}} --version)" && python3 -c 'import re, sys; m = re.fullmatch(r"domainforge\s+(\d+)\.(\d+)\.(\d+)", sys.argv[1].strip()); ok = bool(m) and (int(m[1]), int(m[2])) == (0, 25) and int(m[3]) >= 1; sys.exit(0 if ok else (print(f"domainforge must be >=0.25.1, <0.26.0 (got {sys.argv[1].strip()!r})", file=sys.stderr) or 1))' "$v"
 
 gate-t01: check-toolchain
     {{domainforge_bin}} validate .sea/interaction/interaction-model.sea --application --format human

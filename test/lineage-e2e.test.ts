@@ -120,6 +120,7 @@ describe.skipIf(binary === null)("sources in place and lineage", () => {
           await press(button("Save the new note"));
           await words(body);
           count += 1;
+          for (const end = Date.now() + 5_000; revisions() !== count && Date.now() < end; ) await Bun.sleep(25);
           expect(revisions()).toBe(count);
         };
         await derive(details().locator('[data-source="capture-1"]').getByRole("button", { name: "Write from this source" }), "Water rose early");

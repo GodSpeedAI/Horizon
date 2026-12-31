@@ -21,7 +21,6 @@ on:
       - "src/main.ts"
       - "src/desktop.ts"
       - "src/runtime/resource-root.ts"
-      - "src/ui/desk/**"
       - "scripts/build-sidecar.ts"
       - "scripts/smoke-sidecar.ts"
       - "scripts/build-desk.ts"
