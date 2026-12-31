@@ -16,10 +16,15 @@ export function assertNotPromotedToObserved(standing: Standing, target: "observe
   }
 }
 
+const VALID_STANDINGS: ReadonlySet<Standing> = new Set(["declared", "observed", "inferred", "hypothetical"]);
+export function sourceStanding(raw: unknown, fallback: "declared" | "observed"): Standing {
+  return typeof raw === "string" && VALID_STANDINGS.has(raw as Standing) ? (raw as Standing) : fallback;
+}
+
 export type TeamState = "waiting" | "working" | "held" | "paused" | "asleep" | "idle" | "ready" | "draft" | "unknown";
 export interface DutyGlance {
   readonly id: string; readonly title: string; readonly standing: Standing; readonly status: Duty["status"]; readonly state: Duty["state"]; readonly paused: string | null; readonly pausedWhy: string | null; readonly wait: Duty["wait"]; readonly next: string | null;
-  readonly settled: number; readonly stopped: number; readonly needs: number; readonly ends: string; readonly last: { readonly case: string; readonly at: string; readonly status: "open" | "settled" | "stopped"; readonly standing: "observed" } | null;
+  readonly settled: number; readonly stopped: number; readonly needs: number; readonly ends: string; readonly last: { readonly case: string; readonly at: string; readonly status: "open" | "settled" | "stopped"; readonly standing: Standing } | null;
 }
 export interface TeamGlance {
   /** The organization on this desk, and its running working copy in Workbench. */ readonly id: string; readonly institution: string | null; /** Every working copy that runs, the one that stands for it among them. */ readonly institutions: readonly string[]; readonly title: string; readonly about: string; readonly synthetic: boolean;
@@ -34,11 +39,19 @@ export interface OverviewView {
 }
 
 const TIES = 200, LOOK_INTO = 20;
-const glance = (d: Duty, needs: number): DutyGlance => {
+const glance = (d: Duty, needs: number, synthetic = false): DutyGlance => {
   const last = d.episodes.toSorted((a, b) => b.at.localeCompare(a.at))[0];
-  return { id: d.mandateId, title: d.terms.title, standing: last ? "observed" : "declared", status: d.status, state: d.state, paused: d.paused?.words ?? null, pausedWhy: d.paused?.why ?? null, wait: d.wait, next: d.next, settled: d.settled, stopped: d.stopped, needs, ends: d.expiresAt, last: last ? { case: last.caseId, at: last.at, status: last.status, standing: "observed" } : null };
+  const lastStanding: Standing | null = last ? (synthetic ? "hypothetical" : sourceStanding(last.standing ?? d.standing, "observed")) : null;
+  const dutyStanding: Standing = synthetic || d.standing === "hypothetical"
+    ? "hypothetical"
+    : d.standing === "inferred"
+      ? "inferred"
+      : last && lastStanding
+        ? lastStanding
+        : sourceStanding(d.standing, "declared");
+  return { id: d.mandateId, title: d.terms.title, standing: dutyStanding, status: d.status, state: d.state, paused: d.paused?.words ?? null, pausedWhy: d.paused?.why ?? null, wait: d.wait, next: d.next, settled: d.settled, stopped: d.stopped, needs, ends: d.expiresAt, last: last && lastStanding ? { case: last.caseId, at: last.at, status: last.status, standing: lastStanding } : null };
 };
-type Row = { readonly institutionId: string; readonly title: string; readonly worldRef: string; readonly status?: string; readonly cases?: number };
+type Row = { readonly institutionId: string; readonly title: string; readonly worldRef: string; readonly status?: string; readonly cases?: number; readonly standing?: Standing };
 
 export function tiesOf(duties: readonly Duty[], resources: readonly Resource[]): readonly Tie[] {
   const live = duties.filter((d) => d.status === "active" || d.status === "paused"), out: Tie[] = [];
@@ -88,8 +101,15 @@ export async function readOverview(ports: OrganizationPorts, access: Access): Pr
     const has = (s: Duty["state"]): boolean => live.some((d) => d.state === s);
     const state: TeamState = needs.length ? "waiting" : has("working") ? "working" : has("held") ? "held" : has("paused") ? "paused" : live.length ? "asleep" : "idle";
     if (state === "idle") for (const c of copies) if ((c.cases ?? 0) > 0) quiet.push({ at, institution: c.institutionId });
-    return { id: o.id, institution: row.institutionId, institutions: copies.map((c) => c.institutionId), title: o.title, about: o.about, synthetic: o.synthetic, standing: "observed", state, needs: needs.length, cases,
-      duties: own.filter((d) => d.status !== "ended").map((d) => glance(d, needs.filter((i) => i.mandateId === d.mandateId).length)) };
+    const teamStanding: Standing = o.synthetic || copies.some((c) => c.standing === "hypothetical")
+      ? "hypothetical"
+      : copies.some((c) => c.standing === "inferred")
+        ? "inferred"
+        : copies.some((c) => c.standing === "declared")
+          ? "declared"
+          : "observed";
+    return { id: o.id, institution: row.institutionId, institutions: copies.map((c) => c.institutionId), title: o.title, about: o.about, synthetic: o.synthetic, standing: teamStanding, state, needs: needs.length, cases,
+      duties: own.filter((d) => d.status !== "ended").map((d) => glance(d, needs.filter((i) => i.mandateId === d.mandateId).length, o.synthetic)) };
   });
   // A case a person gave by hand is not in any list, so teams that could have one running are looked at. Only so many are
   // looked at; the others are not called idle, because nobody checked.
@@ -121,19 +141,27 @@ export async function askWhatIf(ports: OrganizationPorts, access: Access, input:
   return { if: found };
 }
 
-export interface DecisionMade { readonly institution: string; readonly case: string; readonly step: string; readonly team: string; readonly about: string; readonly said: string; readonly by: string; readonly at: string; readonly note: string; readonly standing: "observed"; readonly facts: Readonly<Record<string, string | number | boolean>> }
+export interface DecisionMade { readonly institution: string; readonly case: string; readonly step: string; readonly team: string; readonly about: string; readonly said: string; readonly by: string; readonly at: string; readonly note: string; readonly standing: Standing; readonly facts: Readonly<Record<string, string | number | boolean>> }
 const SAID: Readonly<Record<string, string>> = { holds: "It holds up", fails: "It does not hold up", done: "Done", failed: "Would not do it", skipped: "It did not apply" };
 /** The latest answers people gave, with what they knew then. Taken from the cases themselves, so it is never retold. */
 export async function decisionsMade(ports: OrganizationPorts, access: Access): Promise<{ readonly decisions: readonly DecisionMade[]; readonly looked: number; readonly teams: number }> {
-  const worlds = new Set((await summaries(ports)).flatMap((o) => o.worlds));
+  const byWorld = new Map((await summaries(ports)).flatMap((o) => o.worlds.map((w) => [w, o] as const)));
   const [{ institutions }, { mandates }] = await Promise.all([call<{ institutions: readonly Row[] }>(access, "institution.list", {}, false), call<{ mandates: readonly Duty[] }>(access, "mandate.list", {}, false)]);
   const latest = new Map<string, string>();
   for (const d of mandates) for (const e of d.episodes) if (e.at > (latest.get(d.institutionId) ?? "")) latest.set(d.institutionId, e.at);
-  const mine = institutions.filter((i) => worlds.has(i.worldRef) && (i.cases ?? 1) > 0), look = mine.toSorted((a, b) => (latest.get(b.institutionId) ?? "").localeCompare(latest.get(a.institutionId) ?? "")).slice(0, LOOK_INTO);
+  const mine = institutions.filter((i) => byWorld.has(i.worldRef) && (i.cases ?? 1) > 0), look = mine.toSorted((a, b) => (latest.get(b.institutionId) ?? "").localeCompare(latest.get(a.institutionId) ?? "")).slice(0, LOOK_INTO);
   const read = await Promise.all(look.map((i) => call<WorkingInstitution>(access, "institution.read", { institutionId: i.institutionId }, false).then((r) => {
     if (!Array.isArray(r?.cases)) throw new NoteRefused("Workbench did not answer in a form this desk can read.");
     return { i, r };
   })));
-  const decisions = read.flatMap((x) => x.r.cases.flatMap((c) => c.steps.filter((s) => s.substrate === "person" && s.endedAt).map((s): DecisionMade => ({ institution: x.i.institutionId, case: c.caseId, step: s.interaction, team: x.i.title, about: c.text, said: SAID[s.verdict ?? s.status] ?? s.status, by: s.participant, at: s.endedAt!, note: s.note, standing: "observed", facts: c.facts }))));
+  const decisions = read.flatMap((x) => x.r.cases.flatMap((c) => c.steps.filter((s) => s.substrate === "person" && s.endedAt).map((s): DecisionMade => {
+    const synthetic = byWorld.get(x.i.worldRef)?.synthetic === true;
+    const raw = synthetic || s.standing === "hypothetical" || c.standing === "hypothetical" || x.i.standing === "hypothetical"
+      ? "hypothetical"
+      : s.standing === "inferred" || c.standing === "inferred" || x.i.standing === "inferred"
+        ? "inferred"
+        : sourceStanding(s.standing ?? c.standing ?? x.i.standing, "observed");
+    return { institution: x.i.institutionId, case: c.caseId, step: s.interaction, team: x.i.title, about: c.text, said: SAID[s.verdict ?? s.status] ?? s.status, by: s.participant, at: s.endedAt!, note: s.note, standing: raw, facts: c.facts };
+  })));
   return { decisions: decisions.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 12), looked: look.length, teams: mine.length };
 }

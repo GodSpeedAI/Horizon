@@ -26,10 +26,10 @@ interface Asks { readonly waiting?: readonly Asked[]; readonly toNeeds?: (card?:
 function Line({ t, waiting = [], toNeeds }: { readonly t: TeamGlance } & Asks): ReactNode {
   const s = STATES[t.state], urgent = t.duties.toSorted((a, b) => b.needs - a.needs), asked = waiting.filter((w) => w.institution && t.institutions.includes(w.institution));
   return (
-    <li data-team={t.id} data-state={t.state}>
-      <button type="button" className="org-open" onClick={() => openTeam(t)}><b>{t.title}</b> <span className="org-state" data-tone={s.tone}>{t.needs > 1 ? `${t.needs} things wait for you` : s.word}</span></button>
+    <li data-team={t.id} data-state={t.state} data-standing={t.standing}>
+      <button type="button" className="org-open" onClick={() => openTeam(t)}><b>{t.title}</b> <span className="org-state" data-tone={s.tone}>{t.needs > 1 ? `${t.needs} things wait for you` : s.word}</span> <span className="org-quiet" data-standing={t.standing}>({(STANDING[t.standing] ?? t.standing).toLowerCase()})</span></button>
       {asked.length > 0 && toNeeds && <ul>{asked.slice(0, 2).map((w) => <li key={w.card}>Asks you: <button type="button" className="link" onClick={() => toNeeds(w.card)}>{w.title}</button></li>)}{asked.length > 2 && <li>and {asked.length - 2} more</li>}</ul>}
-      {t.duties.length > 0 ? <ul>{urgent.slice(0, 2).map((d) => <li key={d.id}><button type="button" className="link" onClick={() => openTeam(t, { duty: d.id })}>{d.title}</button>, {dutyWords(d)}</li>)}{t.duties.length > 2 && <li>and {t.duties.length - 2} more</li>}</ul>
+      {t.duties.length > 0 ? <ul>{urgent.slice(0, 2).map((d) => <li key={d.id} data-standing={d.standing}><button type="button" className="link" onClick={() => openTeam(t, { duty: d.id })}>{d.title}</button>, {dutyWords(d)} <span className="org-quiet">({(STANDING[d.standing] ?? d.standing).toLowerCase()})</span></li>)}{t.duties.length > 2 && <li>and {t.duties.length - 2} more</li>}</ul>
         : <small>{t.synthetic ? "Made-up example. " : ""}{t.about ? `${t.about.slice(0, 120).replace(/\s+\S*$/, "")}${t.about.length > 120 ? "…" : ""}` : ""}</small>}
     </li>
   );

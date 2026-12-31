@@ -100,14 +100,14 @@ trade-off: additive-projection assumptions (noted as a current limit in
 `.agents/CURRENT_STATUS.md`) keep checkpoint-restore simple but will need revisiting when
 projections start retracting rows.
 
-## Why vendored Cognate (0.6.1 tarballs)
+## Why pinned Cognate registry packages
 
-Reproducibility and boundary honesty: the runtime is pinned via
-`src/runtime/required-cognate.ts` and vendored tarballs (`.cognate/vendor/`), so an
-upstream Cognate release cannot silently change event/store semantics under a frozen
-governance record. The documented release mismatch and the "current-source wins" rule in
-`AGENTS.md` both push the same direction: pin what you verify against (see
-[donors](donors.md)).
+Reproducibility and boundary honesty: the runtime is pinned to exact `@godspeedai/cognate-*`
+versions (`0.32.1`) in `package.json` and `bun.lock`, enforced by
+`scripts/check-cognate-pins.ts` (replacing the earlier 0.6.1 vendored tarballs noted in
+[donors](donors.md)), so an upstream Cognate release cannot silently change event/store
+semantics under a frozen governance record. The "current-source wins" rule in `AGENTS.md`
+pushes the same direction: pin what you verify against.
 
 ## Inferred rationale (flagged, not confirmed)
 

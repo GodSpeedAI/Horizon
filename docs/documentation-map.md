@@ -47,7 +47,7 @@ contract), `behavioral/` (behavioral IR + proof report), `donors.md` (provenance
 
 | Page | Purpose | Type |
 | --- | --- | --- |
-| [explanation.md](explanation.md) | Design rationale: frozen artifacts, one-frame-many-renderers, unknown vs blocked, refusals-as-events, labelled values, fail-closed, single store, vendoring | Explanation |
+| [explanation.md](explanation.md) | Design rationale: frozen artifacts, one-frame-many-renderers, unknown vs blocked, refusals-as-events, labelled values, fail-closed, single store, pinned registry packages | Explanation |
 
 ## Get something done
 

@@ -43,7 +43,7 @@ flowchart TB
     INTC["navigation.intent.commit"]
     CXT["context.query_reference"]
   end
-  RUNTIME["Runtime (src/runtime) — Cognate 0.6.1 over SQLite"]
+  RUNTIME["Runtime (src/runtime) — Cognate 0.32.1 over SQLite"]
   PROJ["Projections (src/projections) — navigation-context, operational-objects"]
   UI["UI (src/ui) — surface2 grammar/binder/reducer/render · sequential · workspace"]
   STORE[("Durable SQLite store .cognate/app.sqlite")]
@@ -97,8 +97,8 @@ One process, one durable store:
 - The single SQLite store holds the event log (intent records, intent attempts, run events,
   object/link/lineage events) plus tenant-partitioned projection rows and checkpoints.
   Projections are rebuildable from events.
-- Cognate is vendored as 0.6.1 tarballs under `.cognate/vendor/` (see
-  [donors](donors.md)); `src/runtime/required-cognate.ts` pins the required version.
+- Cognate is installed as exact-pinned `@godspeedai/cognate-*` 0.32.1 registry packages
+  (enforced by `scripts/check-cognate-pins.ts`; see [donors](donors.md) for historical origin).
 
 ## 3. Dependency architecture
 
@@ -114,7 +114,7 @@ Direction rules (verified by `just boundaries` → `scripts/check-boundaries.ts`
 | `src/ui` ✗ `adapters/context-kernel` | Retrieval must not leak into rendering (T10 tooth PE-14) |
 
 External dependencies: Cognate 0.32.1 packages, OpenTUI + React (terminal and GUI
-rendering), DomainForge CLI 0.25.0 (gate-time `just check-toolchain` checks
+rendering), DomainForge CLI 0.25.1 (gate-time `just check-toolchain` checks
 `DOMAINFORGE_BIN`, defaulting to `../domainforge/target/release/domainforge`;
 runtime organization `.sea` compilation resolves `HORIZON_DOMAINFORGE_BIN`, then
 `DOMAINFORGE_BIN`, then `PATH`), Python ≥ 3.12 with uv (research subsystem and

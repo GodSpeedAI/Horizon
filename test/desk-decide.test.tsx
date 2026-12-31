@@ -350,7 +350,7 @@ test("cards asked at the same moment are ordered by when they run out, whatever 
 const item = (worldRef: string, more: Partial<AttentionItem> = {}): AttentionItem => ({
   id: "step:case-1:review-finding", kind: "step", at: "2026-11-06T09:00:00Z", title: "Check the finding", asks: "Does the work hold up? (review-finding)", because: "Ada holds Skeptic", institutionId: "i-1", institution: "Institute", worldRef, mandateId: null, caseId: "case-1", step: "review-finding",
   choices: [{ id: "holds", label: "It holds up", then: "The case goes on" }, { id: "fails", label: "It does not hold up", then: "The case stops here" }], recommend: null,
-  evidence: [{ step: "draft-finding", by: "Bo", verdict: null, output: "The draft", assignmentId: "as-1" }], digest: "sha256:m1", ...more,
+  evidence: [{ step: "draft-finding", by: "Bo", verdict: null, output: "The draft", assignmentId: "as-1" }], standing: "observed", digest: "sha256:m1", ...more,
 });
 const fromMatter = (over: Partial<AttentionItem> = {}): DecisionCardData => buildDecide({ inbox: { state: "not_configured" }, moves: [], caseApprovals: { kind: "none" }, holds: new Map(), matters: [item("w", over)] }).cards[0]!;
 

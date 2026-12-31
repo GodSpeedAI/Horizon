@@ -13,7 +13,12 @@ import { BothWays } from "./WhatIf.tsx";
 import { readable } from "./words.ts";
 
 /** What something rests on when it was not seen: said in words, never by colour alone. */
-export const STANDING: Readonly<Record<string, string>> = { declared: "Said by a team, not seen", inferred: "Worked out, not seen", hypothetical: "Not real: this is what would happen" };
+export const STANDING: Readonly<Record<string, string>> = {
+  observed: "Observed on record",
+  declared: "Said by a team, not seen",
+  inferred: "Worked out, not seen",
+  hypothetical: "Not real: this is what would happen",
+};
 
 export function NeedFlag({ matter, position, total, highlighted, at, nowMs }: { readonly matter: OrganizationMatter; readonly position: number; readonly total: number; readonly highlighted: boolean; readonly at: string | null; readonly nowMs: number }): ReactNode {
   return (

@@ -126,7 +126,7 @@ just setup
 bun run check
 ```
 
-`just setup` installs the JavaScript dependencies (Horizon's own Cognate packages are vendored in the repository) and the Python research environment.
+`just setup` installs the JavaScript dependencies (including pinned `@godspeedai/cognate-*` registry packages enforced by `scripts/check-cognate-pins.ts`) and the Python research environment.
 
 **Check:** the last line is `check: ok (local_operator, 127.0.0.1:4319, horizon)`.
 

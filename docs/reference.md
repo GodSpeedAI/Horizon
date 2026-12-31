@@ -53,7 +53,7 @@ Test fixtures generate equivalent TOML documents (`test/support/config.ts`).
 
 | Variable | Used by | Purpose |
 | --- | --- | --- |
-| `DOMAINFORGE_BIN` | `justfile` (`domainforge_bin`), `src/adapters/domainforge-cli.ts` | path to the pinned DomainForge CLI; must be version **0.25.0** (`just check-toolchain`) and also serves as the runtime organization compiler fallback |
+| `DOMAINFORGE_BIN` | `justfile` (`domainforge_bin`), `src/adapters/domainforge-cli.ts` | path to the pinned DomainForge CLI; must be version **0.25.1** (`just check-toolchain`) and also serves as the runtime organization compiler fallback |
 | `HORIZON_DOMAINFORGE_BIN` | `src/adapters/domainforge-cli.ts` | runtime organization compiler override; takes precedence over `DOMAINFORGE_BIN` and `PATH` lookup |
 | `HORIZON_CONFIG` | `src/desktop.ts`, `src/config/load.ts` | path to `horizon.toml` configuration file |
 | `HORIZON_STORE` | `src/desktop.ts`, `src/app.ts` | path to SQLite runtime store (defaults to `<data>/app.sqlite` only when `--resources`/`--data` or `HORIZON_RESOURCE_ROOT`/`HORIZON_DATA_DIR` is selected; checkout-mode `serve` leaves it unset and uses `config/horizon.toml`, `.cognate/app.sqlite`) |
@@ -87,7 +87,7 @@ Global:
 | `teeth` | base teeth battery: `teeth-t05-boundaries`, `scripts/teeth.ts`, `teeth-ledger-freeze.sh`, `teeth-domainforge-gate.py`, `teeth-idm-integrity.py` |
 | `verify` | `check boundaries idm-integrity test ledger wayfinder teeth` — the global gate |
 | `status` | tail of `.agents/CURRENT_STATUS.jsonl` (the handoff snapshot) |
-| `check-toolchain` | DomainForge binary present + exactly 0.25.0 |
+| `check-toolchain` | DomainForge binary present + exactly 0.25.1 |
 | `freeze-t04` | `scripts/freeze-formation.sh` |
 
 Task gates (T01–T10 implemented; T11–T22 are registered placeholders that print
