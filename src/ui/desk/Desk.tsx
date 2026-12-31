@@ -169,7 +169,7 @@ export function Desk(props: DeskProps): ReactNode {
       if (card.organization === undefined || !waitsForCode(result.message)) return;
       const same = (): boolean => here.current && stillThePreview(open, live.current.decision);
       const last = await untilConfirmed(send, same);
-      if (last && same()) dispatch({ type: "decision-result", ok: last.ok, message: last.message, choice, eventId: ++decisionSeq.current, ...correlation });
+      if (last && here.current && (same() || live.current.decision !== null)) dispatch({ type: "decision-result", ok: last.ok, message: last.message, choice, eventId: ++decisionSeq.current, ...correlation });
     });
   };
   const release = (cardId: string): void => {

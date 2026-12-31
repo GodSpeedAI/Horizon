@@ -140,6 +140,8 @@ test("VER-1-12: resolveDomainforgeBin honors HORIZON_DOMAINFORGE_BIN, then DOMAI
   expect(resolveDomainforgeBin({ HORIZON_DOMAINFORGE_BIN: "/custom/hz-df", DOMAINFORGE_BIN: "/custom/df" })).toBe("/custom/hz-df");
   expect(resolveDomainforgeBin({ HORIZON_DOMAINFORGE_BIN: "   ", DOMAINFORGE_BIN: "/custom/df" })).toBe("/custom/df");
   expect(resolveDomainforgeBin({ DOMAINFORGE_BIN: "/custom/df" })).toBe("/custom/df");
+  expect(resolveDomainforgeBin({ DOMAINFORGE_BIN: "./domainforge" })).toMatch(/\/domainforge$/);
+  expect(resolveDomainforgeBin({ DOMAINFORGE_BIN: "./domainforge" })).not.toBe("./domainforge");
   expect(resolveDomainforgeBin({})).toBe("domainforge");
 
   const prevHz = process.env.HORIZON_DOMAINFORGE_BIN;

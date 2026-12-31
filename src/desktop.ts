@@ -36,6 +36,7 @@ export function defaultDataDir(platform: NodeJS.Platform = process.platform, env
 
 /** Env paths a user may set relative to where they ran the command; they must not move when the working directory does. */
 const PATH_ENV = ["HORIZON_CONFIG", "HORIZON_STORE", "HORIZON_SECRET_FILE", "HORIZON_AGENT_KEY_FILE"] as const;
+const BINARY_ENV = ["HORIZON_DOMAINFORGE_BIN", "DOMAINFORGE_BIN"] as const;
 
 /**
  * Runs before the application opens. Resolves the resource tree (`--resources`, HORIZON_RESOURCE_ROOT, or a `horizon-resources`
@@ -43,6 +44,10 @@ const PATH_ENV = ["HORIZON_CONFIG", "HORIZON_STORE", "HORIZON_SECRET_FILE", "HOR
  * resource tree, whose files are only read. From a checkout, with none of those given, nothing changes.
  */
 export function prepareServe(args: readonly string[], env: NodeJS.ProcessEnv = process.env): ServePlan {
+  for (const key of BINARY_ENV) {
+    const value = env[key]?.trim();
+    if (value && (value.includes("/") || value.includes("\\")) && !isAbsolute(value)) env[key] = resolve(value);
+  }
   const portText = valueOf(args, "port");
   let port: number | undefined;
   if (portText !== undefined) {

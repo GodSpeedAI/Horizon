@@ -20,7 +20,7 @@ Invoked as `bun run src/main.ts <verb>` (or `bun run dev` for the server).
 | `act` | commit a surface intent via CLI | `--operation <op>` or `--node <id>`, optional `--frame <id>`, `--role` | outcome JSON | refusal → exit 1 (audit attempt still recorded) |
 | `mcp` | print MCP tool manifest | — | JSON (tools derived from `HORIZON_OPERATIONS`) | — |
 
-> **Note:** The Horizon CLI and compiled sidecar binary do **not** implement standalone `--version` or `--help` flags; unknown flags are ignored while booting `createApplication()`. Inspect release identity via package/tag/checksum metadata and the server boot banner.
+> **Note:** The Horizon CLI and compiled sidecar binary do **not** implement standalone `--version` or `--help` flags; unknown flags are ignored while booting `createApplication()`. Inspect release identity via package, tag, and checksum metadata.
 
 ---
 
@@ -56,7 +56,7 @@ Test fixtures generate equivalent TOML documents (`test/support/config.ts`).
 | `DOMAINFORGE_BIN` | `justfile` (`domainforge_bin`), `src/adapters/domainforge-cli.ts` | path to the pinned DomainForge CLI; must be version **0.25.0** (`just check-toolchain`) and also serves as the runtime organization compiler fallback |
 | `HORIZON_DOMAINFORGE_BIN` | `src/adapters/domainforge-cli.ts` | runtime organization compiler override; takes precedence over `DOMAINFORGE_BIN` and `PATH` lookup |
 | `HORIZON_CONFIG` | `src/desktop.ts`, `src/config/load.ts` | path to `horizon.toml` configuration file |
-| `HORIZON_STORE` | `src/desktop.ts`, `src/app.ts` | path to SQLite runtime store (defaults under data dir as `app.sqlite` when using `serve`) |
+| `HORIZON_STORE` | `src/desktop.ts`, `src/app.ts` | path to SQLite runtime store (defaults to `<data>/app.sqlite` only when `--resources`/`--data` or `HORIZON_RESOURCE_ROOT`/`HORIZON_DATA_DIR` is selected; checkout-mode `serve` leaves it unset and uses `config/horizon.toml`, `.cognate/app.sqlite`) |
 | `HORIZON_RESOURCE_ROOT` | `src/desktop.ts` | read-only resource tree directory (fallback when `--resources` is omitted) |
 | `HORIZON_DATA_DIR` | `src/desktop.ts` | writable data directory (fallback when `--data` is omitted) |
 | `HORIZON_SECRET_FILE` | `src/desktop.ts` | path to per-launch operator secret file |
