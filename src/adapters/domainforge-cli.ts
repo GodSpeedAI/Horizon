@@ -4,7 +4,7 @@
  */
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import type { EventMap, Institution } from "../domain/organization/manifest.ts";
 import { runChild } from "./run-child.ts";
 
@@ -14,10 +14,16 @@ export type Compiled =
   | { readonly state: "unavailable"; readonly message: string };
 export interface OrganizationCompiler { readonly compile: (sea: string, worldName: string) => Promise<Compiled> }
 
-const MISSING = "DomainForge is not installed here, or is too old to read organizations (0.24 or later is needed). Nothing was checked.";
+const MISSING = "DomainForge is not installed here, or is too old to read organizations (0.25.0 or later is needed). Nothing was checked.";
 const SLOW = "DomainForge took too long. Nothing was checked.";
 
-export function domainforgeCompiler(binary = process.env.HORIZON_DOMAINFORGE_BIN || "domainforge", timeoutMs = 30_000): OrganizationCompiler {
+/** Shared DomainForge CLI resolution used by both runtime compilation and tests. */
+export function resolveDomainforgeBin(env: NodeJS.ProcessEnv = process.env): string {
+  const chosen = env.HORIZON_DOMAINFORGE_BIN?.trim() || env.DOMAINFORGE_BIN?.trim() || "domainforge";
+  return chosen.includes("/") || chosen.includes("\\") ? resolve(chosen) : chosen;
+}
+
+export function domainforgeCompiler(binary = resolveDomainforgeBin(), timeoutMs = 30_000): OrganizationCompiler {
   return {
     compile: async (sea, worldName) => {
       const dir = await mkdtemp(join(tmpdir(), "horizon-organization-"));

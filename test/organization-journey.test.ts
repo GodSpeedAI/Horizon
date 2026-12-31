@@ -8,12 +8,12 @@ import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSqliteStore } from "./support/organization-store.ts";
-import { domainforgeCompiler } from "../src/adapters/domainforge-cli.ts";
+import { domainforgeCompiler, resolveDomainforgeBin } from "../src/adapters/domainforge-cli.ts";
 import { changeOrganization, listOrganizations, readOrganization, type OrganizationPorts, type OrganizationView } from "../src/capabilities/organization.ts";
 import { firstScenario, withAssumptions } from "../src/ui/desk/organization/scenario.ts";
 
 setDefaultTimeout(30_000); // Every change starts the real compiler.
-export const DOMAINFORGE = process.env.HORIZON_DOMAINFORGE_BIN || "domainforge";
+export const DOMAINFORGE = resolveDomainforgeBin();
 export const HAS_PROJECTION = spawnSync(DOMAINFORGE, ["project", "--help"], { encoding: "utf8" }).stdout?.includes("institution") ?? false;
 if (!HAS_PROJECTION) console.warn("[organization] NOT RUN: this DomainForge has no institution projection. Set HORIZON_DOMAINFORGE_BIN.");
 
@@ -134,6 +134,26 @@ test("without DomainForge nothing is called checked", async () => {
     expect(o.draft).toMatchObject({ state: "open", compiled: { state: "unavailable" } });
     await expect(changeOrganization({ ...s.ports, compiler: domainforgeCompiler("/nonexistent/domainforge") }, { op: "approve", id: o.id, expected_rev: o.rev, world_ref: "x" })).rejects.toThrow(/not installed/);
   } finally { s.clean(); }
+});
+
+test("VER-1-12: resolveDomainforgeBin honors HORIZON_DOMAINFORGE_BIN, then DOMAINFORGE_BIN, then PATH", async () => {
+  expect(resolveDomainforgeBin({ HORIZON_DOMAINFORGE_BIN: "/custom/hz-df", DOMAINFORGE_BIN: "/custom/df" })).toBe("/custom/hz-df");
+  expect(resolveDomainforgeBin({ HORIZON_DOMAINFORGE_BIN: "   ", DOMAINFORGE_BIN: "/custom/df" })).toBe("/custom/df");
+  expect(resolveDomainforgeBin({ DOMAINFORGE_BIN: "/custom/df" })).toBe("/custom/df");
+  expect(resolveDomainforgeBin({ DOMAINFORGE_BIN: "./domainforge" })).toMatch(/\/domainforge$/);
+  expect(resolveDomainforgeBin({ DOMAINFORGE_BIN: "./domainforge" })).not.toBe("./domainforge");
+  expect(resolveDomainforgeBin({})).toBe("domainforge");
+
+  const prevHz = process.env.HORIZON_DOMAINFORGE_BIN;
+  const prevDf = process.env.DOMAINFORGE_BIN;
+  try {
+    delete process.env.HORIZON_DOMAINFORGE_BIN;
+    process.env.DOMAINFORGE_BIN = "/nonexistent/domainforge-ver112";
+    expect(await domainforgeCompiler().compile("", "x")).toMatchObject({ state: "unavailable", message: expect.stringContaining("0.25.0") });
+  } finally {
+    if (prevHz === undefined) delete process.env.HORIZON_DOMAINFORGE_BIN; else process.env.HORIZON_DOMAINFORGE_BIN = prevHz;
+    if (prevDf === undefined) delete process.env.DOMAINFORGE_BIN; else process.env.DOMAINFORGE_BIN = prevDf;
+  }
 });
 
 test("a DomainForge that takes too long to read the model is unavailable, not a refusal", async () => {

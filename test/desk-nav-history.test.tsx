@@ -106,4 +106,36 @@ describe("Desk Back/Forward view history and terminal confirmation copy", () => 
     expect(ui.view).toBe("decide");
     expect(ui.viewIndex).toBe(0);
   });
+
+  test("VER-1-13: find, propose, board, and conversation transitions all record view history", () => {
+    let ui = START;
+    ui = reduce(ui, { type: "find", q: "budget" });
+    expect(ui.view).toBe("explore");
+    expect(ui.viewHistory?.map((h) => h.view)).toEqual(["today", "explore"]);
+    ui = reduce(ui, { type: "nav-back" });
+    expect(ui.view).toBe("today");
+    ui = reduce(ui, { type: "nav-forward" });
+    expect(ui.view).toBe("explore");
+
+    // Proposal transition records Decide so Back returns directly to Explore.
+    ui = reduce(ui, { type: "propose", cardId: "nonexistent", on: { kind: "case", ref: "case:1" } as never, words: "proposed" });
+    expect(ui.view).toBe("decide");
+    expect(ui.viewHistory?.map((h) => h.view)).toEqual(["today", "explore", "decide"]);
+    ui = reduce(ui, { type: "nav-back" });
+    expect(ui.view).toBe("explore");
+    ui = reduce(ui, { type: "nav-forward" });
+    expect(ui.view).toBe("decide");
+
+    // Board and conversation transitions stay ordered with the same history stack.
+    ui = reduce(ui, { type: "board", case_ref: "case:1" });
+    expect(ui.board).toBe("case:1");
+    ui = reduce(ui, { type: "view", view: "conversation" });
+    expect(ui.view).toBe("conversation");
+    ui = reduce(ui, { type: "nav-back" });
+    expect(ui.view).toBe("decide");
+    expect(ui.board).toBe("case:1");
+    ui = reduce(ui, { type: "nav-back" });
+    expect(ui.view).toBe("decide");
+    expect(ui.board).toBeNull();
+  });
 });

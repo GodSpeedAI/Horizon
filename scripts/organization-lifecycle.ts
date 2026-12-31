@@ -21,6 +21,7 @@ import type { OrganizationView } from "../src/capabilities/organization.ts";
 import type { WorkCase, WorkingInstitution, WorkView } from "../src/capabilities/organization-work.ts";
 import { MEASURES } from "../src/domain/organization/simulate.ts";
 import { firstScenario, withAssumptions } from "../src/ui/desk/organization/scenario.ts";
+import { resolveDomainforgeBin } from "../src/adapters/domainforge-cli.ts";
 import { horizonDocument, writeConfig } from "../test/support/config.ts";
 import { binary } from "../test/support/desk-browser.ts";
 
@@ -28,8 +29,8 @@ const option = (name: string): string | undefined => { const n = process.argv.in
 const [checkout] = process.argv.slice(2);
 if (!checkout || checkout.startsWith("--")) { console.error("usage: bun run organization:lifecycle <Workbench checkout> [--out DIR] [--sea-forge DIR]"); process.exit(2); }
 const ROOT = join(import.meta.dir, ".."), PLANT = join(ROOT, "examples/organizations/plant"), WORKBENCH = resolve(checkout), OUT = resolve(option("out") ?? join(ROOT, "tmp/organization-lifecycle"));
-const DOMAINFORGE = process.env.HORIZON_DOMAINFORGE_BIN || "domainforge";
-for (const [ok, what] of [[binary, "Chromium"], [Bun.which("script"), "the `script` command"], [spawnSync(DOMAINFORGE, ["project", "--help"], { encoding: "utf8" }).stdout?.includes("institution"), "a DomainForge that reads organizations (set HORIZON_DOMAINFORGE_BIN)"]] as const)
+const DOMAINFORGE = resolveDomainforgeBin();
+for (const [ok, what] of [[binary, "Chromium"], [Bun.which("script"), "the `script` command"], [spawnSync(DOMAINFORGE, ["project", "--help"], { encoding: "utf8" }).stdout?.includes("institution"), "a DomainForge that reads organizations (set DOMAINFORGE_BIN or HORIZON_DOMAINFORGE_BIN)"]] as const)
   if (!ok) { console.error(`This needs ${what}.`); process.exit(2); }
 mkdirSync(OUT, { recursive: true });
 

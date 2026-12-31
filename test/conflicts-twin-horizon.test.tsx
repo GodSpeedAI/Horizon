@@ -8,7 +8,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
-import { domainforgeCompiler } from "../src/adapters/domainforge-cli.ts";
+import { domainforgeCompiler, resolveDomainforgeBin } from "../src/adapters/domainforge-cli.ts";
 import type { Access } from "../src/adapters/workshop.ts";
 import { assertNotPromotedToObserved, askWhatIf, decisionsMade, readOverview } from "../src/capabilities/organization-overview.ts";
 import { whatIf } from "../src/capabilities/organization-what-if.ts";
@@ -19,7 +19,7 @@ import { Ties } from "../src/ui/desk/organization/Overview.tsx";
 import type { OverviewView } from "../src/capabilities/organization-overview.ts";
 import { createSqliteStore } from "./support/organization-store.ts";
 
-const DOMAINFORGE = process.env.HORIZON_DOMAINFORGE_BIN || "domainforge";
+const DOMAINFORGE = resolveDomainforgeBin();
 const SEA_TEXT = `@namespace "horizon-twin-check"
 @version "1.0.0"
 @owner "test"
