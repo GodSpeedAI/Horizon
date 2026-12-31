@@ -39,14 +39,16 @@ export interface OverviewView {
 }
 
 const TIES = 200, LOOK_INTO = 20;
-const glance = (d: Duty, needs: number): DutyGlance => {
+const glance = (d: Duty, needs: number, synthetic = false): DutyGlance => {
   const last = d.episodes.toSorted((a, b) => b.at.localeCompare(a.at))[0];
-  const lastStanding: Standing | null = last ? sourceStanding(last.standing ?? d.standing, "observed") : null;
-  const dutyStanding: Standing = d.standing === "hypothetical" || d.standing === "inferred"
-    ? d.standing
-    : last && lastStanding
-      ? lastStanding
-      : sourceStanding(d.standing, "declared");
+  const lastStanding: Standing | null = last ? (synthetic ? "hypothetical" : sourceStanding(last.standing ?? d.standing, "observed")) : null;
+  const dutyStanding: Standing = synthetic || d.standing === "hypothetical"
+    ? "hypothetical"
+    : d.standing === "inferred"
+      ? "inferred"
+      : last && lastStanding
+        ? lastStanding
+        : sourceStanding(d.standing, "declared");
   return { id: d.mandateId, title: d.terms.title, standing: dutyStanding, status: d.status, state: d.state, paused: d.paused?.words ?? null, pausedWhy: d.paused?.why ?? null, wait: d.wait, next: d.next, settled: d.settled, stopped: d.stopped, needs, ends: d.expiresAt, last: last && lastStanding ? { case: last.caseId, at: last.at, status: last.status, standing: lastStanding } : null };
 };
 type Row = { readonly institutionId: string; readonly title: string; readonly worldRef: string; readonly status?: string; readonly cases?: number; readonly standing?: Standing };
@@ -107,7 +109,7 @@ export async function readOverview(ports: OrganizationPorts, access: Access): Pr
           ? "declared"
           : "observed";
     return { id: o.id, institution: row.institutionId, institutions: copies.map((c) => c.institutionId), title: o.title, about: o.about, synthetic: o.synthetic, standing: teamStanding, state, needs: needs.length, cases,
-      duties: own.filter((d) => d.status !== "ended").map((d) => glance(d, needs.filter((i) => i.mandateId === d.mandateId).length)) };
+      duties: own.filter((d) => d.status !== "ended").map((d) => glance(d, needs.filter((i) => i.mandateId === d.mandateId).length, o.synthetic)) };
   });
   // A case a person gave by hand is not in any list, so teams that could have one running are looked at. Only so many are
   // looked at; the others are not called idle, because nobody checked.
@@ -143,17 +145,18 @@ export interface DecisionMade { readonly institution: string; readonly case: str
 const SAID: Readonly<Record<string, string>> = { holds: "It holds up", fails: "It does not hold up", done: "Done", failed: "Would not do it", skipped: "It did not apply" };
 /** The latest answers people gave, with what they knew then. Taken from the cases themselves, so it is never retold. */
 export async function decisionsMade(ports: OrganizationPorts, access: Access): Promise<{ readonly decisions: readonly DecisionMade[]; readonly looked: number; readonly teams: number }> {
-  const worlds = new Set((await summaries(ports)).flatMap((o) => o.worlds));
+  const byWorld = new Map((await summaries(ports)).flatMap((o) => o.worlds.map((w) => [w, o] as const)));
   const [{ institutions }, { mandates }] = await Promise.all([call<{ institutions: readonly Row[] }>(access, "institution.list", {}, false), call<{ mandates: readonly Duty[] }>(access, "mandate.list", {}, false)]);
   const latest = new Map<string, string>();
   for (const d of mandates) for (const e of d.episodes) if (e.at > (latest.get(d.institutionId) ?? "")) latest.set(d.institutionId, e.at);
-  const mine = institutions.filter((i) => worlds.has(i.worldRef) && (i.cases ?? 1) > 0), look = mine.toSorted((a, b) => (latest.get(b.institutionId) ?? "").localeCompare(latest.get(a.institutionId) ?? "")).slice(0, LOOK_INTO);
+  const mine = institutions.filter((i) => byWorld.has(i.worldRef) && (i.cases ?? 1) > 0), look = mine.toSorted((a, b) => (latest.get(b.institutionId) ?? "").localeCompare(latest.get(a.institutionId) ?? "")).slice(0, LOOK_INTO);
   const read = await Promise.all(look.map((i) => call<WorkingInstitution>(access, "institution.read", { institutionId: i.institutionId }, false).then((r) => {
     if (!Array.isArray(r?.cases)) throw new NoteRefused("Workbench did not answer in a form this desk can read.");
     return { i, r };
   })));
   const decisions = read.flatMap((x) => x.r.cases.flatMap((c) => c.steps.filter((s) => s.substrate === "person" && s.endedAt).map((s): DecisionMade => {
-    const raw = s.standing === "hypothetical" || c.standing === "hypothetical" || x.i.standing === "hypothetical"
+    const synthetic = byWorld.get(x.i.worldRef)?.synthetic === true;
+    const raw = synthetic || s.standing === "hypothetical" || c.standing === "hypothetical" || x.i.standing === "hypothetical"
       ? "hypothetical"
       : s.standing === "inferred" || c.standing === "inferred" || x.i.standing === "inferred"
         ? "inferred"

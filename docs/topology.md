@@ -48,10 +48,10 @@ secret. This is a single-operator trust model, not a remote/multi-user security 
 
 ## Known release mismatch (at freeze)
 
-The exact-pinned `@godspeedai/cognate-*` registry packages (`0.32.1`, enforced by
-`scripts/check-cognate-pins.ts`) are the verified combination; later Cognate releases
-require re-verification rather than silent adoption. See [donors.md](donors.md) for the
-historical 0.6.1 origin.
+The T04 freeze pinned Cognate runtime `0.6.1` tarballs (see `.agents/prereg/horizon/T04.prereg.yaml`
+and `.agents/evidence/horizon/T04/SUMMARY.md`). Current main uses exact-pinned `@godspeedai/cognate-*`
+`0.32.1` registry packages enforced by `scripts/check-cognate-pins.ts` (see [architecture.md](architecture.md)
+and [donors.md](donors.md)).
 
 ## Open behavior (at freeze; since settled by T05–T10)
 

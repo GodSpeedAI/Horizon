@@ -522,6 +522,41 @@ describe("TWIN-3 & TWIN-4: mandatory standing across all views, non-promotion, a
       expect(dec.decisions.find((d) => d.case === "case-inf")?.standing).toBe("inferred");
       expect(dec.decisions.every((d) => d.standing !== "observed")).toBe(true);
 
+      // Synthetic org whose Workbench records omit standing must still classify team, duty, episode, and decision as hypothetical.
+      const omitStandingAccess: Access = {
+        kind: "ready",
+        client: {
+          invoke: async (capability: string, input: Record<string, unknown>) => {
+            if (capability === "institution.list") {
+              return { institutions: [{ institutionId: "i-alpha", title: "Team Alpha", worldRef: worldAlpha, status: "active", cases: 1 }] };
+            }
+            if (capability === "mandate.list") {
+              return { mandates: [duty({ mandateId: "m-syn", institutionId: "i-alpha", institution: "Team Alpha", worldRef: worldAlpha, episodes: [{ caseId: "c-syn", why: "sim", at: "2026-12-22T09:00:00Z", status: "settled" }] })], resources: [] };
+            }
+            if (capability === "institution.attention") return { items: [] };
+            if (capability === "change.list") return { changes: [] };
+            if (capability === "institution.read") {
+              return {
+                institution: { institutionId: input.institutionId, title: "Team Alpha", status: "active", worldRef: worldAlpha, revision: 1, digest: "d", revisions: [] },
+                plan: { blockers: [], canActivate: true },
+                cases: [{
+                  caseId: "case-syn-omit", revision: 1, status: "done", reason: "", facts: {}, text: "Synthetic case", openedAt: "2026-12-20T09:00:00Z", ready: false,
+                  steps: [{ interaction: "decide", role: "Owner", participant: "mara", substrate: "person", status: "done", startedAt: "2026-12-20T09:00:00Z", endedAt: "2026-12-20T10:00:00Z", assignmentId: null, output: "ok", verdict: "holds", tokens: 0, note: "check", answers: [] }],
+                }],
+              };
+            }
+            throw new Error(`unexpected ${capability}`);
+          },
+        } as never,
+      };
+      const ovSyn = await readOverview(ports, omitStandingAccess);
+      const synTeam = ovSyn.teams.find((t) => t.institution === "i-alpha")!;
+      expect(synTeam.standing).toBe("hypothetical");
+      expect(synTeam.duties[0]!.standing).toBe("hypothetical");
+      expect(synTeam.duties[0]!.last?.standing).toBe("hypothetical");
+      const decSyn = await decisionsMade(ports, omitStandingAccess);
+      expect(decSyn.decisions.find((d) => d.case === "case-syn-omit")?.standing).toBe("hypothetical");
+
       const view: OverviewView = {
         connected: true,
         words: "",
