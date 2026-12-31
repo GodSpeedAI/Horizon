@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.4](https://github.com/GodSpeedAI/Horizon/compare/horizon-v0.9.3...horizon-v0.9.4) (2026-12-31)
+
+
+### Bug Fixes
+
+* **organization,docs,ci:** enforce TWIN-3 standings, align Cognate registry docs, and bump DomainForge to 0.25.1 ([#173](https://github.com/GodSpeedAI/Horizon/issues/173)) ([2a06cff](https://github.com/GodSpeedAI/Horizon/commit/2a06cff5b9e172be97599e1998074ef9c8851bff))
+
 ## [0.9.3](https://github.com/GodSpeedAI/Horizon/compare/horizon-v0.9.2...horizon-v0.9.3) (2026-12-31)
 
 
