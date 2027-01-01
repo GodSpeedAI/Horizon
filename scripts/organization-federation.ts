@@ -332,7 +332,12 @@ try {
       if (mine?.status === "stopped") return mine;
       return mine?.status === "done" ? mine : null;
     }, 900_000, 2000);
-    must(done.status === "done", `the team's case stopped before it was finished: ${done.reason}`);
+    if (done.status !== "done") {
+      // Left in Needs You it would be tried again later, and take the only place the duty has from the next case.
+      const left = (await hq.items()).find((i) => i.kind === "stopped" && i.caseId === done.caseId);
+      if (left) await hq.answer(left, "close");
+      throw new Error(`the team's case stopped before it was finished: ${done.reason}`);
+    }
     const judged = (await taken(post("/work", { op: "improve", id: org.operations!.id, institution: running.operations, expected_rev: org.operations!.rev, from: { institution: running.improvement, case: done.caseId } }), "judge the proposal")).organization!;
     org.operations = judged;
     const i = judged.improvements!.at(-1)!;
