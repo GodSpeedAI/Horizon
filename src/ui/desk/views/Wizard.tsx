@@ -99,7 +99,7 @@ export function SetupWizard({ wizard }: { readonly wizard: WizardView }): ReactN
         return;
       }
       const att = created.response as AuthenticatorAttestationResponse;
-      const finished = await fetch("/desk/passkey/enroll/finish", {
+      const send = () => fetch("/desk/passkey/enroll/finish", {
         method: "POST",
         headers: { "content-type": "application/json" },
         credentials: "same-origin",
@@ -116,7 +116,15 @@ export function SetupWizard({ wizard }: { readonly wizard: WizardView }): ReactN
           },
         }),
       });
-      const finishedBody = (await finished.json().catch(() => ({}))) as { message?: string };
+      let finished = await send();
+      let finishedBody = (await finished.json().catch(() => ({}))) as { message?: string; code?: string };
+      // Adding a passkey waits for the code on the Horizon terminal. The same request is asked again until it is typed.
+      for (const end = Date.now() + 110_000; finishedBody.code === "awaiting_local_confirmation" && Date.now() < end; ) {
+        setEnrolStatus(finishedBody.message ?? "Type the code on the Horizon terminal.");
+        await new Promise((done) => setTimeout(done, 2_000));
+        finished = await send();
+        finishedBody = (await finished.json().catch(() => ({}))) as { message?: string; code?: string };
+      }
       if (finished.status === 200) {
         setEnrolStatus("Operator passkey enrolled.");
         window.location.reload();

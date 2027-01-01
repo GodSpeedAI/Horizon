@@ -5,7 +5,7 @@
  * from the ready line on stdout, and the only credential is the session cookie that code buys.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { READY_MARKER, defaultDataDir } from "../src/desktop.ts";
@@ -113,6 +113,12 @@ describe("horizon serve --desktop", () => {
     expect(page.status).toBe(200);
     const session = await raw(`${origin}/desk/session`, { headers: { cookie: cookie as string } });
     expect(await session.json()).toEqual({ paired: true });
+
+    // The shell sends the window here once it has paired; it must be a page this server serves.
+    const shell = readFileSync(join(import.meta.dir, "..", "src-tauri", "src", "main.rs"), "utf8");
+    const landing = /location\.replace\('([^']+)'\)/.exec(shell)?.[1];
+    expect(landing).toBeDefined();
+    expect((await raw(`${origin}${landing}`, { headers: { cookie: cookie as string } })).status).toBe(200);
 
     const again = await pair(code);
     expect(again.status).toBe(403);

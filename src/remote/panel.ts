@@ -199,8 +199,16 @@ if (enrol) enrol.addEventListener("click", async () => {
     } });
     const response = {};
     for (const key of ["clientDataJSON", "attestationObject"]) { const value = credential.response[key]; if (value instanceof ArrayBuffer) response[key] = enc(value); }
-    const finished = await fetch("/desk/passkey/enroll/finish", { method: "POST", headers: { "content-type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ ticket: optionsBody.ticket, credential: { id: credential.id, rawId: enc(credential.rawId), type: credential.type, response } }) });
-    const finishedBody = await finished.json().catch(() => ({}));
+    const send = () => fetch("/desk/passkey/enroll/finish", { method: "POST", headers: { "content-type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ ticket: optionsBody.ticket, credential: { id: credential.id, rawId: enc(credential.rawId), type: credential.type, response } }) });
+    let finished = await send();
+    let finishedBody = await finished.json().catch(() => ({}));
+    // Adding a passkey waits for the code on the Horizon terminal. The same registration is sent again until it is typed.
+    for (const end = Date.now() + 110000; finishedBody.code === "awaiting_local_confirmation" && Date.now() < end; ) {
+      say(finishedBody.message || "Type the code on the Horizon terminal.");
+      await new Promise((done) => setTimeout(done, 2000));
+      finished = await send();
+      finishedBody = await finished.json().catch(() => ({}));
+    }
     say(finished.status === 200 ? "Operator passkey enrolled." : (finishedBody.message || "The passkey could not be registered."));
   } catch {
     say("The passkey prompt was closed.");

@@ -19,8 +19,14 @@ tauri = { version = "=2.12.5", features = [] }
 serde_json = "=1.0.154"
 horizon-supervisor = { path = "supervisor" }
 
+# The native confirmation dialog, used from Rust only (src/confirm.rs): no webview command, no JS capability. GTK is what Tauri
+# already uses on Linux; elsewhere rfd shows the system dialog.
 [target.'cfg(target_os = "linux")'.dependencies]
+gtk = "=0.18.2"
 flate2 = { version = "=1.1.11", default-features = false, features = ["rust_backend"] }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+rfd = { version = "=0.16.0", default-features = false, features = ["common-controls-v6"] }
 
 [profile.release]
 opt-level = "s"

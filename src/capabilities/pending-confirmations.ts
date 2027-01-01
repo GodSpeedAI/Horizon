@@ -17,6 +17,7 @@
  */
 import { createHash, createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import type { DurableStore, Json } from "@godspeedai/cognate-events";
+import { terminalText } from "../desk/operator-terminal.ts";
 
 export const PENDING_COLLECTION = "horizon-pending";
 export const PENDING_HEAD_COLLECTION = "horizon-pending-heads";
@@ -74,6 +75,8 @@ export interface CodeOutput {
   readonly instruction?: (pendingId: string) => string;
   /** Told which operation's code the terminal just showed. */
   readonly shown?: (pendingId: string) => void;
+  /** Asks the person in a way that needs no typed code (the desktop shell's dialog). False when it cannot now. */
+  readonly ask?: (pendingId: string, code: string, input: GateInput) => boolean;
   /** Whether the person can still read that code. Without it: yes, until it expires. */
   readonly readable?: (pendingId: string) => boolean;
 }
@@ -84,7 +87,7 @@ export interface GateInput {
   readonly operator: string;
   readonly operationId: string;
   readonly params: Readonly<Record<string, unknown>>;
-  readonly what?: string;
+  readonly what: string;
   readonly now: Date;
 }
 
@@ -170,8 +173,9 @@ export async function summon(
 ): Promise<SummonResult> {
   return summonAnnounced(store, input, (pendingId, code) => {
     if (codeSink === null) {
+      if (output.ask !== undefined) return output.ask(pendingId, code, input);
       const how = output.instruction?.(pendingId) ?? "Horizon cannot read this terminal";
-      const shown = output.terminal(`Waiting for you: ${input.what ?? input.operationId}. ${how}. Code: ${code}. It works once, for ${input.operator}, and expires in two minutes.`);
+      const shown = output.terminal(`Waiting for you: ${terminalText(input.what, 500)}. ${how}. Code: ${code}. It works once, for ${input.operator}, and expires in two minutes.`);
       if (shown) output.shown?.(pendingId);
       return shown;
     }
@@ -238,7 +242,7 @@ export type ConfirmResult =
  */
 export async function confirm(
   store: DurableStore,
-  input: { readonly tenant: string; readonly pendingId: string; readonly typedCode: string; readonly now: Date },
+  input: { readonly tenant: string; readonly pendingId: string; readonly typedCode: string; readonly now: Date; readonly reason?: string },
 ): Promise<ConfirmResult> {
   const descriptor = await descriptorOf(store, input.pendingId);
   if (descriptor === null || descriptor.tenant !== input.tenant) return { ok: false, code: "unknown", message: "No waiting operation has that id." };
@@ -253,7 +257,7 @@ export async function confirm(
   if (given.length !== want.length || !timingSafeEqual(given, want)) {
     return { ok: false, code: "wrong_code", message: "The code does not match. Nothing was confirmed." };
   }
-  const moved = await transition(store, input.pendingId, head, "confirmed", "pending", "confirmed on the terminal", input.now);
+  const moved = await transition(store, input.pendingId, head, "confirmed", "pending", input.reason ?? "confirmed on the terminal", input.now);
   if (!moved) return { ok: false, code: "raced", message: "That operation changed while it was being confirmed. Nothing was confirmed." };
   return { ok: true, operation_id: descriptor.operation_id, operation_digest: descriptor.operation_digest };
 }
@@ -296,6 +300,8 @@ export async function gate(
   for (const row of candidates) {
     const descriptor = row.value as unknown as PendingDescriptor;
     if (descriptor.operator !== input.operator) continue;
+    // Confirmed by a passkey proof, never by a code: it is not a code anyone is waiting to type.
+    if (descriptor.confirmation_digest === PROOF_CONFIRMATION) continue;
     if (input.now.getTime() > Date.parse(descriptor.expires_at)) continue;
     const head = await headOf(store, descriptor.pending_id);
     if (head === null) continue;

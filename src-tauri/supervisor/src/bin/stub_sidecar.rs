@@ -1,6 +1,6 @@
 //! A stand-in for `horizon serve --desktop`, driven by its first argument. Test support only.
 //!
-//! modes: ok | unhealthy | crash | die-early | hang | ignore-stdin | grandchild | sleeper
+//! modes: ok | confirm | unhealthy | crash | die-early | hang | ignore-stdin | grandchild | sleeper
 
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -66,6 +66,20 @@ fn main() {
     if mode == "ignore-stdin" || mode == "grandchild-ignore" {
         thread::sleep(Duration::from_secs(600));
         return;
+    }
+    if mode == "confirm" {
+        for line in std::io::stdin().lines().map_while(Result::ok) {
+            if let Some(hello) = line.strip_prefix("horizon-desktop-hello ") {
+                let nonce = hello.split('"').nth(3).unwrap_or_default().to_string();
+                println!("heard hello");
+                println!("horizon-desktop-confirm {{\"nonce\":\"someone-else\",\"id\":\"pending_forged\",\"text\":\"x\"}}");
+                println!("horizon-desktop-confirm {{\"nonce\":\"{nonce}\",\"id\":\"pending_real\",\"text\":\"send \\\"hi\\\"\"}}");
+            } else {
+                println!("answered {line}");
+            }
+            let _ = std::io::stdout().flush();
+        }
+        exit(0);
     }
     // The real sidecar's behaviour: leave when stdin closes.
     let mut sink = [0u8; 64];

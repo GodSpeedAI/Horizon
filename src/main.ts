@@ -3,7 +3,7 @@ import { mcpTools, renderText } from "./ui/surface2/render.ts";
 import { HORIZON_OPERATIONS, isConsequential, type HorizonOperation, type SurfaceRole } from "./ui/surface2/grammar.ts";
 import { openSequential, renderSequentialText, type SequentialIntent } from "./ui/sequential/controller.ts";
 import type { Interface } from "node:readline";
-import { announceReady, exitWhenStdinCloses, prepareServe } from "./desktop.ts";
+import { announceReady, exitWhenStdinCloses, prepareServe, readStdinLines } from "./desktop.ts";
 import { openOwnTerminal } from "./ui/desk/own-terminal.ts";
 
 /**
@@ -162,7 +162,12 @@ if (command === "frame") {
     await application.close();
     if (serving !== undefined) process.exit(0);
   }
-  if (serving?.desktop) exitWhenStdinCloses(() => void shutdown());
+  if (serving?.desktop) {
+    // The shell confirms reserved operations in its own dialog, over the pipes it holds (desk/desktop-confirm.ts).
+    const shell = application.openDesktopConfirm((line) => process.stdout.write(`${line}\n`));
+    readStdinLines((line) => void shell.receive(line).catch((error: unknown) => console.error(`horizon: a confirmation answer could not be recorded: ${error instanceof Error ? error.message : String(error)}`)));
+    exitWhenStdinCloses(() => void shutdown());
+  }
   process.on("SIGINT", () => void shutdown());
   process.on("SIGTERM", () => void shutdown());
 }

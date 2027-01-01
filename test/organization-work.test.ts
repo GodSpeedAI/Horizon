@@ -41,15 +41,15 @@ const working = (institutionId: string, worldRef: string) => ({
 });
 
 async function setup() {
-  const root = mkdtempSync(join(tmpdir(), "org-work-")), db = createSqliteStore(join(root, "desk.sqlite")), confirmed: { operation: string; params: Record<string, string> }[] = [];
+  const root = mkdtempSync(join(tmpdir(), "org-work-")), db = createSqliteStore(join(root, "desk.sqlite")), confirmed: { operation: string; params: Record<string, string> }[] = [], words: string[] = [];
   let allow = true, clock = 0;
-  const ports: OrganizationPorts = { store: db.store, who: { tenant: "t", operator: "ana" }, now: () => new Date(Date.UTC(2026, 11, 26) + 1000 * clock++), compiler: { compile: async (sea, name) => ({ state: "compiled", ...compiled(sea, name) }) }, confirm: async (operation, params) => { confirmed.push({ operation, params }); return allow ? null : { message: "Waiting for you: confirm at your terminal." }; } };
+  const ports: OrganizationPorts = { store: db.store, who: { tenant: "t", operator: "ana" }, now: () => new Date(Date.UTC(2026, 11, 26) + 1000 * clock++), compiler: { compile: async (sea, name) => ({ state: "compiled", ...compiled(sea, name) }) }, confirm: async (operation, params, what) => { words.push(what); confirmed.push({ operation, params }); return allow ? null : { message: "Waiting for you: confirm at your terminal." }; } };
   const make = async (title: string, namespace: string) => {
     const o = await changeOrganization(ports, { op: "create", title, namespace, origin: "designed", synthetic: true, documents: [{ id: "CHARTER", title: "CHARTER.md", text: CHARTER }] });
     if (o.draft.compiled.state !== "compiled") throw new Error("the stand-in always compiles");
     return changeOrganization(ports, { op: "approve", id: o.id, expected_rev: o.rev, world_ref: o.draft.compiled.institution.world_ref });
   };
-  return { ports, make, confirmed, deny: () => { allow = false; }, clean: () => { db.close(); rmSync(root, { recursive: true, force: true }); } };
+  return { ports, make, confirmed, words, deny: () => { allow = false; }, clean: () => { db.close(); rmSync(root, { recursive: true, force: true }); } };
 }
 const holder = (role: string, participant: string) => ({ role, substrate: "expert", participant, instructions: "", reason: "" });
 
@@ -300,6 +300,8 @@ describe("teams on other machines, and all teams at once", () => {
       const o = await s.make("Institute", "institute"), w = bench([o.approved!.institution.world_ref, "world:else@sha256:0"]);
       await expect(changeTogether(s.ports, w.access, { ...invite, team: "i-2" })).rejects.toThrow("Choose one of your running teams");
       const got = (await changeTogether(s.ports, w.access, invite)) as { code: string; cells: CellsView };
+      expect(s.words.at(-1)).toMatch(/^Invite "The shop" .*to send work to your team "Institute"/);
+      expect(s.words.at(-1)).not.toContain("i-1");
       expect(got.code).toBe("the-code");
       expect(got.cells.teams).toEqual([{ id: "i-1", title: "Institute" }]);
       expect(s.confirmed.at(-1)).toMatchObject({ operation: "horizon.organization.invite", params: { institution: "i-1", name: "The shop", open: "1", per_day: "5" } });
@@ -367,6 +369,42 @@ describe("teams on other machines, and all teams at once", () => {
         })).rejects.toThrow("Only a person role");
         expect(wrote(bad.asked)).toEqual([]);
       }
+    } finally { s.clean(); }
+  });
+});
+
+describe("what a person is asked to confirm", () => {
+  const plain = (words: readonly string[]) => {
+    for (const w of words) {
+      expect(w).not.toContain('{"');
+      expect(w).not.toContain("horizon.organization");
+      expect(w).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}/);
+      expect(w).not.toMatch(/sha256:[0-9a-f]{20}/);
+    }
+  };
+
+  test("says the action and the names of what it changes: approving, adopting, and putting to work", async () => {
+    const s = await setup();
+    try {
+      let o = await s.make("Institute", "institute");
+      expect(s.words.at(-1)).toMatch(/^Approve version 1 of the organization "Institute"/);
+      o = await changeOrganization(s.ports, { op: "branch", id: o.id, expected_rev: o.rev, title: "Person drafts", why: "", edits: [{ do: "after", step: "publish-finding", after: ["draft-finding"] }] });
+      o = await changeOrganization(s.ports, { op: "adopt", id: o.id, expected_rev: o.rev, branch: o.branches[0]!.id, world_ref: o.branches[0]!.institution.world_ref });
+      expect(s.words.at(-1)).toMatch(/^Adopt "Person drafts" as version 2 of the organization "Institute"/);
+      const mine = o.approved!.institution.world_ref;
+      const duty = { mandateId: "m-1", institutionId: "i-1", status: "proposed", state: "proposed", terms: { title: "Watch findings", direction: "Look at new findings", claims: [] }, episodes: [], overlaps: [], digest: "sha256:t" };
+      const w = workbench((a) => (a.capability === "institution.list" ? { institutions: [{ institutionId: "i-1", worldRef: mine, title: "Institute", status: "active" }] } : a.capability === "institution.read" ? working("i-1", mine) : a.capability === "mandate.list" ? { mandates: [duty], resources: [{ resource: "reviewers", amount: 2, why: "Two people", used: 1 }] } : {}));
+      const at = { id: o.id, institution: "i-1" };
+      const ask = async (body: Record<string, unknown>) => { await changeWork(s.ports, w.access, { ...at, ...body }); return s.words.at(-1)!; };
+      expect(await ask({ op: "activate", digest: "d1" })).toMatch(/^Start "Institute" at work/);
+      expect(await ask({ op: "resource", resource: "reviewers", amount: 5, why: "busier" })).toMatch(/^Allow 5 of "reviewers" instead of 2 for the organization "Institute"/);
+      expect(await ask({ op: "start_duty", duty: "m-1", digest: "sha256:t", alongside: false })).toMatch(/^Start the standing responsibility "Watch findings" of "Institute"/);
+      expect(await ask({ op: "manage_duty", duty: "m-1", action: "resume" })).toMatch(/^Let the standing responsibility "Watch findings" of "Institute" go on/);
+      expect(await ask({ op: "open", text: "Why is the sky blue?", facts: { risk: "low" }, done_when: ["An answer is written"] })).toMatch(/^Open new work in "Institute": "Why is the sky blue\?".*risk: low.*An answer is written/);
+      expect(await ask({ op: "decide", case: "case-1", step: "publish-finding", decision: "done", note: "Read it", digest: "d1" })).toMatch(/^Answer "done" for the step "publish finding" of "t" in "Institute".*Read it/);
+      expect(await ask({ op: "advance", case: "case-1", facts: { risk: "high" } })).toMatch(/^Move "t" on in "Institute".*risk: high/);
+      expect(await ask({ op: "rebind", expected_revision: 1, binding: holder("Analyst", "Bea") })).toMatch(/^Give the role "Analyst" in "Institute" to Bea/);
+      plain(s.words);
     } finally { s.clean(); }
   });
 });

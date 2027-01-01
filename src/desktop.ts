@@ -93,6 +93,18 @@ export function announceReady(handoff: { readonly origin: string; readonly code:
   process.stdout.write(`${READY_MARKER} ${JSON.stringify({ url: handoff.origin, code: handoff.code, pid: process.pid })}\n`);
 }
 
+/** Each line the shell writes on stdin. A line past the limit is dropped, not buffered. */
+export function readStdinLines(onLine: (line: string) => void): void {
+  let pending = "";
+  process.stdin.setEncoding("utf8");
+  process.stdin.on("data", (chunk: string) => {
+    const lines = (pending + chunk).split("\n");
+    pending = lines.pop() ?? "";
+    if (pending.length > 4096) pending = "";
+    for (const line of lines) onLine(line.replace(/\r$/, ""));
+  });
+}
+
 /** Calls `onClose` when stdin ends, which is when the process that holds the other end exits for any reason. */
 export function exitWhenStdinCloses(onClose: () => void): void {
   process.stdin.on("end", onClose);

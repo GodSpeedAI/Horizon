@@ -35,14 +35,22 @@ export async function changeCells(ports: OrganizationPorts, access: Access, inpu
   switch (body.op) {
     case "cells": break;
     case "invite": {
-      const { teams } = await view(ports, access);
-      if (!teams.some((t) => t.id === body.team)) throw new NoteRefused(access.kind === "ready" ? "Choose one of your running teams. Nothing was changed." : access.words);
-      const wait = await ports.confirm("horizon.organization.invite", { institution: body.team, name: body.name, url: body.url, folder: body.folder, open: String(body.open), per_day: String(body.per_day), days: String(body.days) });
+      const { teams, folders: places } = await view(ports, access);
+      const team = teams.find((t) => t.id === body.team);
+      if (team === undefined) throw new NoteRefused(access.kind === "ready" ? "Choose one of your running teams. Nothing was changed." : access.words);
+      const wait = await ports.confirm("horizon.organization.invite", { institution: body.team, name: body.name, url: body.url, folder: body.folder, open: String(body.open), per_day: String(body.per_day), days: String(body.days) },
+        `Invite "${body.name}" (at ${body.url}) to send work to your team "${team.title}" in the folder "${places.find((f) => f.id === body.folder)?.name ?? body.folder}": at most ${body.open} open at once and ${body.per_day} a day, for ${body.days} days`);
       if (wait) throw new NoteRefused(wait.message);
       const { code } = await call<{ readonly code: string }>(access, "cell.invite", { institutionId: body.team, name: body.name, url: body.url, workspaceId: body.folder, limits: { open: body.open, perDay: body.per_day }, expiresAt: new Date(ports.now().getTime() + body.days * 86_400_000).toISOString() }, true);
       return { cells: await view(ports, access), code };
     }
-    case "join": await call(access, "cell.join", { code: body.code, name: body.name }, true); break;
+    case "join": {
+      // Joining lets another team send this one work.
+      const wait = await ports.confirm("horizon.organization.join", { code: body.code, name: body.name }, `Accept the invitation as "${body.name}". Joining lets another team send this one work`);
+      if (wait) throw new NoteRefused(wait.message);
+      await call(access, "cell.join", { code: body.code, name: body.name }, true);
+      break;
+    }
     case "withdraw": await call(access, "cell.withdraw", { id: body.cell }, true); break;
   }
   return { cells: await view(ports, access) };

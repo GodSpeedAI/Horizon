@@ -61,7 +61,7 @@ const codeIn = (lines: readonly string[]): string => {
 };
 
 const NOW = new Date("2026-11-11T12:00:00Z");
-const base = { tenant: "t1", operator: "op_alice", operationId: "workspace.label", params: { session: "s1", verdict: "pass" } };
+const base = { tenant: "t1", operator: "op_alice", operationId: "workspace.label", params: { session: "s1", verdict: "pass" }, what: "workspace.label: mark a run as pass" };
 
 describe("a reserved operation waits for a local confirmation", () => {
   test("PE-53: a reserved operation without a confirmation writes nothing and answers that it is waiting", async () => {
@@ -73,6 +73,14 @@ describe("a reserved operation waits for a local confirmation", () => {
     expect(answer.code).toBe("awaiting_local_confirmation");
     expect(await stateOf(store, answer.pending_id!)).toBe("pending");
     expect(out.lines.length).toBe(1);
+  });
+
+  test("words taken from a request cannot redraw or disguise the terminal", async () => {
+    const out = terminal();
+    await gate(storeAt(), { ...base, what: "answer \u001b[2J\u001b[1;1H\r\nWaiting for you: nothing\u009b\u202e here", now: NOW }, out);
+    expect(out.lines[0]).not.toMatch(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069]/);
+    expect(out.lines[0]).toContain("answer");
+    expect(out.lines[0]).toMatch(/Code: \d{6}/);
   });
 
   test("PE-54: the code is shown on the terminal and never stored, only a keyed digest of it", async () => {

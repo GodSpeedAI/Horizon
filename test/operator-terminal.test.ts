@@ -195,7 +195,7 @@ describe("marking a step done from the desk", () => {
     const response = await app.post("/desk/decide", { card_id: shown.id, choice: "accept", preview_code: shown.preview.code, records: shown.preview.records, reason });
     return { status: response.status, body: (await response.json()) as Record<string, any> };
   };
-  const CODE = /Waiting for you: mark done: "operator sign-off: Release" \(step signoff of case case_20261220T100000Z_000107\) with the reason "checked it"\. [^\n]*Code: (\d{6})/;
+  const CODE = /Waiting for you: Mark done: "operator sign-off: Release", with the reason "checked it"\. [^\n]*Code: (\d{6})/;
 
   test("needs the code for exactly this step, version and reason, and then happens once", async () => {
     const shown = await card();
@@ -320,7 +320,7 @@ describe("acting on a condition of the case (#84)", () => {
 
     // The code is for this act. The condition is asked for again after it.
     expect((await press(shown, "checked it", because)).body.code).toBe("awaiting_local_confirmation");
-    const [, code] = await person.waitFor(/Waiting for you: mark done: [^\n]*Code: (\d{6})/);
+    const [, code] = await person.waitFor(/Waiting for you: Mark done: [^\n]*Code: (\d{6})/);
     person.socket.write(`${code}\n`);
     await person.waitFor(/Confirmed\./);
     expect((await post("/desk/note", { note_id: first, expected_rev: 1, body: "Gauge 2.90" })).body.ok).toBe(true);
@@ -375,7 +375,7 @@ test("a code whose terminal left while it was being saved is replaced on the nex
   setConfirmationCodeSink(null);
   const visible = new Set<string>();
   const ask = (leaves: boolean) =>
-    gate(store, { tenant: "t", operator: "o", operationId: "case.task.complete", params: { step: "s" }, now: new Date("2026-12-20T10:00:00Z") }, {
+    gate(store, { tenant: "t", operator: "o", operationId: "case.task.complete", params: { step: "s" }, what: "finish the step", now: new Date("2026-12-20T10:00:00Z") }, {
       // The code is shown before its record is saved. Here the terminal leaves in between.
       terminal: () => true,
       shown: (id) => void (leaves ? visible.clear() : visible.add(id)),

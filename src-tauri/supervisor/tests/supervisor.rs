@@ -167,3 +167,27 @@ fn dropping_the_supervisor_stops_the_sidecar() {
     };
     assert!(port_closed(&url));
 }
+
+#[test]
+fn confirmations_carry_our_nonce_and_the_answer_goes_back_on_stdin() {
+    let mut sidecar = Sidecar::start(&spec("confirm")).expect("start");
+    let mut confirmations = sidecar.take_confirmations().expect("the first taker gets them");
+    assert!(sidecar.take_confirmations().is_none(), "one reader, so one dialog at a time");
+    // The stub first prints a line with another nonce: it is not a question from this server's channel.
+    let asked = confirmations.next().expect("a question");
+    assert_eq!((asked.id.as_str(), asked.text.as_str()), ("pending_real", "send \"hi\""));
+    sidecar.answer(&asked.id, true).expect("answer");
+    assert!(wait_for(|| sidecar.recent_log().contains(r#"answered horizon-desktop-answer {"approve":true,"id":"pending_real"}"#), Duration::from_secs(5)), "log: {}", sidecar.recent_log());
+    assert!(!sidecar.recent_log().contains("horizon-desktop-confirm"), "a question is not logged: it carries the nonce");
+    let started = Instant::now();
+    sidecar.stop();
+    assert!(started.elapsed() < Duration::from_secs(5), "stdin close still ends it");
+    assert!(confirmations.next().is_none());
+}
+
+#[test]
+fn a_sidecar_hears_nothing_until_someone_can_answer() {
+    let sidecar = Sidecar::start(&spec("confirm")).expect("start");
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!sidecar.recent_log().contains("heard hello"), "log: {}", sidecar.recent_log());
+}
