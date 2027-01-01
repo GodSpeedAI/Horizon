@@ -43,6 +43,14 @@ async function start(): Promise<DeskApp> {
 }
 
 describe("unpaired reads", () => {
+  test.each(["/desk/remote", "/workspace", "/desk/state.json"])("opening %s in an unpaired browser leads to where the code is entered, and shows nothing", async (path) => {
+    const app = await start();
+    const opened = await fetch(`${app.base}${path}`, { redirect: "manual", headers: { "sec-fetch-dest": "document", "x-test-no-session": "1" } });
+    expect([opened.status, opened.headers.get("location"), await opened.text()]).toEqual([303, "/desk", ""]);
+    const read = await bare(app, path);
+    expect(read.status).toBe(401);
+  });
+
   test.each(HUMAN_READS)("an unpaired GET of %s is refused with a 401 in plain words", async (path) => {
     const app = await start();
     const response = await bare(app, path);
