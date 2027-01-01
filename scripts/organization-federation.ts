@@ -23,7 +23,7 @@ import { resolveDomainforgeBin } from "../src/adapters/domainforge-cli.ts";
 import { horizonDocument, writeConfig } from "../test/support/config.ts";
 import { binary } from "../test/support/desk-browser.ts";
 import { buildDesk } from "./build-desk.ts";
-import { JOURNEY_C, measuredChange, raisedByTheOther, stillMissing } from "./organization-journeys.ts";
+import { JOURNEY_C, inFacts, measuredChange, raisedByTheOther, stillMissing } from "./organization-journeys.ts";
 
 const option = (name: string): string | undefined => { const n = process.argv.indexOf(`--${name}`); return n < 0 ? undefined : process.argv[n + 1]; };
 const [checkout] = process.argv.slice(2);
@@ -318,14 +318,14 @@ try {
     const answers = new Map<string, number[]>();
     for (const c of await operationsCases()) for (const s of c.steps) if (s.substrate === "person") { const k = `${s.interaction} ${s.verdict ?? s.status}`; answers.set(k, [...(answers.get(k) ?? []), Number(c.facts.used_percent)]); }
     const records = `Fact used_percent, by step and answer. ${[...answers].map(([k, v]) => `${k} at ${v.sort((x, y) => x - y).join(",")}`).join("; ")}`;
-    await observe("cost.reported", "cost-records", { used_percent: 60, severity: "low", records });
+    await observe("cost.reported", "cost-records", { used_percent: 60, severity: "low", ...inFacts("records", records) });
     const done = await until("Improvement finishes the case", async () => {
       for (const i of await hq.items()) {
         if (i.kind === "step" && i.choices[0]) await hq.answer(i, i.choices[0].id, "Checked");
         else if (i.kind === "stopped") await hq.answer(i, "close");
         else if (i.kind === "paused") await hq.answer(i, "resume");
       }
-      return (await improvementCases()).find((c) => c.status === "done" && String(c.facts.records ?? "") === records);
+      return (await improvementCases()).find((c) => c.status === "done" && String(c.facts.records ?? "") === inFacts("records", records).records);
     }, 900_000, 2000);
     const judged = (await taken(post("/work", { op: "improve", id: org.operations!.id, institution: running.operations, expected_rev: org.operations!.rev, from: { institution: running.improvement, case: done.caseId } }), "judge the proposal")).organization!;
     org.operations = judged;
@@ -379,7 +379,9 @@ try {
     result.direction = { ms: Date.now() - t0, plan };
     const mine = plan?.parts.findIndex((p) => p.kind === "case" && p.institution === running.product) ?? -1;
     if (plan) tell(`A model drafted, in ${((Date.now() - t0) / 1000).toFixed(0)} s, from the teams that really work:\n${plan.parts.map((p) => `- ${p.team}, ${p.kind}: ${p.title}`).join("\n") || "- nothing"}\n${plan.dropped.map((d) => `- left out: ${d}`).join("\n")}`);
-    if (plan && mine >= 0) { given = plan.parts[mine]!.text; await page.getByRole("button", { name: "Give it to them" }).nth(plan.parts.slice(0, mine).filter((p) => p.kind === "case").length).click(); await page.getByText(/Given to GodSpeed AI product/).waitFor(); }
+    if (plan && mine >= 0) { given = plan.parts[mine]!.text; const give = page.getByRole("button", { name: "Give it to them" }).nth(plan.parts.slice(0, mine).filter((p) => p.kind === "case").length), from = printed.length;
+      // New work is proved the person's: the code from Horizon's terminal is typed and the button pressed again.
+      await give.click(); await typeCode(from); await give.click(); await page.getByText(/Given to GodSpeed AI product/).waitFor(); }
     else { tell("\nIt gave Product no case, so the case was written by hand."); await approving(() => post("/work", { op: "open", id: org.product!.id, institution: running.product, text: given, facts: { topic: "speed", size: 1 }, done_when: ["One cause is named", "One small change is proposed"] }), "open"); }
   } else await approving(() => post("/work", { op: "open", id: org.product!.id, institution: running.product, text: given, facts: { topic: "speed", size: 1 }, done_when: ["One cause is named", "One small change is proposed"] }), "open");
   const product = async () => (await workOf(org.product!.id)).institutions.find((i) => i.institution.institutionId === running.product)!.cases.at(-1)!;
@@ -470,9 +472,9 @@ try {
     const records = spawnSync("git", ["log", "-5", "--format=%h %s"], { encoding: "utf8" }).stdout.trim().slice(0, 600);
     must(records, "this repository's history could not be read");
     await observe("disk.measured", "disk-g", { used_percent: used, severity: used > 90 ? "high" : "low" });
-    await observe("cost.reported", "cost-g", { used_percent: 45, severity: "low", records });
-    await observe("defect.reported", "defect-1", { topic: "speed", size: 1, records });
-    await observe("claim.made", "claim-1", { topic: "speed", size: 1, records });
+    await observe("cost.reported", "cost-g", { used_percent: 45, severity: "low", ...inFacts("records", records) });
+    await observe("defect.reported", "defect-1", { topic: "speed", size: 1, ...inFacts("records", records) });
+    await observe("claim.made", "claim-1", { topic: "speed", size: 1, ...inFacts("records", records) });
     let missing: string[] = [];
     const state = await until("all four have worked and something waits for Sam", async () => {
       const teams = await Promise.all(four.map(async (n) => ({ name: n, before: before[n]!, cases: await casesOf(n), dutyActive: (await workOf(org[n]!.id)).duties?.some((d) => d.institutionId === running[n] && d.status === "active") ?? false })));

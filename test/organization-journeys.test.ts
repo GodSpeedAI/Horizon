@@ -1,6 +1,6 @@
 /** The pass conditions of the live journeys in scripts/organization-federation.ts. These test the judges, never a model. */
 import { describe, expect, test } from "bun:test";
-import { JOURNEY_C, measuredChange, raisedByTheOther, stillMissing, type TeamAtWork } from "../scripts/organization-journeys.ts";
+import { JOURNEY_C, inFacts, measuredChange, raisedByTheOther, stillMissing, type TeamAtWork } from "../scripts/organization-journeys.ts";
 
 const drawn = (branch: string, verdict: "better" | "not better") => ({ branch, verdict });
 
@@ -73,4 +73,18 @@ test("a step by the person or by another team is not the team at work", () => {
   const team = (substrate: string) => ({ name: "A", dutyActive: true, before: [], cases: [{ caseId: "c", status: "running", steps: [{ substrate, status: "done" }] }] });
   const missing = (substrate: string) => stillMissing({ teams: [team(substrate)], waiting: 1, outside: "x", model: false }).includes("A: no one worked a case opened now");
   expect(["person", "institution", "program"].map(missing)).toEqual([true, true, false]);
+});
+
+describe("what a journey reports to Workbench fits in its facts", () => {
+  test("long records are carried whole, across facts of at most 200 characters", () => {
+    const text = `verify holds at ${Array.from({ length: 60 }, (_, n) => n + 30).join(",")}; release fails at ${"95,".repeat(40)}99`;
+    const facts = inFacts("records", text);
+    expect(Object.keys(facts).slice(0, 2)).toEqual(["records", "records_2"]);
+    expect(Object.values(facts).every((v) => v.length <= 200)).toBe(true);
+    // Nothing is lost and no number is cut in two.
+    expect(Object.values(facts).join("")).toBe(text);
+    expect(Object.values(facts).slice(0, -1).every((v) => /[ ,;]$/.test(v))).toBe(true);
+    expect(inFacts("records", "short")).toEqual({ records: "short" });
+  });
+  test("what each team is told in C fits too", () => expect(Math.max(JOURNEY_C.product.note.length, JOURNEY_C.improvement.note.length)).toBeLessThanOrEqual(200));
 });
