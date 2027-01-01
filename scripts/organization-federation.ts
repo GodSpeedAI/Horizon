@@ -318,9 +318,10 @@ try {
   // JRN-F: a model-backed team is given the records, not the answer; what it proposes is judged by the fixed test.
   let proposed_branch: string | null = null;
   if (MODEL && !LATE) await journey("JRN-F", "JRN-F. A team proposes a change from the records, and the fixed test judges it", async () => {
-    const answers = new Map<string, number[]>();
-    for (const c of await operationsCases()) for (const s of c.steps) if (s.substrate === "person") { const k = `${s.interaction} ${s.verdict ?? s.status}`; answers.set(k, [...(answers.get(k) ?? []), Number(c.facts.used_percent)]); }
-    const records = `Fact used_percent, by step and answer. ${[...answers].map(([k, v]) => `${k} at ${v.sort((x, y) => x - y).join(",")}`).join("; ")}`;
+    // Another team's readings are not in the overview it may look at, so each reading is given with the end of its case's id.
+    const answers = new Map<string, { readonly at: number; readonly in: string }[]>();
+    for (const c of await operationsCases()) for (const s of c.steps) if (s.substrate === "person") { const k = `${s.interaction} ${s.verdict ?? s.status}`; answers.set(k, [...(answers.get(k) ?? []), { at: Number(c.facts.used_percent), in: c.caseId.slice(-6) }]); }
+    const records = `Fact used_percent (end of the case's id), by step and answer. ${[...answers].map(([k, v]) => `${k} at ${v.sort((x, y) => x.at - y.at).map((r) => `${r.at} (${r.in})`).join(", ")}`).join("; ")}`;
     await observe("cost.reported", "cost-records", { used_percent: 60, severity: "low", ...inFacts("records", records) });
     const done = await until("Improvement finishes the case", async () => {
       for (const i of await hq.items()) {
@@ -424,7 +425,19 @@ try {
 
   part("The person settles, in Needs You");
   for (const [who, read, words] of [["Improvement", improving, org.improvement!.title], ["Product", product, org.product!.title]] as const) {
-    await until(`${who} reaches Sam`, async () => { const c = await read(); if (c?.steps.some((s) => s.status === "waiting")) return true; for (const i of await hq.items()) if (i.kind === "stopped") { tell(`- ${i.institution} stopped (“${i.because.slice(0, 160)}”); Sam said to try again.`); await hq.answer(i, "again"); } return false; }, MODEL ? 600_000 : 60_000, 1000);
+    let again = 0;
+    const reached = await until(`${who} reaches Sam`, async () => {
+      if ((await read())?.steps.some((s) => s.status === "waiting")) return "waiting";
+      for (const i of await hq.items()) if (i.kind === "stopped") {
+        // Tried twice more at most: trying until a model happens to pass would prove nothing.
+        if (again === 2) return `stopped three times: ${i.because}`;
+        await hq.answer(i, "again");
+        again++;
+        tell(`- ${i.institution} stopped (“${i.because.slice(0, 160)}”); Sam said to try again.`);
+      }
+      return null;
+    }, MODEL ? 600_000 : 60_000, 1000);
+    must(reached === "waiting", `${who} ${reached}`);
     const caseId = (await read())?.caseId;
     must(caseId, `${who} has no case to answer`);
     const stepItem = await until(`${who}'s step is in Needs You`, async () => (await hq.items()).find((i) => i.kind === "step" && i.caseId === caseId), 60_000, 500);
