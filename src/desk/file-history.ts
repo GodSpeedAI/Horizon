@@ -21,7 +21,7 @@ const MAX_CHANGE_FILES = 20_000;
 
 /**
  * How to take a change back. `content`: put `saved` back at `path`. `created`: take `path` away. `moved`: move `from` back to
- * `path`. `words` says what happened, for the person.
+ * `path`, then put `saved`, if there is one, at `from`. `words` says what happened, for the person.
  */
 export type Change = { readonly rootId: string; readonly path: string; readonly words: string } & (
   | { readonly kind: "content" }
@@ -82,17 +82,23 @@ export async function move(from: string, to: string): Promise<void> {
   });
 }
 
-/** Removes a kept change. A folder that was read-only where it came from is opened first, or it could not be emptied. */
-async function drop(path: string): Promise<void> {
+/** Removes a tree whole. A folder in it that is read-only is opened first, or it could not be emptied. */
+export async function removeTree(path: string): Promise<void> {
   const open = async (at: string): Promise<void> => {
     if (!(await lstat(at)).isDirectory()) return;
     await chmod(at, 0o700);
     for (const name of await readdir(at)) await open(nodePath.join(at, name));
   };
-  // The kept change's own folder is ours; only what was saved inside it carries permissions from elsewhere.
-  await open(nodePath.join(path, "saved")).catch((error: NodeJS.ErrnoException) => {
+  await open(path).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== "ENOENT") throw error;
   });
+  await rm(path, { recursive: true, force: true });
+}
+
+/** Removes a kept change. */
+async function drop(path: string): Promise<void> {
+  // The kept change's own folder is ours; only what was saved inside it carries permissions from elsewhere.
+  await removeTree(nodePath.join(path, "saved"));
   await rm(path, { recursive: true, force: true });
 }
 

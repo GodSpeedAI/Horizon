@@ -175,7 +175,7 @@ import { pairingLine, SERVICE_TERMINAL_WORDS, terminalOutput } from "./desk/pair
 import { desktopConfirm, type DesktopConfirm } from "./desk/desktop-confirm.ts";
 import { fileHistory } from "./desk/file-history.ts";
 import { DESK_PASSKEY_LABEL, personProof, type PersonAsk } from "./desk/person-proof.ts";
-import { openOperatorTerminal, terminalText, type OperatorTerminal } from "./desk/operator-terminal.ts";
+import { openOperatorTerminal, type OperatorTerminal } from "./desk/operator-terminal.ts";
 import { DEFAULT_AGENT_KEY_ID, DEFAULT_AGENT_NAME, ownerOfKey, readRegistry } from "./desk/agent-keys.ts";
 import { artifactWords, decisionWords, disclosureWords, handoffWords, labelWords, panelWords, sendAgainWords, shortId, startWords } from "./desk/confirmation-words.ts";
 import { checkWithdraw, questionFingerprint } from "./capabilities/question-rules.ts";
@@ -2623,7 +2623,7 @@ export async function createApplication(
   const confirmationPlace = (): ConfirmationPlace => (desktopAttached() ? "shell" : operatorTerminal === null ? (ownTerminal ? "attached" : "unread") : operatorTerminal.attached() ? "attached" : "service");
   /** The code on the terminal: null once it was typed for exactly this operation, else what to answer while it waits. */
   const terminalProof = async (ask: PersonAsk): Promise<Response | null> => {
-    const waiting = await confirmationGate(runtime.runtime.store, { tenant: caller.tenant, operator: caller.actor.id, operationId: ask.operationId, params: ask.params, what: desktopAttached() ? ask.what : terminalText(ask.what, 500), now: clock() }, confirmationTerminal());
+    const waiting = await confirmationGate(runtime.runtime.store, { tenant: caller.tenant, operator: caller.actor.id, operationId: ask.operationId, params: ask.params, what: ask.what, now: clock() }, confirmationTerminal());
     return waiting.ok ? null : awaitingDeskConfirmation(waiting, confirmationPlace());
   };
   /** The one place the desk asks whether the person, and not script in the page, is doing this (desk/person-proof.ts). */

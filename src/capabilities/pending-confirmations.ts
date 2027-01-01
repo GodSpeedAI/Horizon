@@ -17,6 +17,7 @@
  */
 import { createHash, createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import type { DurableStore, Json } from "@godspeedai/cognate-events";
+import { terminalText } from "../desk/operator-terminal.ts";
 
 export const PENDING_COLLECTION = "horizon-pending";
 export const PENDING_HEAD_COLLECTION = "horizon-pending-heads";
@@ -174,7 +175,7 @@ export async function summon(
     if (codeSink === null) {
       if (output.ask !== undefined) return output.ask(pendingId, code, input);
       const how = output.instruction?.(pendingId) ?? "Horizon cannot read this terminal";
-      const shown = output.terminal(`Waiting for you: ${input.what}. ${how}. Code: ${code}. It works once, for ${input.operator}, and expires in two minutes.`);
+      const shown = output.terminal(`Waiting for you: ${terminalText(input.what, 500)}. ${how}. Code: ${code}. It works once, for ${input.operator}, and expires in two minutes.`);
       if (shown) output.shown?.(pendingId);
       return shown;
     }

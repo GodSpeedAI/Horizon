@@ -34,6 +34,11 @@ describe("an organization change that is refused", () => {
     answering({ ok: false, message: "nope" });
     expect(await change({ op: "x" })).toEqual({ ok: false, message: "This is hidden while you present." });
   });
+
+  test("the routes answer 403 with no body while presenting", async () => {
+    globalThis.fetch = (async () => new Response(null, { status: 403 })) as unknown as typeof fetch;
+    expect(await change({ op: "x" })).toEqual({ ok: false, message: "This is hidden while you present." });
+  });
 });
 
 describe("enrolling a passkey on the phone control page", () => {

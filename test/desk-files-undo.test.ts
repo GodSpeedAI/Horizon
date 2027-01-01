@@ -236,6 +236,33 @@ describe("what undo has to keep true", () => {
     expect(await text(join(d.dir, "b.md"))).toBe("first");
   });
 
+  test("taking back a restore that replaced something brings that back too", async () => {
+    const d = await bare();
+    const renamed = await d.op({ op: "rename", path: "a.md", destPath: "b.md" });
+    await writeFile(join(d.dir, "a.md"), "newer");
+    const back = await d.restore(renamed.body.undo);
+    expect([back.status, await text(join(d.dir, "a.md")), await there(join(d.dir, "b.md"))]).toEqual([200, "first", false]);
+    const again = await d.restore(back.body.undo);
+    expect([again.status, await text(join(d.dir, "a.md")), await text(join(d.dir, "b.md"))]).toEqual([200, "newer", "first"]);
+    const once = await d.restore(again.body.undo);
+    expect([once.status, await text(join(d.dir, "a.md")), await there(join(d.dir, "b.md"))]).toEqual([200, "first", false]);
+  });
+
+  test("a restore that fails part way where nothing was leaves nothing behind", async () => {
+    const d = await bare();
+    await mkdir(join(d.dir, "f", "locked"), { recursive: true });
+    await writeFile(join(d.dir, "f", "locked", "a"), "readable");
+    await chmod(join(d.dir, "f", "locked"), 0o500);
+    await writeFile(join(d.dir, "f", "z"), "unreadable");
+    const gone = await d.op({ op: "delete", path: "f" });
+    const saved = join(d.store, gone.body.undo, "saved");
+    await chmod(join(saved, "z"), 0o000);
+    cleanups.push(async () => void (await chmod(join(saved, "locked"), 0o700).catch(() => undefined)));
+    const back = await d.restore(gone.body.undo);
+    expect(back.status).toBeGreaterThanOrEqual(400);
+    expect(await there(join(d.dir, "f"))).toBe(false);
+  });
+
   test("a copy that could not be taken back is not made", async () => {
     const d = await bare({ maxChangeBytes: 100 });
     await writeFile(join(d.dir, "big"), "x".repeat(101));

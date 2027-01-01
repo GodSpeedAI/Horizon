@@ -495,7 +495,7 @@ const MUTANTS: readonly Mutant[] = [
     file: "src/capabilities/pending-confirmations.ts",
     testFile: "test/pending-confirmations.test.ts",
     title: "PE-56: the terminal names the exact operation",
-    find: "${input.what}. ",
+    find: "${terminalText(input.what, 500)}. ",
     replace: "an operation. ",
   },
   {

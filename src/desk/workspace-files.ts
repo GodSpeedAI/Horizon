@@ -18,7 +18,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { cp, lstat, mkdir, open, readdir, readFile, realpath, rename, rm, stat } from "node:fs/promises";
 import * as nodePath from "node:path";
-import { CannotKeep, move, type Entry, type FileHistory } from "./file-history.ts";
+import { CannotKeep, move, removeTree, type Entry, type FileHistory } from "./file-history.ts";
 
 export const HORIZON_MAX_LIST_ENTRIES = 500;
 export const HORIZON_MAX_READ_BYTES = 512 * 1024;
@@ -254,11 +254,26 @@ async function takeBack(root: DeskWorkspaceRoot, history: FileHistory, entry: En
     await parentsFor(root.path, target.rel);
     const displaced = (await found(target.abs)) === null ? undefined : await setAside(target.rel, target.abs, `Replaced ${target.rel}`);
     try {
-      const undo = await history.keep({ kind: "moved", rootId: root.id, path: from.rel, from: target.rel, words: `Moved ${from.rel} back to ${target.rel}` }, undefined, [entry.id, ...(displaced === undefined ? [] : [displaced])]);
-      await rename(from.abs, target.abs).catch(async (error: unknown) => {
+      // The undo keeps its own copy of what was moved aside, so taking it back brings that back too.
+      const aside = displaced === undefined ? undefined : history.saved(displaced);
+      const undo = await history.keep(
+        { kind: "moved", rootId: root.id, path: from.rel, from: target.rel, words: `Moved ${from.rel} back to ${target.rel}` },
+        aside === undefined ? undefined : { path: aside, take: (to) => cp(aside, to, { recursive: true }) },
+        [entry.id, ...(displaced === undefined ? [] : [displaced])],
+      );
+      try {
+        await rename(from.abs, target.abs);
+        const replaced = history.saved(entry.id);
+        if ((await found(replaced)) !== null)
+          await cp(replaced, from.abs, { recursive: true, errorOnExist: true, force: false }).catch(async (error: unknown) => {
+            if ((error as NodeJS.ErrnoException).code !== "ERR_FS_CP_EEXIST") await removeTree(from.abs);
+            await rename(target.abs, from.abs);
+            throw error;
+          });
+      } catch (error) {
         await history.discard(undo);
         throw error;
-      });
+      }
       return undo;
     } catch (error) {
       // Put what was moved aside back; its record goes with it.
@@ -280,11 +295,9 @@ async function takeBack(root: DeskWorkspaceRoot, history: FileHistory, entry: En
   try {
     await cp(saved, target.abs, { recursive: true, errorOnExist: true, force: false });
   } catch (error) {
-    // Put what was there back; its record goes with it.
-    if (current !== null) {
-      await rm(target.abs, { recursive: true, force: true });
-      await move(history.saved(undo), target.abs);
-    }
+    // Take the partial copy away, unless something else made what is there, and put what was there back; its record goes with it.
+    if (current !== null || (error as NodeJS.ErrnoException).code !== "ERR_FS_CP_EEXIST") await removeTree(target.abs);
+    if (current !== null) await move(history.saved(undo), target.abs);
     await history.discard(undo);
     throw error;
   }
