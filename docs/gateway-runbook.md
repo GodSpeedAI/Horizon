@@ -46,7 +46,7 @@ Nothing runs privileged commands by itself. The only privileged step is the `sud
 
 | Item | Value |
 | --- | --- |
-| SEA-Forge server 0.9.0 (from the release archive, see `docs/IGNITION.md` step 4) | `$SEA_FORGE_BIN` |
+| SEA-Forge server 0.14.4 (from the release archive, see `docs/IGNITION.md` step 4) | `$SEA_FORGE_BIN` |
 | SEA-Forge sha256 | `dd8631f52214f66a44ee06d6c2dc266d07ded218d874fee8a362bbf0e831b14d` |
 | Bun binary (used as `~/.local/bin/bun`, resolves to the nub path) | `$BUN` |
 | Bun sha256 (Bun 1.4.0) | `33d56b070be6a9e3da0ab013038b43d1645d0534ca811ecdba4472599117eb4b` |
@@ -68,7 +68,7 @@ sudo install -o root -g root -m 0755 "$(readlink -f "$(command -v realitytrace)"
 sha256sum /usr/local/lib/godspeed-horizon/bin/realitytrace
 ```
 
-Use the released `realitytrace 0.6.2` (x86_64 Linux), sha256 `dae7e3aaeadaaac1ab3316b2e7c20c4a93107f90afc951a71a9ea98a334fc80c`. The
+Use the released `realitytrace 0.7.0` (x86_64 Linux), sha256 `b6adde3f766bdf9b18ac13241275e5a25d2a0322f6a19aa78e2e254c9691450e`. The
 installer check reports it as `ok` once present. Upgrading RealityTrace means repeating the install and restarting the runtime.
 
 ## Steps
@@ -77,9 +77,9 @@ Set these once in your login shell. The variables expand before `sudo` runs, so 
 
 ```bash
 export STAGE="$HOME/.cache/godspeed/gateway-stage"
-export SEA_FORGE_BIN="<unpacked sea-forge 0.9.0 archive>/sea-forge-server"
+export SEA_FORGE_BIN="<unpacked sea-forge 0.14.4 archive>/sea-forge-server"
 export BUN="$HOME/.local/bin/bun"
-export RELAY="<path to the checksum-verified sea-forge 0.9.0 CLI>"
+export RELAY="<path to the checksum-verified sea-forge 0.14.4 CLI>"
 ```
 
 1. Stage the bundle, which is unprivileged:
@@ -166,7 +166,7 @@ export RELAY="<path to the checksum-verified sea-forge 0.9.0 CLI>"
 
    The gateway log should include `server listening on /run/godspeed-sea-forge/sea-forge.sock`.
 
-   Check that the installed server is 0.9.0. The server prints no version, and an older one runs normally but does not
+   Check that the installed server is 0.14.4. The server prints no version, and an older one runs normally but does not
    refuse a step marked done on a case that has changed:
 
    ```bash

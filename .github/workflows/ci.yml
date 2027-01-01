@@ -25,10 +25,10 @@ env:
   # No packageManager/.bun-version in the repo; the lockfile and gates were produced with this Bun.
   BUN_VERSION: "1.4.0"
   DOMAINFORGE_VERSION: "0.25.1"
-  REALITYTRACE_VERSION: "0.6.2"
+  REALITYTRACE_VERSION: "0.7.0"
   TEST_SHARDS: 4
-  # The released Cognate-Workbench the joint tests (HUM-1, HUM-7) run against (0.6.4). Move it to record a newer revision.
-  WORKBENCH_REF: cecfc6f5a233bb89ebf1258947961ff0e56f34b4
+  # The released Cognate-Workbench the joint tests (HUM-1, HUM-7) run against (0.7.0). Move it to record a newer revision.
+  WORKBENCH_REF: 84f6a887613193128543acaf430db4723ddb7b5a
 
 jobs:
   changes:
