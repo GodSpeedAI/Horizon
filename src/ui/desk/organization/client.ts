@@ -1,6 +1,7 @@
 import type { WorkView } from "../../../capabilities/organization-work.ts";
 import type { OrganizationView } from "../../../capabilities/organization.ts";
 export type { OrganizationView };
+import { personFetch } from "../client/person-fetch.ts";
 export interface Listed { readonly id: string; readonly title: string; readonly origin: string; readonly synthetic: boolean; readonly approved: string | null; readonly at: string }
 export type Answer<T> = ({ readonly ok: true } & T) | { readonly ok: false; readonly message: string };
 const LOST = "Horizon did not answer. Nothing you see here was lost; press the button again.";
@@ -13,7 +14,7 @@ async function answer<T>(send: Promise<Response>): Promise<Answer<T>> {
   } catch { return { ok: false, message: LOST }; }
 }
 export const ask = <T,>(query = ""): Promise<Answer<T>> => answer(fetch(`/desk/organization${query}`, { cache: "no-store" }));
-export const change = (body: Record<string, unknown>, place = ""): Promise<Answer<{ organization: OrganizationView }>> => answer(fetch(`/desk/organization${place}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
+export const change = (body: Record<string, unknown>, place = ""): Promise<Answer<{ organization: OrganizationView }>> => answer(personFetch(`/desk/organization${place}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
 
 /** The most Horizon takes in one question to the workshop's agent. */
 const ASK_BYTES = 64 * 1024;

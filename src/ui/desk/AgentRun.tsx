@@ -1,6 +1,7 @@
 /** @jsxImportSource react */
 /** What the agent given a step is doing, and what it says, marked as its own account. */
 import { TAB_ID } from "./tab.ts";
+import { personFetch } from "./client/person-fetch.ts";
 import { useState, type ReactNode } from "react";
 
 import type { AgentRunView } from "./agent-run.ts";
@@ -12,7 +13,7 @@ function Again({ again }: { readonly again: NonNullable<AgentRunView["again"]> }
   const call = async (confirm?: string): Promise<void> => {
     setBusy(true);
     try {
-      const response = await fetch("/desk/handoff/again", {
+      const response = await personFetch("/desk/handoff/again", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ case_id: again.caseId, step_id: again.planItemId, tab: TAB_ID, ...(confirm === undefined ? {} : { preview_id: confirm }) }),

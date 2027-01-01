@@ -172,6 +172,7 @@ import {
 } from "./capabilities/remote-decide-records.ts";
 import { AUTHORITY_DECISION_INTERFACE, interfacePublicationStatus } from "./contracts/identity/interface-status.ts";
 import { pairingLine, SERVICE_TERMINAL_WORDS, terminalOutput } from "./desk/pairing.ts";
+import { DESK_PASSKEY_LABEL, personProof, type PersonAsk } from "./desk/person-proof.ts";
 import { openOperatorTerminal, terminalText, type OperatorTerminal } from "./desk/operator-terminal.ts";
 import { DEFAULT_AGENT_KEY_ID, DEFAULT_AGENT_NAME, ownerOfKey, readRegistry } from "./desk/agent-keys.ts";
 import { checkWithdraw, questionFingerprint } from "./capabilities/question-rules.ts";
@@ -2528,7 +2529,7 @@ export async function createApplication(
     if (card === undefined || (response.status === 400 && !response.ok)) return response;
     const done = (await response.clone().json().catch(() => null)) as { ok?: boolean; code?: string; message?: string; receipt?: string | null } | null;
     // Waiting for the code is not a decision yet, so it leaves no row that reads like a refused one.
-    if (done?.code === "awaiting_local_confirmation") return response;
+    if (done?.code === "awaiting_local_confirmation" || done?.code === "passkey_required") return response;
     const verb = sent.choice === "hold" ? "Held" : sent.choice === "release" ? "Released" : card.organization !== undefined ? `Answered "${(card.organization.choices.find((c) => `option:${c.id}` === sent.choice) ?? card.organization.choices[sent.choice === "reject" ? 1 : 0])?.label ?? ""}"` : sent.choice === "reject" ? "Rejected" : card.kind === "human_step" ? "Marked done" : "Accepted";
     const human = /^human:([^:]+):(.+)$/.exec(card.id);
     const recorded = await logRow({ source: "you", kind: "decision", words: `${verb}: ${card.title}`, outcome: done?.message ?? "", status: done?.ok === true ? "done" : "refused", refs: { ...(human ? { case_id: human[1]!, step_id: human[2]! } : {}), ...(typeof done?.receipt === "string" ? { intent_id: done.receipt } : {}) } });
@@ -2549,6 +2550,13 @@ export async function createApplication(
     return { terminal: attached.terminal, instruction: () => "Type the code here to confirm", shown: (id) => void shownOnTerminal.add(id), readable: (id) => shownOnTerminal.has(id) };
   };
   const confirmationPlace = (): ConfirmationPlace => (operatorTerminal === null ? (ownTerminal ? "attached" : "unread") : operatorTerminal.attached() ? "attached" : "service");
+  /** The code on the terminal: null once it was typed for exactly this operation, else what to answer while it waits. */
+  const terminalProof = async (ask: PersonAsk): Promise<Response | null> => {
+    const waiting = await confirmationGate(runtime.runtime.store, { tenant: caller.tenant, operator: caller.actor.id, operationId: ask.operationId, params: ask.params, what: ask.what, now: clock() }, confirmationTerminal());
+    return waiting.ok ? null : awaitingDeskConfirmation(waiting, confirmationPlace());
+  };
+  /** The one place the desk asks whether the person, and not script in the page, is doing this (desk/person-proof.ts). */
+  const requirePerson = personProof({ store: runtime.runtime.store, tenant: caller.tenant, operator: caller.actor.id, identity, identityTenant, desktopOperator: mappedActors.desktopOperator, now: () => clock(), terminal: terminalProof });
   /** A code typed on the attached terminal confirms the one waiting operation it belongs to. */
   async function confirmTyped(code: string): Promise<string> {
     for (const pendingId of shownOnTerminal) {
@@ -2601,11 +2609,8 @@ export async function createApplication(
     const failed = (status: number, outcome: string, message: string, details: string | null = null): DecideEffectResult => ({ kind: "failed", status, outcome, message, details });
 
     if (input.operation === "lesson.decide") {
-      if (input.source === "desk") {
-        // Stage 0B: a lesson decision is a reserved person change; it waits for the local terminal.
-        const lessonWaiting = await confirmationGate(store, { tenant: caller.tenant, operator: caller.actor.id, operationId: "lesson.decide", params: { lesson_id: card.id, choice }, now }, confirmationTerminal());
-        if (!lessonWaiting.ok) return { kind: "awaiting_confirmation", waiting: lessonWaiting };
-      } else {
+      // A desk decision was proved to be the person's before this runs (requirePerson in deskDecideCore).
+      if (input.source === "device") {
         // The phone's UV proof already confirmed this pending record; consuming it here is the
         // one compare-and-swap that lets the effect run, and a second execution cannot pass it.
         const consumed = input.pendingId !== undefined && (await applyConfirmed(store, input.pendingId, now, "device decide consumed its user-verified pending record"));
@@ -2660,11 +2665,6 @@ export async function createApplication(
       if (fresh.value.digest === null || fresh.value.digest.ref !== pinned.ref || fresh.value.digest.expected_digest !== pinned.expected_digest) {
         return failed(409, "preview_out_of_date", outOfDate);
       }
-    }
-    if (input.source === "desk") {
-      // The code confirms this step, this version of the case, this reason and the condition it rests on. If any of them changes, a new code is needed.
-      const waiting = await confirmationGate(store, { tenant: caller.tenant, operator: caller.actor.id, operationId: "case.task.complete", params: { card_id: card.id, choice, preview_code: card.preview.code, records: card.preview.records, reason, ...(input.condition === undefined ? {} : { because: input.condition.because as Json }) }, what: terminalText(`mark done: "${card.title}" (step ${itemId} of case ${caseId}) with the reason "${reason}"`, 500), now: clock() }, confirmationTerminal());
-      if (!waiting.ok) return { kind: "awaiting_confirmation", waiting };
     }
     if (input.source === "device" && !reconcile) {
       const consumed = input.pendingId !== undefined && (await applyConfirmed(store, input.pendingId, now, "device decide consumed its user-verified pending record"));
@@ -3004,6 +3004,26 @@ export async function createApplication(
     }
     if (card.blocked !== null) return fail(409, "blocked", card.blocked);
 
+    // A proposal rests on a condition the person looked at. It is asked for again each time, also between the code and the decision.
+    const condition = body.because === undefined ? undefined : { because: body.because, holds: () => conditionHolds(boardPorts(), body.because, card.id) };
+    if (condition !== undefined && (operation !== "case.task.complete" || !(await condition.holds()))) {
+      await audit("refused_condition_changed");
+      return fail(409, "condition_changed", CONDITION_CHANGED);
+    }
+    // Accept and reject are the person's alone. The proof covers the card, the choice and what was shown.
+    const step = /^human:([^:]+):(.+)$/.exec(card.id);
+    const unproved = await requirePerson(request, {
+      operationId: operation,
+      params: { card_id: card.id, choice: option === null ? choice : `option:${option}`, preview_code: previewCode, shown: card.preview.records, records: sentRecords, reason, because: body.because ?? null },
+      what: terminalText(
+        operation === "case.task.complete" && step !== null
+          ? `mark done: "${card.title}" (step ${step[2]} of case ${step[1]}) with the reason "${reason}"`
+          : `${option === null ? choice : (card.organization?.choices.find((c) => c.id === option)?.label ?? option)}: "${card.title}" (${card.id})`,
+        500,
+      ),
+    });
+    if (unproved !== null) return unproved;
+
     if (operation === "approval.approve" || operation === "approval.reject") {
       const approvalId = card.id.slice("approval:".length);
       let failure: unknown = null;
@@ -3029,12 +3049,6 @@ export async function createApplication(
       return Response.json({ ok: confirmed.ok, ...(confirmed.ok ? {} : { outcome: "unconfirmed" }), message: confirmed.message, receipt: intentId }, { headers: { "cache-control": "no-store" } });
     }
 
-    // A proposal rests on a condition the person looked at. It is asked for again each time, also between the code and the decision.
-    const condition = body.because === undefined ? undefined : { because: body.because, holds: () => conditionHolds(boardPorts(), body.because, card.id) };
-    if (condition !== undefined && (operation !== "case.task.complete" || !(await condition.holds()))) {
-      await audit("refused_condition_changed");
-      return fail(409, "condition_changed", CONDITION_CHANGED);
-    }
     if (operation === "lesson.decide" || operation === "case.task.complete") {
       // The shared decide executor (#141 S4): the desk consumes the terminal-code confirmation
       // inside it; the phone path consumes its UV-confirmed pending record there instead.
@@ -3051,11 +3065,6 @@ export async function createApplication(
       if (answered === undefined || pinned === undefined) return fail(400, "unreadable", "That is not one of the choices. Nothing was done.");
       // What the person looked at goes with the answer; without it nothing is sent.
       if (!sameRecords) return fail(409, "preview_out_of_date", outOfDate);
-      // These let a standing responsibility do more on its own, so they wait for the terminal, as starting one does.
-      if (answered.id === "more" || answered.id === "renew" || answered.id === "raise") {
-        const waiting = await confirmationGate(store, { tenant: caller.tenant, operator: caller.actor.id, operationId: "horizon.organization.answer", params: { card_id: card.id, choice: answered.id, records: card.preview.records, reason }, what: terminalText(`answer "${answered.label}" to: ${card.title}`, 500), now: clock() }, confirmationTerminal());
-        if (!waiting.ok) return awaitingDeskConfirmation(waiting, confirmationPlace());
-      }
       try {
         await answerMatter(organizationPorts(), organizationWorkshop(), { item: pinned.ref, choice: answered.id, digest: pinned.expected_digest, note: reason });
       } catch (error) {
@@ -3951,6 +3960,8 @@ export async function createApplication(
     if (!sameSet(previewed, waiting.map((w) => w.plan_item_id))) return Response.json({ ok: false, message: "The case changed after you looked. Look again, then start." }, { status: 409, headers });
     // The id names this set of waiting steps: a later, different set is a different request.
     const digest = createHash("sha256").update(waiting.map((w) => w.plan_item_id).sort().join("\n")).digest("hex").slice(0, 12);
+    const unproved = await requirePerson(request, { operationId: "run.start", params: { case_id: caseId, also_starts: [...previewed].sort() }, what: terminalText(`start the ${waiting.length} waiting steps of case ${caseId}`) });
+    if (unproved !== null) return unproved;
     const result = await startCase(caseId, `advance:start:${caseId}:${digest}`);
     keeperCaseCache = null;
     return Response.json(result.ok ? { ok: true, message: "Started. The waiting steps are under way." } : { ok: false, message: `It did not start: ${result.words}` }, { status: result.ok ? 200 : 502, headers });
@@ -4092,6 +4103,13 @@ export async function createApplication(
     if (shown?.again === undefined || shown.draftId !== draftId || shown.caseId !== step.caseId || shown.again.planItemId !== step.planItemId) {
       return say(409, "That preview is gone or was for another step. Nothing was sent. Look again.");
     }
+    // Sending again is a send: the person proves it for this preview and this step, before the preview is claimed.
+    const unproved = await requirePerson(request, {
+      operationId: "handoff.send",
+      params: { again: shown.again.kind, case_id: step.caseId, step_id: step.planItemId, preview_id: previewId, text: textDigest(sent.text) },
+      what: terminalText(`${shown.again.kind === "resend" ? "send again" : "try again"}: "${sent.text}" (step ${step.planItemId} of case ${step.caseId})`, 500),
+    });
+    if (unproved !== null) return unproved;
     // Pressed again after being acted on: the same request goes out, and Workbench answers it with what it did the first time.
     if (shown.shown !== undefined) {
       if (before === undefined) return say(409, "Workbench did not answer, so what you looked at could not be checked. Nothing was sent.");
@@ -4157,6 +4175,11 @@ export async function createApplication(
     handoffTurns.set(draftId, ended);
     void ended.then(() => handoffTurns.get(draftId) === ended && handoffTurns.delete(draftId));
     const response = await turn;
+    // Waiting for the person's proof is not a send or a refusal yet, so it leaves no row.
+    if (phase === "send" && response.status >= 400) {
+      const code = ((await response.clone().json().catch(() => null)) as { code?: unknown } | null)?.code;
+      if (code === "awaiting_local_confirmation" || code === "passkey_required") return response;
+    }
     // An agent may leave at most 20 suggestions waiting on one case; asking again about the same draft changes the same row.
     if (page && phase === "preview" && response.ok) {
       const made = (await response.clone().json().catch(() => null)) as Record<string, any> | null;
@@ -4312,6 +4335,18 @@ export async function createApplication(
       const gate = await frozenGate(store, caller.tenant, "handoff.send", { route: "POST /desk/handoff" }, caller.actor.id);
       if (gate.state === "unavailable") return fail(503, "unavailable", gate.message);
       if (gate.state === "refused") return fail(403, "refused", refusalWords(gate.refusal));
+    }
+    // Before anything is claimed or added: the person, not the page, sends this preview of these words to this case.
+    {
+      const unproved = await requirePerson(request, {
+        operationId: "handoff.send",
+        params: {
+          draft_id: draftId, case_id: target.case_id, text, review: reviewAsked ? reviewStepId : null, plan_precondition: pre as Record<string, unknown>,
+          also_starts: alsoStarts.map((st) => st.step_id).sort(), assign: wantsAgent, preview_id: typeof body.preview_id === "string" ? body.preview_id : null,
+        },
+        what: terminalText(`send to case "${caseTitleNow}"${wantsAgent ? " and give it to an agent" : ""}${alsoStarts.length === 0 ? "" : ` (also starts ${alsoStarts.length} waiting)`}: "${text}"`, 500),
+      });
+      if (unproved !== null) return unproved;
     }
     const pin = `${(pre as { ref: string }).ref} ${(pre as { expected_digest: string }).expected_digest}`;
     const versionOf = (digest: { readonly ref: string; readonly expected_digest: string } | null): string | null => (digest === null ? null : `${digest.ref} ${digest.expected_digest}`);
@@ -4564,25 +4599,45 @@ export async function createApplication(
     return Response.json({ ticket, options }, { headers: { "cache-control": "no-store" } });
   }
 
-  /** The desk passkey enrolment finish: verify the registration, enrol it for the desktop operator, and record its operator role in the ledger. */
+  /** Verified registrations waiting for the code on the terminal, by ticket. The challenge is already spent. */
+  const deskRegistrations = new Map<string, { readonly registration: ReturnType<typeof verifyRegistration>; readonly expiresAt: number }>();
+
+  /**
+   * The desk passkey enrolment finish: verify the registration, enrol it for the desktop operator, and record its operator role in the
+   * ledger. Enrolling a passkey decides who can confirm everything else, and page script can make its own key pair, so it always waits
+   * for the code on the terminal, whatever passkeys exist. The code covers exactly this credential and public key.
+   */
   async function deskPasskeyFinish(request: Request, deskOrigin: string): Promise<Response> {
     const body = (await request.json().catch(() => null)) as { ticket?: unknown; credential?: unknown } | null;
-    const challenge = deskPasskeyChallenges.take(body?.ticket, "register", clock().getTime());
-    if (challenge === null) {
-      return Response.json({ ok: false, message: "The passkey request has expired. Try enrolling again." }, { status: 410, headers: { "cache-control": "no-store" } });
+    const now = clock().getTime();
+    for (const [key, held] of deskRegistrations) if (now >= held.expiresAt) deskRegistrations.delete(key);
+    const ticket = typeof body?.ticket === "string" ? body.ticket : "";
+    let registration = deskRegistrations.get(ticket)?.registration;
+    if (registration === undefined) {
+      const challenge = deskPasskeyChallenges.take(body?.ticket, "register", now);
+      if (challenge === null) {
+        return Response.json({ ok: false, message: "The passkey request has expired. Try enrolling again." }, { status: 410, headers: { "cache-control": "no-store" } });
+      }
+      try {
+        registration = verifyRegistration(body?.credential as Parameters<typeof verifyRegistration>[0], { challenge, origin: deskOrigin, rpId: "localhost" });
+      } catch (error) {
+        const message = error instanceof WebAuthnError ? error.message : "The passkey could not be registered.";
+        return Response.json({ ok: false, message }, { status: 400, headers: { "cache-control": "no-store" } });
+      }
+      deskRegistrations.set(ticket, { registration, expiresAt: now + 5 * 60_000 });
     }
-    let registration: ReturnType<typeof verifyRegistration>;
-    try {
-      registration = verifyRegistration(body?.credential as Parameters<typeof verifyRegistration>[0], { challenge, origin: deskOrigin, rpId: "localhost" });
-    } catch (error) {
-      const message = error instanceof WebAuthnError ? error.message : "The passkey could not be registered.";
-      return Response.json({ ok: false, message }, { status: 400, headers: { "cache-control": "no-store" } });
-    }
+    const waiting = await terminalProof({
+      operationId: "operator.passkey.enroll",
+      params: { credential_id: registration.credentialId, public_key: registration.publicKey },
+      what: `add a NEW passkey that can approve and send as you (id ${registration.credentialId.slice(0, 12)}). Type the code only if you are enrolling one now`,
+    });
+    if (waiting !== null) return waiting;
+    deskRegistrations.delete(ticket);
     try {
       const enrolled = await identity.enrolDevice({
         tenant: identityTenant,
         operatorId: mappedActors.desktopOperator,
-        label: "Operator passkey (desk)",
+        label: DESK_PASSKEY_LABEL,
         registration,
       });
       const at = clock().toISOString();
@@ -4591,7 +4646,7 @@ export async function createApplication(
         credential_id: registration.credentialId,
         public_key: registration.publicKey,
         sign_count: registration.signCount,
-        label: "Operator passkey (desk)",
+        label: DESK_PASSKEY_LABEL,
         generation: remote.pairing.generation,
         tenant: caller.tenant,
         operator: mappedActors.desktopOperator,
@@ -4684,15 +4739,18 @@ export async function createApplication(
   // ---- Organizations: documents, their model, what the records show, and arrangements being tried. ----
   const organizationCompiler = options.organizationCompiler ?? domainforgeCompiler();
   const organizationWorkshop = () => options.workshop?.() ?? workshopAccess(loaded.config.workshop, caller, clock());
-  const organizationPorts = (): OrganizationPorts => ({
+  /** `request` is the change being made. Without one (a read) nothing can be proved with a passkey, so the terminal is asked. */
+  const organizationPorts = (request?: Request): OrganizationPorts => ({
     store: runtime.runtime.store,
     who: deskWho,
     now: clock,
     compiler: organizationCompiler,
     // What an organization declares about itself is a person's to approve, so it waits for the code on the terminal.
     confirm: async (operationId, params) => {
-      const waiting = await confirmationGate(runtime.runtime.store, { ...deskWho, operationId, params, now: clock() }, confirmationTerminal());
-      return waiting.ok ? null : { message: confirmationWords(waiting.code === "awaiting_local_confirmation" ? waiting.pending_id : null, confirmationPlace()) };
+      const ask: PersonAsk = { operationId, params, what: terminalText(`${operationId.replace("horizon.organization.", "organization: ")} ${JSON.stringify(params)}`, 500) };
+      const unproved = await (request === undefined ? terminalProof(ask) : requirePerson(request, ask));
+      if (unproved !== null) throw new NeedsPerson(unproved);
+      return null;
     },
   });
 
@@ -4710,6 +4768,7 @@ export async function createApplication(
     try {
       return Response.json(await asShown({ ok: true, ...(await act(body)) }), { headers });
     } catch (error) {
+      if (error instanceof NeedsPerson) return error.response;
       if (error instanceof NoteRefused) return Response.json({ ok: false, message: error.message }, { status: 400, headers });
       return Response.json({ ok: false, message: "Horizon could not finish this. Press the button again: what was already saved is not saved twice." }, { status: 500, headers });
     }
@@ -4957,7 +5016,8 @@ export async function createApplication(
               operation: record.operation,
               node_id: record.node_id,
               frame_id: record.frame_id,
-            }, "human");
+              // A machine transport is an agent's, never the person's. No request can raise its own role.
+            }, transport === "mcp" ? "agent" : "human");
             return outcome.ok
               ? Response.json({ ok: true, intent: outcome.bound, committed: outcome.result })
               : Response.json({ ok: false, code: outcome.code, message: outcome.message }, { status: 409 });
@@ -5064,7 +5124,7 @@ export async function createApplication(
           }
           if (url.pathname === "/desk/organization" && request.method === "POST") {
             if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
-            return unlessPresenting(deskJson(request, async (body) => ({ organization: await changeOrganization(organizationPorts(), body) })));
+            return unlessPresenting(deskJson(request, async (body) => ({ organization: await changeOrganization(organizationPorts(request), body) })));
           }
           // The approved organization at work in Workbench: who holds which role, and the cases it carries.
           if (url.pathname === "/desk/organization/work" && request.method === "GET") {
@@ -5081,7 +5141,7 @@ export async function createApplication(
           }
           if (url.pathname === "/desk/organization/work" && request.method === "POST") {
             if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
-            return unlessPresenting(deskJson(request, (body) => changeWork(organizationPorts(), organizationWorkshop(), body)));
+            return unlessPresenting(deskJson(request, (body) => changeWork(organizationPorts(request), organizationWorkshop(), body)));
           }
           if (url.pathname === "/desk/organization/overview" && request.method === "GET") {
             if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
@@ -5090,7 +5150,7 @@ export async function createApplication(
           // Every team at once: which could do what the person wants, and teams on other machines.
           if (url.pathname === "/desk/organization/together" && request.method === "POST") {
             if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
-            return unlessPresenting(deskJson(request, async (body) => ({ ...(await changeTogether(organizationPorts(), organizationWorkshop(), body)) })));
+            return unlessPresenting(deskJson(request, async (body) => ({ ...(await changeTogether(organizationPorts(request), organizationWorkshop(), body)) })));
           }
           if (url.pathname === "/desk/claims" && request.method === "GET") {
             if (page !== null || await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) return new Response(null, { status: 403 });
@@ -5180,6 +5240,12 @@ export async function createApplication(
             });
           }
           if (url.pathname === "/desk/disclosure/send" && request.method === "POST") {
+            // Sending private items to a model is the person's to authorize, for exactly what the preview listed.
+            const asked = (await request.clone().json().catch(() => null)) as Record<string, unknown> | null;
+            if (asked !== null && typeof asked === "object") {
+              const unproved = await requirePerson(request, { operationId: "disclosure.send", params: asked, what: terminalText(`send the previewed items to the model ${String(asked.model)} (${String(asked.provider_id)}), question: "${String(asked.question ?? "")}"`, 500) });
+              if (unproved !== null) return unproved;
+            }
             return deskJson(request, async (body) => {
               if (await presentingOn(runtime.runtime.store, caller.tenant, caller.actor.id)) {
                 throw new NoteRefused("You are presenting, so model disclosure is paused. Stop presenting, then try again.");
@@ -5609,6 +5675,13 @@ function confirmationWords(pending: string | null, place: ConfirmationPlace): st
     return "Horizon has no terminal attached yet, so nothing was changed. Run horizon-terminal on the machine Horizon runs on, then press the button again.";
   }
   return "Confirm this on the Horizon terminal (return to your already-running horizon-terminal window, or the terminal where Horizon was started; starting a new horizon-terminal replaces it and requires pressing the button again): type the code it shows. Then press the button again. Nothing was changed yet.";
+}
+
+/** A change waiting for the person's proof: carries the answer to send back through code that only knows how to refuse. */
+class NeedsPerson extends Error {
+  constructor(readonly response: Response) {
+    super("waiting for the person's proof");
+  }
 }
 
 /** A `return` field is a query string for our own compare page, never a URL: no open redirect. */

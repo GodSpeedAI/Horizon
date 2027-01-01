@@ -42,7 +42,13 @@ export async function changeCells(ports: OrganizationPorts, access: Access, inpu
       const { code } = await call<{ readonly code: string }>(access, "cell.invite", { institutionId: body.team, name: body.name, url: body.url, workspaceId: body.folder, limits: { open: body.open, perDay: body.per_day }, expiresAt: new Date(ports.now().getTime() + body.days * 86_400_000).toISOString() }, true);
       return { cells: await view(ports, access), code };
     }
-    case "join": await call(access, "cell.join", { code: body.code, name: body.name }, true); break;
+    case "join": {
+      // Joining lets another team send this one work.
+      const wait = await ports.confirm("horizon.organization.join", { code: body.code, name: body.name });
+      if (wait) throw new NoteRefused(wait.message);
+      await call(access, "cell.join", { code: body.code, name: body.name }, true);
+      break;
+    }
     case "withdraw": await call(access, "cell.withdraw", { id: body.cell }, true); break;
   }
   return { cells: await view(ports, access) };

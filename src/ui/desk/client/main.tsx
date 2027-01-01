@@ -3,6 +3,7 @@
  * Browser entry. It polls `/desk/state.json` every 2000 ms and hands the result to the reducer, which (rule 2) lets an
  * outside update change only the numbers, list ends and inspector. Drafts and pins are kept in this browser only.
  */
+import { personFetch } from "./person-fetch.ts";
 import { TAB_ID } from "../tab.ts";
 import { caseAsked } from "../case-link.ts";
 import { useCallback, useEffect, useReducer, useRef, useState, type FormEvent } from "react";
@@ -444,7 +445,7 @@ function App() {
     },
     decide: async (input) => {
       try {
-        const response = await fetch("/desk/decide", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) });
+        const response = await personFetch("/desk/decide", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) });
         const body = (await response.json().catch(() => ({}))) as { ok?: boolean; message?: string; details?: string; recorded?: boolean; recorded_words?: string };
         rev.current = "";
         void poll();
@@ -466,7 +467,7 @@ function App() {
     },
     startCase: async (caseId, previewed) => {
       try {
-        const response = await fetch("/desk/start", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ case_id: caseId, also_starts: previewed }) });
+        const response = await personFetch("/desk/start", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ case_id: caseId, also_starts: previewed }) });
         const body = (await response.json().catch(() => ({}))) as { ok?: boolean; message?: string };
         void loadWork();
         return { ok: response.ok && body.ok === true, message: body.message ?? (response.ok ? "Started." : "It did not start.") };
@@ -570,7 +571,7 @@ function App() {
       },
       send: async (input) => {
         try {
-          const response = await fetch("/desk/handoff", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...input, tab: TAB_ID }) });
+          const response = await personFetch("/desk/handoff", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...input, tab: TAB_ID }) });
           const body = (await response.json().catch(() => ({}))) as { ok?: boolean; message?: string; details?: string; outcome?: string; draft_id?: string; recorded?: boolean; recorded_words?: string };
           rev.current = "";
           void poll();

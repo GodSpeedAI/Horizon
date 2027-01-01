@@ -297,6 +297,12 @@ export async function changeWork(ports: OrganizationPorts, access: Access, input
   const work = await readWork(ports, access, body.id), now = work.institutions.find((i) => i.institution.institutionId === body.institution);
   if (!now) throw new NoteRefused(access.kind === "ready" ? "This organization has no such working copy in Workbench." : access.words);
   const which = { institutionId: body.institution };
+  // A person's own decision on a step, new work for the agents, and anything that lets them act: each is proved the person's first.
+  // Pausing, ending and retiring only stop things, and proposing only drafts.
+  if (body.op === "decide" || body.op === "open" || body.op === "advance" || body.op === "rebind" || (body.op === "manage_duty" && body.action === "resume")) {
+    const wait = await ports.confirm(`horizon.organization.${body.op}`, { organization: body.id, institution: body.institution, request: JSON.stringify(body) });
+    if (wait) throw new NoteRefused(wait.message);
+  }
   const ownDuty = (id: string): Duty => {
     const duty = work.duties?.find((d) => d.mandateId === id && d.institutionId === body.institution);
     if (!duty) throw new NoteRefused("This working copy has no such standing responsibility. Nothing was changed.");

@@ -296,6 +296,8 @@ export async function gate(
   for (const row of candidates) {
     const descriptor = row.value as unknown as PendingDescriptor;
     if (descriptor.operator !== input.operator) continue;
+    // Confirmed by a passkey proof, never by a code: it is not a code anyone is waiting to type.
+    if (descriptor.confirmation_digest === PROOF_CONFIRMATION) continue;
     if (input.now.getTime() > Date.parse(descriptor.expires_at)) continue;
     const head = await headOf(store, descriptor.pending_id);
     if (head === null) continue;
