@@ -23,6 +23,7 @@ import { resolveDomainforgeBin } from "../src/adapters/domainforge-cli.ts";
 import { horizonDocument, writeConfig } from "../test/support/config.ts";
 import { binary } from "../test/support/desk-browser.ts";
 import { buildDesk } from "./build-desk.ts";
+import { JOURNEY_C, measuredChange, raisedByTheOther, stillMissing } from "./organization-journeys.ts";
 
 const option = (name: string): string | undefined => { const n = process.argv.indexOf(`--${name}`); return n < 0 ? undefined : process.argv[n + 1]; };
 const [checkout] = process.argv.slice(2);
@@ -223,6 +224,10 @@ try {
     await approving(() => post("/work", { op: "activate", id: o.id, institution: now.institution.institutionId, digest: now.institution.digest }), `start ${name}`);
     return (running[name] = now.institution.institutionId);
   };
+  const rebind = async (name: string, role: string, holder: Any): Promise<void> => {
+    const now = (await workOf(org[name]!.id)).institutions.find((i) => i.institution.institutionId === running[name])!;
+    await approving(() => post("/work", { op: "rebind", id: org[name]!.id, institution: running[name], expected_revision: now.institution.revision, binding: { role, reason: "", ...holder } }), `rebind ${role}`);
+  };
   for (const name of ["operations", "improvement", "product", "research"]) await approveModel(name);
   tell(`${Object.values(org).map((o) => `- ${o.title}: ${o.approved!.institution.interactions.length} steps, \`${o.approved!.institution.world_ref}\``).join("\n")}\n\nEach was approved with a code typed in Horizon's own terminal.`);
 
@@ -333,7 +338,7 @@ try {
   let ops = org.operations!;
   ops = org.operations = (await taken(post("/work", { op: "improve", id: ops.id, institution: running.operations, expected_rev: ops.rev }), "improve")).organization!;
   // The team's own proposal is the one adopted and measured when it passed.
-  const found = (proposed_branch && ops.improvements!.find((i) => i.branch === proposed_branch)) || ops.improvements!.at(-1)!;
+  const { found, by } = measuredChange(proposed_branch, ops.improvements!);
   must(found.plan && found.verdict === "better" && found.branch, `no better arrangement was found: ${found.words} (${found.verdict})`);
   const branch = ops.branches.find((b) => b.id === found.branch)!, held = found.evaluation!.held_out;
   await page.reload(); await page.locator(".desk").waitFor(); await page.locator('[data-view="organization"]').click();
@@ -350,8 +355,8 @@ try {
   // The ten refused readings must still reach Sam; only the computed change is known to spare exactly the others.
   must(first.asked === 40 && second.asked >= 10 && (proposed_branch !== null || second.asked === 10), `every reading should reach Sam before, and the ten severe ones after: ${first.asked}, ${second.asked}`);
   must(second.asked < first.asked, `the person was asked as often as before: ${first.asked}, then ${second.asked}`);
-  Object.assign(result, { improvement: { noticed: found.words, condition: found.plan.finding.condition, held_out: held, asked_before: first.asked, asked_after: second.asked, went_on_before: first.went_on, went_on_after: second.went_on, ms_before: first.ms, ms_after: second.ms, cases_each: 40, limits: found.limits } });
-  tell(`Horizon noticed: “${found.words}” It drew the change from ${found.plan.split.found.length} cases and tested it on ${held.cases} others: ${held.person_steps} requests to a person before, ${held.still_asked} with it, ${held.missed_stops} of ${held.stops} refusals missed. Sam adopted it as version ${ops.approved!.version} with a code.\n\nThe same 40 invented measurements, before and after: Sam was asked **${first.asked}** times, then **${second.asked}**. Each time two refusals in a row had paused the responsibility, Sam also said to go on (${first.went_on} times, then ${second.went_on}). Every refusal was still asked for.`);
+  Object.assign(result, { improvement: { proposed_by: by, noticed: found.words, condition: found.plan.finding.condition, held_out: held, asked_before: first.asked, asked_after: second.asked, went_on_before: first.went_on, went_on_after: second.went_on, ms_before: first.ms, ms_after: second.ms, cases_each: 40, limits: found.limits } });
+  tell(`${by === "model" ? "The team proposed" : "Horizon noticed"}: “${found.words}” It drew the change from ${found.plan.split.found.length} cases and tested it on ${held.cases} others: ${held.person_steps} requests to a person before, ${held.still_asked} with it, ${held.missed_stops} of ${held.stops} refusals missed. Sam adopted it as version ${ops.approved!.version} with a code.\n\nThe same 40 invented measurements, before and after: Sam was asked **${first.asked}** times, then **${second.asked}**. Each time two refusals in a row had paused the responsibility, Sam also said to go on (${first.went_on} times, then ${second.went_on}). Every refusal was still asked for.`);
 
   // Experts see the case and nothing else of this computer, so what is known has to be said. From scripts/standing-scale.ts in Workbench, 2026-12-27.
   const MEASURED = "This is all that was measured; give it to whoever looks into it: to look for due work, Workbench takes 0.6 ms and 8 reads with 30 teams, 17 ms and 56 reads with 300, and 104 ms and 542 reads with 3,000. Reading Needs You takes 1 to 7 ms at every size. Nobody has timed the page itself.";
@@ -424,45 +429,58 @@ try {
   tell(`The old code does not bring it back: “${again.message}”`);
   const outside = no.note;
 
+  // The other machine withdrew its permission above, so Product's first step needs a holder here before it can work again.
+  await rebind("product", "ResearchPartner", MODEL ? expert("Pia", "Look at the organization before you answer.") : facts("topic"));
   if (MODEL) {
     await journey("JRN-C", "JRN-C. Two teams find what they have in common without being told", async () => {
-      // Neither is bound to the other, and neither direction names the other or what they share.
-      const terms = (name: string, owner: string, title: string, direction: string, type: string) =>
-        duty(name, title, measureOf(name), owner, direction, heard(type), ["What was found is written down", "What else it touches is said"], { open: 1, perDay: 6, tokens: 4_000_000 }, [], true);
-      await terms("product", "ProductSteward", "Keep pages quick to open", "Find what makes a page slow and propose one small change. Look at the organization before you answer.", "page.slow");
-      await terms("improvement", "Founder", "Keep what is written to the record small", "Find what writes more than anybody reads and propose one small change. Look at the organization before you answer.", "record.grew");
-      const before = JSON.stringify([((await hq.go("change.list")).changes ?? []), (await hq.items()).filter((i) => i.kind === "conflict")]);
-      const note = "Opening the organization page records every read of every team before it answers.";
-      await observe("page.slow", "slow-1", { note });
-      await observe("record.grew", "grew-1", { note });
-      const pair = [["product", "improvement"], ["improvement", "product"]] as const;
-      const found = await until("one team raises the other's matter", async () => {
-        const raised = [...(((await hq.go("change.list")).changes ?? []) as Any[]), ...(await hq.items()).filter((i) => i.kind === "conflict")] as Any[];
-        return raised.find((r) => !before.includes(JSON.stringify(r.id)) && pair.some(([from, other]) => (r.by?.institution ?? r.institutionId) === running[from] && [running[other]!, org[other]!.title].some((x) => JSON.stringify(r).includes(x))));
-      }, 1_800_000, 5000);
-      result.found_together = found;
-      return `Raised without being told: ${JSON.stringify(found).slice(0, 600)}`;
+      // Neither is bound to the other, and what each is told names neither the other nor what they share.
+      const { product, improvement } = JOURNEY_C;
+      const standing = (name: "product" | "improvement", owner: string, serves: Any) =>
+        duty(name, JOURNEY_C[name].title, serves, owner, JOURNEY_C[name].direction, heard(JOURNEY_C[name].event), ["What was found is written down", "What else it touches is said"], { open: 1, perDay: 6, tokens: 4_000_000 }, [], true);
+      const everything = async (): Promise<{ id: string; by?: { institution?: string }; institutionId?: string }[]> => [...(((await hq.go("change.list")) as Any).changes ?? []), ...(await hq.items()).filter((i) => i.kind === "conflict")];
+      const before = (await everything()).map((r) => r.id);
+      const started: [string, string][] = [];
+      try {
+        started.push(["product", await standing("product", "ProductSteward", measureOf("product"))]);
+        // Improvement already looks after its measure, so this one serves a step of its own.
+        started.push(["improvement", await standing("improvement", "Founder", { kind: "step", name: org.improvement!.approved!.institution.interactions[0]!.id })]);
+        await observe(product.event, "slow-1", { note: product.note });
+        await observe(improvement.event, "grew-1", { note: improvement.note });
+        const teams = { product: { id: running.product!, title: org.product!.title }, improvement: { id: running.improvement!, title: org.improvement!.title } };
+        const found = await until("one team raises the other's matter", async () => raisedByTheOther(await everything(), before, teams), 1_800_000, 5000);
+        result.found_together = found;
+        return `Raised without being told: ${JSON.stringify(found).slice(0, 600)}`;
+      } finally {
+        // Ended, so that the four responsibilities of G are not refused as looking after the same thing.
+        for (const [name, id] of started) await taken(post("/work", { op: "manage_duty", id: org[name]!.id, institution: running[name], duty: id, action: "end" }), `end ${name}`);
+      }
     });
   }
 
   await journey("JRN-G", "JRN-G. Four standing responsibilities together under one person", async () => {
     await put("research", { ResearchAnalyst: MODEL ? expert("Ada") : facts("topic"), Skeptic: MODEL ? expert("Bram") : { substrate: "program", participant: "facts.compare", instructions: "size >= 0" }, ResearchSteward: person() });
+    // Operations measured with a fixed program until now. With a model, each of the four teams is model-backed.
+    if (MODEL) await rebind("operations", "OperationsAnalyst", expert("Otto", "State the measured value from the case in one sentence."));
     await duty("product", "Keep the desk usable", measureOf("product"), "ProductSteward", "Look into each reported defect and propose one fix.", heard("defect.reported"), ["One cause is named"], { open: 1, perDay: 6, tokens: 4_000_000 });
     await duty("research", "Keep claims checked", measureOf("research"), "ResearchSteward", "Test each reported claim and say what would refute it.", heard("claim.made"), ["The claim and its weakest point are written down"], { open: 1, perDay: 6, tokens: 4_000_000 });
-    await observe("defect.reported", "defect-1", { topic: "speed", size: 1 });
-    await observe("claim.made", "claim-1", { topic: "speed", size: 1 });
     const four = ["operations", "improvement", "product", "research"] as const;
+    const casesOf = async (n: string): Promise<WorkingInstitution["cases"]> => (await workOf(org[n]!.id)).institutions.find((i) => i.institution.institutionId === running[n])?.cases ?? [];
+    const before = Object.fromEntries(await Promise.all(four.map(async (n) => [n, (await casesOf(n)).map((c) => c.caseId)] as const)));
+    // GodSpeed's own records: the last changes made to this repository.
+    const records = spawnSync("git", ["log", "-5", "--format=%h %s"], { encoding: "utf8" }).stdout.trim().slice(0, 600);
+    must(records, "this repository's history could not be read");
+    await observe("disk.measured", "disk-g", { used_percent: used, severity: used > 90 ? "high" : "low" });
+    await observe("cost.reported", "cost-g", { used_percent: 45, severity: "low", records });
+    await observe("defect.reported", "defect-1", { topic: "speed", size: 1, records });
+    await observe("claim.made", "claim-1", { topic: "speed", size: 1, records });
+    let missing: string[] = [];
     const state = await until("all four have worked and something waits for Sam", async () => {
-      const teams = await Promise.all(four.map(async (n) => ({ n, work: await workOf(org[n]!.id) })));
-      const active = teams.filter((t) => t.work.duties?.some((d) => d.institutionId === running[t.n] && d.status === "active" && d.episodes.length > 0));
-      const cases = teams.flatMap((t) => t.work.institutions.find((i) => i.institution.institutionId === running[t.n])?.cases ?? []);
+      const teams = await Promise.all(four.map(async (n) => ({ name: n, before: before[n]!, cases: await casesOf(n), dutyActive: (await workOf(org[n]!.id)).duties?.some((d) => d.institutionId === running[n] && d.status === "active") ?? false })));
       const waiting = await hq.items();
-      return active.length === 4 && waiting.length > 0 ? { cases, waiting } : null;
-    }, MODEL ? 1_800_000 : 120_000, 2000);
-    must(state.cases.some((c) => c.steps.some((s) => s.substrate === "institution" && s.status === "done")), "no matter crossed teams");
-    must(state.cases.some((c) => c.status === "done" && !c.steps.some((s) => s.substrate === "person" && s.status === "done")), "nothing was settled without the person");
-    must(outside, "no act outside authority was refused");
-    return `Four responsibilities were active. ${state.waiting.length} matters wait for Sam. Outside authority: “${outside}”`;
+      missing = stillMissing({ teams, waiting: waiting.length, outside, model: Boolean(MODEL) });
+      return missing.length === 0 ? { waiting } : null;
+    }, MODEL ? 1_800_000 : 120_000, 2000).catch((error: unknown) => { throw new Error(`${error instanceof Error ? error.message : String(error)}; still missing: ${missing.join("; ")}`); });
+    return `Four responsibilities were active and each worked a new case. ${state.waiting.length} matters wait for Sam. Outside authority: “${outside}”`;
   });
   }
   await visit("organization"); await page.getByRole("button", { name: /GodSpeed AI operations/ }).first().click(); await page.getByRole("tab", { name: "At work" }).click(); await page.waitForTimeout(800); await picture("6-at-work");

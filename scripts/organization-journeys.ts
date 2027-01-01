@@ -1,0 +1,51 @@
+/** What the live journeys in organization-federation.ts have to show. Kept apart from the script so it can be tested. */
+
+/** The change the journey adopts and measures, and whose it was. Only a proposal that passed is the model's. */
+export function measuredChange<T extends { readonly branch?: string | null | undefined; readonly verdict?: string | null | undefined }>(proposed: string | null, improvements: readonly T[]): { readonly found: T; readonly by: "model" | "computed" } {
+  const theirs = proposed === null ? undefined : improvements.find((i) => i.branch === proposed && i.verdict === "better");
+  return theirs ? { found: theirs, by: "model" } : { found: improvements.at(-1)!, by: "computed" };
+}
+
+export interface TeamAtWork {
+  readonly name: string; readonly dutyActive: boolean;
+  /** The cases it already had when the journey began; none of them counts. */
+  readonly before: readonly string[];
+  readonly cases: readonly { readonly caseId: string; readonly status: string; readonly steps: readonly { readonly substrate: string; readonly status: string }[] }[];
+}
+/** JRN-G: what has not yet been shown. Empty means all of it has. With a model, "worked" means a model did a step. */
+export function stillMissing(seen: { readonly teams: readonly TeamAtWork[]; readonly waiting: number; readonly outside: string; readonly model: boolean }): string[] {
+  const missing: string[] = [], now = seen.teams.map((t) => ({ ...t, cases: t.cases.filter((c) => !t.before.includes(c.caseId)) })), all = now.flatMap((t) => t.cases);
+  if (now.length < 4) missing.push("four standing duties");
+  for (const t of now) {
+    if (!t.dutyActive) missing.push(`${t.name}: no active duty`);
+    if (!t.cases.some((c) => c.steps.some((s) => s.status === "done" && (seen.model ? s.substrate === "expert" : s.substrate !== "person" && s.substrate !== "institution")))) missing.push(`${t.name}: no ${seen.model ? "model" : "one"} worked a case opened now`);
+  }
+  if (!all.some((c) => c.steps.some((s) => s.substrate === "institution" && s.status === "done"))) missing.push("no matter crossed teams");
+  if (!all.some((c) => c.status === "done" && !c.steps.some((s) => s.substrate === "person" && s.status === "done"))) missing.push("nothing was settled without the person");
+  if (seen.waiting === 0) missing.push("nothing needs the person");
+  if (!seen.outside) missing.push("no act outside authority was refused");
+  return missing;
+}
+
+/** JRN-C: each team is told only what it would see itself. What the two have in common is for them to find. */
+export const JOURNEY_C = {
+  product: {
+    title: "Keep pages quick to open", direction: "Find what makes a page slow and propose one small change. Look at the organization before you answer.", event: "page.slow",
+    note: "Opening the organization page takes two seconds with thirty teams. The time goes before the first byte, in one call made once for every team.",
+  },
+  improvement: {
+    title: "Keep what is stored small", direction: "Find what is kept and never read, and propose one small change. Look at the organization before you answer.", event: "record.grew",
+    note: "The record grew by nine thousand organization.read entries today. Nobody reads them. One is written for each team while a request is answered.",
+  },
+} as const;
+
+/** `name` on its own, not as part of a longer name. */
+const names = (text: string, name: string): boolean => new RegExp(`(?<![\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`).test(text);
+
+/** The first new matter one of the two raised that names the other; `before` are the ids that were already there. */
+export function raisedByTheOther<T extends { readonly id: string; readonly by?: { readonly institution?: string } | undefined; readonly institutionId?: string | undefined }>(
+  raised: readonly T[], before: readonly string[], teams: Readonly<Record<"product" | "improvement", { readonly id: string; readonly title: string }>>,
+): T | undefined {
+  const pairs = [[teams.product, teams.improvement], [teams.improvement, teams.product]] as const;
+  return raised.find((r) => !before.includes(r.id) && pairs.some(([from, other]) => (r.by?.institution ?? r.institutionId) === from.id && [other.id, other.title].some((x) => names(JSON.stringify(r), x))));
+}

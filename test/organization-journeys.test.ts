@@ -1,0 +1,76 @@
+/** The pass conditions of the live journeys in scripts/organization-federation.ts. These test the judges, never a model. */
+import { describe, expect, test } from "bun:test";
+import { JOURNEY_C, measuredChange, raisedByTheOther, stillMissing, type TeamAtWork } from "../scripts/organization-journeys.ts";
+
+const drawn = (branch: string, verdict: "better" | "not better") => ({ branch, verdict });
+
+describe("JRN-F: which change is measured, and whose it was", () => {
+  test("the model's proposal is the one measured when it passed, even if the desk drew another later", () => {
+    expect(measuredChange("b-model", [drawn("b-model", "better"), drawn("b-desk", "better")])).toEqual({ found: drawn("b-model", "better"), by: "model" });
+  });
+  test("with no passing proposal the desk's own change is measured and is never called the model's", () => {
+    expect(measuredChange(null, [drawn("b-model", "not better"), drawn("b-desk", "better")])).toEqual({ found: drawn("b-desk", "better"), by: "computed" });
+  });
+});
+
+describe("JRN-G: four standing duties under one person", () => {
+  const step = (substrate: string, status = "done") => ({ substrate, status });
+  const team = (name: string, cases: TeamAtWork["cases"]): TeamAtWork => ({ name, dutyActive: true, before: ["old"], cases });
+  const good: TeamAtWork[] = [
+    team("operations", [{ caseId: "o", status: "done", steps: [step("expert")] }]),
+    team("improvement", [{ caseId: "i", status: "open", steps: [step("institution"), step("expert")] }]),
+    team("product", [{ caseId: "p", status: "open", steps: [step("expert")] }]),
+    team("research", [{ caseId: "r", status: "open", steps: [step("expert"), step("person", "waiting")] }]),
+  ];
+  const seen = { teams: good, waiting: 1, outside: "refused", model: true };
+
+  test("all shown: nothing is missing", () => expect(stillMissing(seen)).toEqual([]));
+  test("each condition is required", () => {
+    const but = (n: number, change: Partial<TeamAtWork>) => stillMissing({ ...seen, teams: good.map((t, k) => (k === n ? { ...t, ...change } : t)) });
+    expect(stillMissing({ ...seen, teams: good.slice(0, 3) })).toContain("four standing duties");
+    expect(but(3, { dutyActive: false })).toContain("research: no active duty");
+    // A case from before the journey does not count, and neither does one no model worked.
+    expect(but(2, { before: ["p"] })).toContain("product: no model worked a case opened now");
+    expect(but(2, { cases: [{ caseId: "p", status: "open", steps: [step("program")] }] })).toContain("product: no model worked a case opened now");
+    expect(but(1, { cases: [{ caseId: "i", status: "open", steps: [step("expert")] }] })).toContain("no matter crossed teams");
+    expect(but(0, { cases: [{ caseId: "o", status: "done", steps: [step("expert"), step("person")] }] })).toContain("nothing was settled without the person");
+    expect(stillMissing({ ...seen, waiting: 0 })).toContain("nothing needs the person");
+    expect(stillMissing({ ...seen, outside: "" })).toContain("no act outside authority was refused");
+  });
+});
+
+describe("JRN-C: a dependency nobody told the teams about", () => {
+  const { product, improvement } = JOURNEY_C;
+  test("neither team is given the other's concern or name", () => {
+    expect(`${product.title} ${product.direction} ${product.note}`).not.toMatch(/record|entr(y|ies)|written|improvement/i);
+    expect(`${improvement.title} ${improvement.direction} ${improvement.note}`).not.toMatch(/page|slow|quick|open(s|ing)?\b|product/i);
+  });
+  test("it counts only when one team raises something new that names the other", () => {
+    const teams = { product: { id: "i-p", title: "GodSpeed AI product" }, improvement: { id: "i-i", title: "GodSpeed AI improvement" } };
+    const raised = { id: "c-2", by: { institution: "i-p" }, why: "This meets the work of i-i" };
+    expect(raisedByTheOther([raised], [], teams)).toEqual(raised);
+    expect(raisedByTheOther([raised], ["c-2"], teams)).toBeUndefined();
+    expect(raisedByTheOther([{ id: "c-3", institutionId: "i-i", title: "GodSpeed AI product writes it" }], [], teams)).toBeDefined();
+    expect(raisedByTheOther([{ id: "c-4", by: { institution: "i-p" }, why: "only my own matter, i-p" }], [], teams)).toBeUndefined();
+    expect(raisedByTheOther([{ id: "c-5", by: { institution: "i-x" }, why: "i-p i-i" }], [], teams)).toBeUndefined();
+  });
+});
+
+test("a team's own longer id does not count as naming the other", () => {
+  const teams = { product: { id: "inst-ab", title: "Product" }, improvement: { id: "inst-abc", title: "Improvement" } };
+  const own = { id: "m1", institutionId: "inst-abc", text: "ours" };
+  expect(raisedByTheOther([own], [], teams)).toBeUndefined();
+  const named = { id: "m2", institutionId: "inst-abc", text: "ask inst-ab" };
+  expect(raisedByTheOther([own, named], [], teams)).toBe(named);
+});
+
+test("a model's proposal that was measured and did not pass is not the change that is adopted", () => {
+  const theirs = { branch: "b1", verdict: "not better" }, computed = { branch: "b2", verdict: "better" };
+  expect(measuredChange("b1", [theirs, computed])).toEqual({ found: computed, by: "computed" });
+});
+
+test("a step by the person or by another team is not the team at work", () => {
+  const team = (substrate: string) => ({ name: "A", dutyActive: true, before: [], cases: [{ caseId: "c", status: "running", steps: [{ substrate, status: "done" }] }] });
+  const missing = (substrate: string) => stillMissing({ teams: [team(substrate)], waiting: 1, outside: "x", model: false }).includes("A: no one worked a case opened now");
+  expect(["person", "institution", "program"].map(missing)).toEqual([true, true, false]);
+});
