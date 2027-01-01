@@ -49,3 +49,19 @@ export function raisedByTheOther<T extends { readonly id: string; readonly by?: 
   const pairs = [[teams.product, teams.improvement], [teams.improvement, teams.product]] as const;
   return raised.find((r) => !before.includes(r.id) && pairs.some(([from, other]) => (r.by?.institution ?? r.institutionId) === from.id && [other.id, other.title].some((x) => names(JSON.stringify(r), x))));
 }
+
+/** Workbench takes at most 200 characters in one fact. A longer report goes whole, in `name`, `name_2` and so on. */
+export function inFacts(name: string, text: string): Record<string, string> {
+  const parts: string[] = [];
+  for (let rest = text; rest;) {
+    const head = rest.slice(0, 200), cut = rest.length <= 200 ? head.length : Math.max(head.lastIndexOf(" "), head.lastIndexOf(","), head.lastIndexOf(";")) + 1 || head.length;
+    parts.push(rest.slice(0, cut));
+    rest = rest.slice(cut);
+  }
+  return Object.fromEntries(parts.map((part, n) => [n === 0 ? name : `${name}_${n + 1}`, part]));
+}
+
+/** The newest case that was given this fact: how a journey finds the one its own event opened. */
+export function caseTold<T extends { readonly facts: Readonly<Record<string, unknown>> }>(cases: readonly T[], fact: string): T | undefined {
+  return cases.filter((c) => Object.hasOwn(c.facts, fact)).at(-1);
+}

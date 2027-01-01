@@ -77,17 +77,17 @@ Choose GitHub.com and HTTPS, then follow the prompts.
 
 ## Step 4. Install SEA-Forge (the authority)
 
-Horizon needs SEA-Forge 0.9.0 or later. An older one ignores which version of a case you were looking at, so it could mark a step done on a case that changed after you looked.
+Horizon needs SEA-Forge 0.9.0 or later; these steps install 0.14.4, which it is tested with. An older one ignores which version of a case you were looking at, so it could mark a step done on a case that changed after you looked.
 
 Download the release and its checksums into an empty directory, verify them, and install both binaries:
 
 ```bash
 mkdir -p ~/.local/bin /tmp/sea-forge-release && cd /tmp/sea-forge-release
-gh release download v0.9.0 --repo GodSpeedAI/SEA-Forge \
+gh release download v0.14.4 --repo GodSpeedAI/SEA-Forge \
   -p 'sea-forge-*-x86_64-unknown-linux-gnu.tar.gz' -p SHA256SUMS
 sha256sum --ignore-missing -c SHA256SUMS
-tar -xzf sea-forge-0.9.0-x86_64-unknown-linux-gnu.tar.gz
-install -m 755 sea-forge-0.9.0-x86_64-unknown-linux-gnu/sea-forge* ~/.local/bin/
+tar -xzf sea-forge-0.14.4-x86_64-unknown-linux-gnu.tar.gz
+install -m 755 sea-forge-0.14.4-x86_64-unknown-linux-gnu/sea-forge* ~/.local/bin/
 cd ~
 ```
 
@@ -97,7 +97,7 @@ The release also carries a signed build provenance attestation. Verify it with `
 
 ```bash
 (cd /tmp/sea-forge-release && sha256sum --ignore-missing -c SHA256SUMS)   # ...tar.gz: OK
-sea-forge --version                              # sea-forge 0.9.0
+sea-forge --version                              # sea-forge 0.14.4
 command -v sea-forge-server                      # ~/.local/bin/sea-forge-server
 ```
 
@@ -107,15 +107,15 @@ If `command -v` prints nothing, add `~/.local/bin` to your PATH (`export PATH="$
 
 ```bash
 mkdir -p /tmp/realitytrace-release && cd /tmp/realitytrace-release
-gh release download realitytrace-v0.6.2 --repo GodSpeedAI/RealityTrace \
+gh release download realitytrace-v0.7.0 --repo GodSpeedAI/RealityTrace \
   -p 'realitytrace-*-x86_64-unknown-linux-gnu.tar.gz' -p SHA256SUMS
 sha256sum --ignore-missing -c SHA256SUMS
-tar -xzf realitytrace-0.6.2-x86_64-unknown-linux-gnu.tar.gz
-install -m 755 realitytrace-0.6.2-x86_64-unknown-linux-gnu/realitytrace ~/.local/bin/
+tar -xzf realitytrace-0.7.0-x86_64-unknown-linux-gnu.tar.gz
+install -m 755 realitytrace-0.7.0-x86_64-unknown-linux-gnu/realitytrace ~/.local/bin/
 cd ~
 ```
 
-**Check:** `realitytrace --version` prints `realitytrace 0.6.2`.
+**Check:** `realitytrace --version` prints `realitytrace 0.7.0`.
 
 ## Step 6. Get Horizon and its dependencies
 
