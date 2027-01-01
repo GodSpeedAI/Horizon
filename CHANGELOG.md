@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.10.0](https://github.com/GodSpeedAI/Horizon/compare/horizon-v0.9.4...horizon-v0.10.0) (2027-01-01)
+
+
+### Features
+
+* **organization:** close Horizon gaps in journeys C/F/G, the model view, simulation and proofs ([#179](https://github.com/GodSpeedAI/Horizon/issues/179)) ([7717216](https://github.com/GodSpeedAI/Horizon/commit/7717216dae46dd7ff870f6fffc67a0ff6ba0aa1f))
+* **organization:** four teams at work, and journeys say whose change was measured ([#180](https://github.com/GodSpeedAI/Horizon/issues/180)) ([b5ec04a](https://github.com/GodSpeedAI/Horizon/commit/b5ec04a1fe094aeb504843433f55f069681bd032))
+
+
+### Bug Fixes
+
+* **desk:** opening a page before pairing leads to where the code is entered ([#183](https://github.com/GodSpeedAI/Horizon/issues/183)) ([36f1dd1](https://github.com/GodSpeedAI/Horizon/commit/36f1dd1f72b31f69314e35545d20d01d87ab5786))
+* **desk:** require proof of a person for hand offs, decisions and authorizations ([#176](https://github.com/GodSpeedAI/Horizon/issues/176)) ([2c9d4c0](https://github.com/GodSpeedAI/Horizon/commit/2c9d4c0a3503136743fc5847e0fd808bf04e5c05))
+* **organization:** show how each fact is known; proofs for the closure ([#182](https://github.com/GodSpeedAI/Horizon/issues/182)) ([5a610f6](https://github.com/GodSpeedAI/Horizon/commit/5a610f6dd202375347175dc0b8028feb54ef3860))
+
 ## [0.9.4](https://github.com/GodSpeedAI/Horizon/compare/horizon-v0.9.3...horizon-v0.9.4) (2026-12-31)
 
 
