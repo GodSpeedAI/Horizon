@@ -77,7 +77,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - uses: GodSpeedAI/SEA-Forge/.github/actions/release-guard@14de3cc8a2d1f3cf835227e64ad91bef5460ec2d
+      - uses: GodSpeedAI/SEA-Forge/.github/actions/release-guard@27d0d5d2e2415d53f083ef0d9466a7980d9ad938
 
       # The published sea_forge.authority_decision interface (#190) is verified against SEA-Forge source at the
       # pinned commit in contracts/identity/v1/external-interfaces.json. Keep this ref in step with pinned_commit.
