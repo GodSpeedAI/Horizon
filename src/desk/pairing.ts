@@ -21,6 +21,8 @@ export const WRONG_CODE_WORDS = "That code does not match. Check the terminal an
 export const LOCKED_WORDS = "Too many tries. Wait a minute and try again.";
 export const SPENT_CODE_WORDS = "That pairing code has expired or was already used. To get a new one, restart Horizon, or run horizon-terminal again if it runs as a service.";
 export const PAIR_FIRST_WORDS = "Pair this browser first.";
+/** Somebody opens a page in a browser, as against a script or a program reading it. */
+export const opensPage = (request: Request): boolean => request.method === "GET" && request.headers.get("sec-fetch-dest") === "document";
 export const NOT_PAIRED_WORDS = "This browser is not paired with the desk, so nothing was changed. Enter the pairing code from the terminal.";
 
 export type PairOutcome =
