@@ -250,6 +250,7 @@ jobs:
           --reporter=junit --reporter-outfile="$RUNNER_TEMP/junit-joint.xml"
 
       - name: Write pass lines, and require that nothing was skipped
+        if: always()
         run: |
           set -euo pipefail
           just evidence-lines "$RUNNER_TEMP/evidence" "$RUNNER_TEMP/junit-joint.xml"
