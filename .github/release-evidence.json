@@ -1,0 +1,20 @@
+{
+  "about": "The checks that must have succeeded on a commit before automation merges or publishes it (GodSpeedAI/SEA-Forge, .github/actions/verified-commit). Read from main only.",
+  "owner": "SPRIME01",
+  "merge": {
+    "ci.yml": [
+      "verify (just verify, build:desk, typecheck)"
+    ],
+    "security.yml": [
+      "gitleaks"
+    ]
+  },
+  "publish": {
+    "ci.yml": [
+      "verify (just verify, build:desk, typecheck)"
+    ],
+    "security.yml": [
+      "gitleaks"
+    ]
+  }
+}

@@ -93,6 +93,8 @@ Fail closed for unknown/denied authority, stale frame, missing hard affordabilit
 
 ## 11. Git and change policy
 
+**Merging and publishing need evidence.** Automation merges a pull request or publishes a commit only after GodSpeedAI/SEA-Forge's `verified-commit` said yes about that exact commit. The checks that count are in `.github/release-evidence.json`. Put its `evidence` job before any new job that can publish; `release-guard` in CI refuses one without it. To merge: `python3 -I <SEA-Forge>/.github/actions/verified-commit/evidence.py merge --repo <owner>/<repo> --pr <n>`, and merge only on exit 0. "No check failed" is not evidence. Only the owner overrides.
+
 Keep work scoped to a dependency-ready task. Avoid unrelated refactors, silent framework changes and breaking frozen signatures. Prefer reviewable focused commits/PRs and document donor attribution. Do not force-push or silently promote an alternate world. Report exact hashes and test outputs. The latest status snapshot belongs in `.agents/CURRENT_STATUS.jsonl` (append-only `---` plus JSON object) and `.agents/CURRENT_STATUS.md` (single mirror), following `.agents/AGENTS.md`.
 
 ## 12. Task completion and handoff
