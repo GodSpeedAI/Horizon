@@ -143,6 +143,17 @@ describe("the desktop confirmation channel", () => {
     expect(announced.length).toBe(1);
   });
 
+  test("what is asked is said with names: a disclosure and a run label", async () => {
+    await attach();
+    const first = await call("/desk/disclosure/send", { disclosure_id: "d1", mode: "ask", case_ref: `case:${CASE}`, note_ids: ["n1", "n2"], question: "What changed?", provider_id: "anthropic", model: "claude", base_url_origin: "https://api.example", confirmation_digest: "x", confirmed_at: "2026-12-31T10:00:00.000Z" });
+    expect(first.body.code).toBe("awaiting_local_confirmation");
+    expect(announced[0]!.text).toBe('Send 2 notes from the case "T" to the model claude (anthropic, at https://api.example), with the question "What changed?"');
+    await answer(first.body.pending_id, false);
+    const label = await fetch(`${app.base}/desk/label`, { method: "POST", redirect: "manual", body: new URLSearchParams({ session: "session-0123456789abcdef", event: "e1", record_seq: "3", verdict: "wrong", first_failure: "it guessed" }) });
+    expect(label.status).toBeLessThan(500);
+    expect(announced[1]!.text).toBe('Mark record 3 of a recorded agent run as "wrong", first failure "it guessed" (run 89abcdef)');
+  });
+
   test("one dialog at a time; cancel ends that ask, and an answer for another id does nothing", async () => {
     await attach();
     const first = (await enrolment()).body;

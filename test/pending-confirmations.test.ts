@@ -61,7 +61,7 @@ const codeIn = (lines: readonly string[]): string => {
 };
 
 const NOW = new Date("2026-11-11T12:00:00Z");
-const base = { tenant: "t1", operator: "op_alice", operationId: "workspace.label", params: { session: "s1", verdict: "pass" } };
+const base = { tenant: "t1", operator: "op_alice", operationId: "workspace.label", params: { session: "s1", verdict: "pass" }, what: "workspace.label: mark a run as pass" };
 
 describe("a reserved operation waits for a local confirmation", () => {
   test("PE-53: a reserved operation without a confirmation writes nothing and answers that it is waiting", async () => {

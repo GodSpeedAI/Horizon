@@ -16,6 +16,7 @@ import { readByRules } from "../domain/organization/rules-reader.ts";
 import { pascalOf, seaOf, translationMap } from "../domain/organization/sea.ts";
 import { compare, simulate, ScenarioRefused, type Compared, type Scenario, type SimulationResult } from "../domain/organization/simulate.ts";
 import { searchStructure, type StructureResult } from "../domain/organization/structure.ts";
+import { shortId } from "../desk/confirmation-words.ts";
 import { NoteRefused } from "./notes.ts";
 
 export const ORGANIZATION_COLLECTION = "horizon-organizations";
@@ -46,8 +47,8 @@ export interface OrganizationView extends Omit<Stored, "documents" | "branches" 
 }
 export interface OrganizationPorts {
   readonly store: DurableStore; readonly who: { readonly tenant: string; readonly operator: string }; readonly now: () => Date; readonly compiler: OrganizationCompiler;
-  /** Null when the person confirmed at their terminal; else what to show while that is awaited. */
-  readonly confirm: (operation: string, params: Record<string, string>) => Promise<{ readonly message: string } | null>;
+  /** Null when the person confirmed; else what to show while that is awaited. `what` is the change in the person's words. */
+  readonly confirm: (operation: string, params: Record<string, string>, what: string) => Promise<{ readonly message: string } | null>;
 }
 export class ConfirmationAwaited extends NoteRefused {}
 
@@ -186,7 +187,7 @@ export async function changeOrganization(ports: OrganizationPorts, input: unknow
   const { version, value: o } = await load(ports, body.id);
   if (o.rev !== body.expected_rev) throw new NoteRefused(CHANGED);
   const keep = async (change: Partial<Stored>): Promise<OrganizationView> => { const next = { ...o, ...change, rev: o.rev + 1, at: when }; await save(ports, version, next); return view(ports, next); };
-  const confirmed = async (operation: string, params: Record<string, string>): Promise<void> => { const waiting = await ports.confirm(operation, params); if (waiting) throw new ConfirmationAwaited(waiting.message); };
+  const confirmed = async (operation: string, params: Record<string, string>, what: string): Promise<void> => { const waiting = await ports.confirm(operation, params, what); if (waiting) throw new ConfirmationAwaited(waiting.message); };
   const approve = (made: Pick<Approved, "sea" | "institution" | "event_map">, from: string): Partial<Stored> => ({
     approved: { ...made, version: (o.approved?.version ?? 0) + 1, by, at: when, from },
     earlier: o.approved ? [...o.earlier, { ...o.approved, world_ref: o.approved.institution.world_ref }] : o.earlier,
@@ -212,7 +213,7 @@ export async function changeOrganization(ports: OrganizationPorts, input: unknow
     const asked = draft.questions.filter((q) => q.blocks && !q.ruled).map((q) => q.words), left = asked.length ? asked : draft.compiled.institution.gaps.filter((g) => g.blocks).map((g) => g.meaning);
     if (left.length) throw new NoteRefused(`Not yet: ${left[0]}${left.length > 1 ? ` And ${left.length - 1} more to settle.` : ""}`);
     if (draft.compiled.institution.world_ref !== body.world_ref) throw new NoteRefused("The model changed since you looked at it. Look again, then approve.");
-    await confirmed("horizon.organization.approve", { organization: o.id, world_ref: body.world_ref });
+    await confirmed("horizon.organization.approve", { organization: o.id, world_ref: body.world_ref }, `Approve version ${(o.approved?.version ?? 0) + 1} of the organization "${o.title}" as what it declares about itself (model ${shortId(body.world_ref)})`);
     return keep(approve({ sea: draft.sea, institution: draft.compiled.institution, event_map: draft.compiled.event_map }, "documents"));
   }
   if (!o.approved) throw new NoteRefused("Approve the organization first. There is nothing yet to compare with.");
@@ -247,7 +248,7 @@ export async function changeOrganization(ports: OrganizationPorts, input: unknow
     // The stored verdict is not taken on trust: it is read again from the fixed test and its figures.
     if (tested?.plan && verdictOf(tested.plan, tested.evaluation!) !== "better" && body.anyway !== true)
       throw new NoteRefused(`The test of this alternative did not show it is better: ${verdictOf(tested.plan, tested.evaluation!)}. Nothing was adopted. You can still adopt it if you say so.`);
-    await confirmed("horizon.organization.adopt", { organization: o.id, world_ref: body.world_ref });
+    await confirmed("horizon.organization.adopt", { organization: o.id, world_ref: body.world_ref }, `Adopt "${b.title}" as version ${base.version + 1} of the organization "${o.title}", replacing version ${base.version} (model ${shortId(body.world_ref)})`);
     return keep({ ...approve({ sea: b.sea, institution: b.institution, event_map: b.event_map }, b.title), branches: o.branches.filter((x) => x.id !== b.id) });
   }
   if (body.op === "observe") {

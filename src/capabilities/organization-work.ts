@@ -297,10 +297,26 @@ export async function changeWork(ports: OrganizationPorts, access: Access, input
   const work = await readWork(ports, access, body.id), now = work.institutions.find((i) => i.institution.institutionId === body.institution);
   if (!now) throw new NoteRefused(access.kind === "ready" ? "This organization has no such working copy in Workbench." : access.words);
   const which = { institutionId: body.institution };
+  // What is asked of the person is said with the names they know, never the ids the request carries.
+  const title = `"${now.institution.title}"`;
+  const short = (words = ""): string => (words.length > 120 ? `${words.slice(0, 117)}...` : words);
+  const caseName = (id: string): string => `"${short(now.cases.find((c) => c.caseId === id)?.text ?? id)}"`;
+  const withFacts = (given: Readonly<Record<string, unknown>>): string => { const said = Object.entries(given).map(([k, v]) => `${k}: ${String(v)}`).join(", "); return said === "" ? "" : `, with ${said}`; };
+  const holderName = (h: { readonly substrate: string; readonly participant: string }): string => (h.substrate === "institution" ? `the team "${work.teams?.find((t) => t.id === h.participant)?.title ?? h.participant}"` : h.participant || "nobody");
+  const asks = (): string => {
+    switch (body.op) {
+      case "decide": return `Answer "${body.decision}" for the step "${body.step.replace(/-/g, " ")}" of ${caseName(body.case)} in ${title}${body.note ? `, with the note "${body.note}"` : ""}`;
+      case "open": return `Open new work in ${title}: "${short(body.text)}"${withFacts(body.facts)}${body.done_when.length ? `, done when: ${body.done_when.join("; ")}` : ""}`;
+      case "advance": return `Move ${caseName(body.case)} on in ${title}${withFacts(body.facts)}`;
+      case "rebind": return `Give the role "${holders[0]!.role}" in ${title} to ${holderName(holders[0]!)}${holders[0]!.instructions ? `, told: "${short(holders[0]!.instructions)}"` : ""}`;
+      case "manage_duty": return `Let the standing responsibility "${work.duties?.find((d) => d.mandateId === body.duty)?.terms.title ?? body.duty}" of ${title} go on`;
+      default: return `Change the work of ${title}`;
+    }
+  };
   // A person's own decision on a step, new work for the agents, and anything that lets them act: each is proved the person's first.
   // Pausing, ending and retiring only stop things, and proposing only drafts.
   if (body.op === "decide" || body.op === "open" || body.op === "advance" || body.op === "rebind" || (body.op === "manage_duty" && body.action === "resume")) {
-    const wait = await ports.confirm(`horizon.organization.${body.op}`, { organization: body.id, institution: body.institution, request: JSON.stringify(body) });
+    const wait = await ports.confirm(`horizon.organization.${body.op}`, { organization: body.id, institution: body.institution, request: JSON.stringify(body) }, asks());
     if (wait) throw new NoteRefused(wait.message);
   }
   const ownDuty = (id: string): Duty => {
@@ -340,8 +356,9 @@ export async function changeWork(ports: OrganizationPorts, access: Access, input
       break;
     }
     case "start_duty": {
-      ownDuty(body.duty);
-      const wait = await ports.confirm("horizon.organization.duty", { organization: body.id, institution: body.institution, duty: body.duty, digest: body.digest, alongside: String(body.alongside) });
+      const mine = ownDuty(body.duty);
+      const wait = await ports.confirm("horizon.organization.duty", { organization: body.id, institution: body.institution, duty: body.duty, digest: body.digest, alongside: String(body.alongside) },
+        `Start the standing responsibility "${mine.terms.title}" of ${title}: "${short(mine.terms.direction)}"${body.alongside ? ", alongside another that looks after the same" : ""}`);
       if (wait) throw new NoteRefused(wait.message);
       await call(access, "mandate.activate", { mandateId: body.duty, expectedDigest: body.digest, ...(body.alongside ? { alongside: true } : {}) }, true);
       break;
@@ -356,7 +373,8 @@ export async function changeWork(ports: OrganizationPorts, access: Access, input
       if (other) throw new NoteRefused(`${other.institution} looks after the same (${other.title}). Settle that first. Nothing was changed.`);
       // Checked before the old one is touched. Workbench gives a running one no version to check.
       if (next.digest !== body.digest) throw new NoteRefused("The new one has changed since it was shown to you. Look again. Nothing was changed.");
-      const wait = await ports.confirm("horizon.organization.duty", { organization: body.id, institution: body.institution, duty: body.duty, digest: body.digest, replaces: body.replaces });
+      const wait = await ports.confirm("horizon.organization.duty", { organization: body.id, institution: body.institution, duty: body.duty, digest: body.digest, replaces: body.replaces },
+        `Replace the standing responsibility "${old.terms.title}" with "${next.terms.title}" in ${title}: "${short(next.terms.direction)}"`);
       if (wait) throw new NoteRefused(wait.message);
       if (old.status === "active") await call(access, "mandate.manage", { mandateId: body.replaces, action: "pause" }, true);
       try {
@@ -375,8 +393,9 @@ export async function changeWork(ports: OrganizationPorts, access: Access, input
     }
     case "resource": {
       // Allowing more lets more run on its own, so it waits for the person like starting does.
-      if (body.amount > (work.resources?.find((r) => r.resource === body.resource)?.amount ?? 0)) {
-        const wait = await ports.confirm("horizon.organization.resource", { organization: body.id, resource: body.resource, amount: String(body.amount) });
+      const allowed = work.resources?.find((r) => r.resource === body.resource)?.amount ?? 0;
+      if (body.amount > allowed) {
+        const wait = await ports.confirm("horizon.organization.resource", { organization: body.id, resource: body.resource, amount: String(body.amount) }, `Allow ${body.amount} of "${body.resource}" instead of ${allowed} for the organization "${approved.title}"`);
         if (wait) throw new NoteRefused(wait.message);
       }
       await call(access, "resource.set", { resource: body.resource, amount: body.amount, why: body.why }, true);
@@ -384,7 +403,8 @@ export async function changeWork(ports: OrganizationPorts, access: Access, input
     }
     case "activate": {
       if (!now.current) throw new NoteRefused("The organization was changed after this was set up. Set it up again from the version you approved last.");
-      const wait = await ports.confirm("horizon.organization.activate", { organization: body.id, institution: body.institution, holders: body.digest });
+      const held = (now.institution.revisions?.at(-1)?.bindings ?? []).map((h) => `${h.role}: ${holderName(h)}`).join(", ");
+      const wait = await ports.confirm("horizon.organization.activate", { organization: body.id, institution: body.institution, holders: body.digest }, `Start ${title} at work${held ? `, with ${held}` : ""}`);
       if (wait) throw new NoteRefused(wait.message);
       await call(access, "institution.activate", { ...which, expectedDigest: body.digest }, true);
       break;

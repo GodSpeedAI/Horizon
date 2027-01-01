@@ -86,7 +86,7 @@ export interface GateInput {
   readonly operator: string;
   readonly operationId: string;
   readonly params: Readonly<Record<string, unknown>>;
-  readonly what?: string;
+  readonly what: string;
   readonly now: Date;
 }
 
@@ -174,7 +174,7 @@ export async function summon(
     if (codeSink === null) {
       if (output.ask !== undefined) return output.ask(pendingId, code, input);
       const how = output.instruction?.(pendingId) ?? "Horizon cannot read this terminal";
-      const shown = output.terminal(`Waiting for you: ${input.what ?? input.operationId}. ${how}. Code: ${code}. It works once, for ${input.operator}, and expires in two minutes.`);
+      const shown = output.terminal(`Waiting for you: ${input.what}. ${how}. Code: ${code}. It works once, for ${input.operator}, and expires in two minutes.`);
       if (shown) output.shown?.(pendingId);
       return shown;
     }

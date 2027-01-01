@@ -3,7 +3,7 @@ import { boundedJson, serveSurfaces } from "@godspeedai/cognate-ui-astryx/surfac
 import { askWorkshop, workshopAnswer, type WorkshopAnswer } from "./adapters/workshop-ask.ts";
 import { assurance, type AssuranceAnswer } from "./adapters/workshop-assurance.ts";
 import { agentWork, type AgentWorkAnswer } from "./adapters/workshop-trajectory.ts";
-import { serveArtifacts } from "@godspeedai/cognate-ui-astryx/artifacts";
+import { serveArtifacts, readHoldings } from "@godspeedai/cognate-ui-astryx/artifacts";
 import { serveModel } from "@godspeedai/cognate-domainforge";
 import { claimTools, serveClaims } from "@godspeedai/cognate-realitytrace";
 import { artifactCell } from "./adapters/sea-forge-artifacts.ts";
@@ -177,6 +177,7 @@ import { fileHistory } from "./desk/file-history.ts";
 import { DESK_PASSKEY_LABEL, personProof, type PersonAsk } from "./desk/person-proof.ts";
 import { openOperatorTerminal, terminalText, type OperatorTerminal } from "./desk/operator-terminal.ts";
 import { DEFAULT_AGENT_KEY_ID, DEFAULT_AGENT_NAME, ownerOfKey, readRegistry } from "./desk/agent-keys.ts";
+import { artifactWords, decisionWords, disclosureWords, handoffWords, labelWords, panelWords, sendAgainWords, shortId, startWords } from "./desk/confirmation-words.ts";
 import { checkWithdraw, questionFingerprint } from "./capabilities/question-rules.ts";
 import { notRecordedWarnings } from "./capabilities/reconciliation.ts";
 import { setupMapping } from "./config/setup.ts";
@@ -1967,6 +1968,56 @@ export async function createApplication(
     return readableTitle(description, ref) ?? fallback;
   }
   const isOpenCase = (c: CaseLine): boolean => c.case_state === "active" || c.case_state === "awaiting_approval";
+
+  /** The names of a case and one of its steps, for what a person is asked to confirm. A short id stands in for what cannot be read. */
+  async function stepNames(caseId: string, planItemId: string): Promise<{ caseTitle: string; step: string }> {
+    const names = { caseTitle: shortId(caseId), step: planItemId };
+    if (caseKeeper === null) return names;
+    try {
+      const listed = await listCases(caseKeeper);
+      const found = listed.kind === "ok" ? listed.value.cases.find((c) => c.case_id === caseId) : undefined;
+      if (found !== undefined) names.caseTitle = await titleOf(found);
+      if (planItemId !== "") {
+        const horizon = await caseSteps(caseKeeper, caseId);
+        if (horizon.kind === "ok") names.step = horizon.value.steps.find((st) => st.plan_item_id === planItemId)?.name ?? planItemId;
+      }
+    } catch {
+      // The case keeper did not answer. The ids are still said.
+    }
+    return names;
+  }
+
+  /** What a decision is about, when its title does not already say so. */
+  async function decisionAbout(card: DecisionCardData): Promise<string | undefined> {
+    if (card.id.startsWith("human:")) return undefined;
+    const lower = (words: string): string => words.charAt(0).toLowerCase() + words.slice(1);
+    if (card.kind === "organization") {
+      const subject = card.facts[1]?.split(": ");
+      return subject === undefined ? undefined : `the ${subject[0]!.toLowerCase()} "${subject.slice(1).join(": ")}" of the organization "${card.organization?.institution ?? ""}"`;
+    }
+    if (card.kind === "case_task") {
+      const caseId = /^Case (.+)$/m.exec(card.facts.join("\n"))?.[1];
+      const step = /^Step (.+)$/m.exec(card.facts.join("\n"))?.[1];
+      if (caseId !== undefined) {
+        const names = await stepNames(caseId, step ?? "");
+        return `the step "${names.step}" of the case "${names.caseTitle}"`;
+      }
+    }
+    const fact = card.kind === "escalation" ? card.facts[1] : card.facts[0];
+    return fact === undefined ? undefined : lower(fact);
+  }
+
+  /** The name an artifact is listed under. Undefined when the ledger cannot say, and then its id is said. */
+  async function artifactName(id: unknown): Promise<string | undefined> {
+    if (typeof id !== "string" || caseKeeper?.operator === undefined) return undefined;
+    try {
+      const ask = artifactCell(caseKeeper);
+      const [offered, verified] = await Promise.all([ask({ verb: "artifact_candidates" }, false), ask({ verb: "artifact_verify" }, false)]);
+      return readHoldings(offered, verified).artifacts.find((a) => a.id === id)?.name;
+    } catch {
+      return undefined;
+    }
+  }
   const CASE_STATE_PLAIN: Record<string, string> = { active: "Running", awaiting_approval: "Waiting for your approval", completed: "Done", terminated: "Stopped" };
 
   /** Keeper settlement surfaces per case (#225): read-only (`case_get_horizon` + `run_get`),
@@ -2557,7 +2608,7 @@ export async function createApplication(
     if (shell?.attached() === true) {
       // The code never leaves this process: the shell answers yes or no, and yes types it here.
       const ask = (pendingId: string, code: string, input: GateInput): boolean =>
-        shell.ask(pendingId, input.what ?? `${input.operationId} ${JSON.stringify(input.params)}`, (approved) =>
+        shell.ask(pendingId, input.what, (approved) =>
           approved
             ? confirmWaiting(runtime.runtime.store, { tenant: input.tenant, pendingId, typedCode: code, now: clock(), reason: "confirmed in the desktop dialog" })
             : abandonPending(runtime.runtime.store, pendingId, clock(), "cancelled in the desktop dialog"),
@@ -3035,10 +3086,12 @@ export async function createApplication(
     const unproved = await requirePerson(request, {
       operationId: operation,
       params: { card_id: card.id, choice: option === null ? choice : `option:${option}`, preview_code: previewCode, shown: card.preview.records, records: sentRecords, reason, because: body.because ?? null },
-      what:
-        operation === "case.task.complete" && step !== null
-          ? `mark done: "${card.title}" (step ${step[2]} of case ${step[1]}) with the reason "${reason}"`
-          : `${option === null ? choice : (card.organization?.choices.find((c) => c.id === option)?.label ?? option)}: "${card.title}" (${card.id})`,
+      what: decisionWords({
+        verb: option !== null ? (card.organization?.choices.find((c) => c.id === option)?.label ?? option) : operation === "case.task.complete" && step !== null ? "Mark done" : choice === "accept" ? "Accept" : choice === "reject" ? "Reject" : choice,
+        title: card.title,
+        about: await decisionAbout(card),
+        reason,
+      }),
     });
     if (unproved !== null) return unproved;
 
@@ -3325,6 +3378,40 @@ export async function createApplication(
     const q = panelBoard.open.find((p) => p.id === panelId)?.blocks.find((b) => b.kind === "question" && b.id === askId) as { question?: string } | undefined;
     return q === undefined ? null : { question: q.question ?? "" };
   };
+  /** A person's change to a question or panel, in the words they know it by. */
+  async function panelChangeWords(body: Record<string, unknown>): Promise<string> {
+    const id = String(body.panel ?? body.id ?? "");
+    const panel = panelBoard.open.find((p) => p.id === id) ?? storedPanels.get(id);
+    const asked = panel?.blocks.find((b) => b.kind === "question" && b.id === body.ask) as { readonly question?: string; readonly options?: readonly { option_id: string; label: string }[] } | undefined;
+    const question = asked?.question ?? "the agent's question";
+    const text = (value: unknown): string => (Array.isArray(value) ? value.map(text).join(", ") : (asked?.options?.find((o) => o.option_id === value)?.label ?? (typeof value === "string" ? value : JSON.stringify(value ?? ""))));
+    switch (body.op) {
+      case "human.answer":
+        return panelWords({ op: "human.answer", question, answer: text(body.value), outcome: String(body.outcome), note: typeof body.note === "string" && body.note !== "" ? body.note : null });
+      case "human.reassign_owner": {
+        let registry: ReturnType<typeof readRegistry> = [];
+        try { registry = readRegistry(loaded.agentRegistryPath); } catch { /* the names are not known; the route refuses the change itself */ }
+        const name = (key: unknown): string => (key === null ? "no one" : key === DEFAULT_AGENT_KEY_ID ? DEFAULT_AGENT_NAME : (registry.find((e) => e.key_id === key)?.name ?? "an agent no longer listed"));
+        return panelWords({ op: "human.reassign_owner", question, from: name(body.from_key_id), to: name(body.to_key_id) });
+      }
+      case "human.stop_waiting": {
+        const step = String(body.step ?? "");
+        let named = step;
+        try {
+          const listed = caseKeeper === null ? null : await listCases(caseKeeper);
+          for (const c of listed?.kind === "ok" ? listed.value.cases.filter(isOpenCase).slice(0, 20) : []) {
+            const names = await stepNames(c.case_id, step);
+            if (names.step !== step) { named = names.step; break; }
+          }
+        } catch { /* the step is said by its id */ }
+        return panelWords({ op: "human.stop_waiting", step: named });
+      }
+      case "human.pin":
+        return panelWords({ op: "human.pin", panel: panel?.title ?? id, pinned: body.pinned === true });
+      default:
+        return `Change your desk (${String(body.op)})`;
+    }
+  }
   /** Whether a panel on `board` still has a question open for the person. `except` leaves one question out (the one just routed). */
   const stillAskingIn = (board: PanelsBoard, panelId: string, except?: string): boolean => (board.open.find((p) => p.id === panelId)?.blocks ?? []).some((b) => { const q = b as unknown as { kind?: string; id?: string; answered?: unknown; withdrawn?: unknown }; return q.kind === "question" && q.id !== except && q.answered == null && q.withdrawn == null; });
   const stillAsking = (panelId: string): boolean => stillAskingIn(panelBoard, panelId);
@@ -3782,7 +3869,7 @@ export async function createApplication(
     // so a new attempt at the same change matches the descriptor it was confirmed under.
     if (panelOperation !== null && classify(identityCatalogOf(), panelOperation).class === "P2") {
       const { request_id: _requestId, ...operationParams } = body;
-      const waiting = await confirmationGate(store, { tenant: caller.tenant, operator: caller.actor.id, operationId: panelOperation, params: operationParams, now: clock() }, confirmationTerminal());
+      const waiting = await confirmationGate(store, { tenant: caller.tenant, operator: caller.actor.id, operationId: panelOperation, params: operationParams, what: await panelChangeWords(body), now: clock() }, confirmationTerminal());
       if (!waiting.ok) return awaitingDeskConfirmation(waiting, confirmationPlace());
     }
     const requestKeep = (response: { readonly ok: true; readonly message: string }): CommitRecord[] => (typeof requestId === "string" ? [requestRecord(deskScopeOf(caller.tenant, caller.actor.id), requestId, fingerprint, response)] : []);
@@ -3978,7 +4065,7 @@ export async function createApplication(
     if (!sameSet(previewed, waiting.map((w) => w.plan_item_id))) return Response.json({ ok: false, message: "The case changed after you looked. Look again, then start." }, { status: 409, headers });
     // The id names this set of waiting steps: a later, different set is a different request.
     const digest = createHash("sha256").update(waiting.map((w) => w.plan_item_id).sort().join("\n")).digest("hex").slice(0, 12);
-    const unproved = await requirePerson(request, { operationId: "run.start", params: { case_id: caseId, also_starts: [...previewed].sort() }, what: `start the ${waiting.length} waiting steps of case ${caseId}` });
+    const unproved = await requirePerson(request, { operationId: "run.start", params: { case_id: caseId, also_starts: [...previewed].sort() }, what: startWords(await titleOf(target), await Promise.all(waiting.map(async (w) => (await stepNames(caseId, w.plan_item_id)).step))) });
     if (unproved !== null) return unproved;
     const result = await startCase(caseId, `advance:start:${caseId}:${digest}`);
     keeperCaseCache = null;
@@ -4125,7 +4212,7 @@ export async function createApplication(
     const unproved = await requirePerson(request, {
       operationId: "handoff.send",
       params: { again: shown.again.kind, case_id: step.caseId, step_id: step.planItemId, preview_id: previewId, text: textDigest(sent.text) },
-      what: `${shown.again.kind === "resend" ? "send again" : "try again"}: "${sent.text}" (step ${step.planItemId} of case ${step.caseId})`,
+      what: sendAgainWords({ resend: shown.again.kind === "resend", text: sent.text, ...(await stepNames(step.caseId, step.planItemId)) }),
     });
     if (unproved !== null) return unproved;
     // Pressed again after being acted on: the same request goes out, and Workbench answers it with what it did the first time.
@@ -4362,7 +4449,7 @@ export async function createApplication(
           draft_id: draftId, case_id: target.case_id, text, review: reviewAsked ? reviewStepId : null, plan_precondition: pre as Record<string, unknown>,
           also_starts: alsoStarts.map((st) => st.step_id).sort(), assign: wantsAgent, preview_id: typeof body.preview_id === "string" ? body.preview_id : null,
         },
-        what: `send to case "${caseTitleNow}"${wantsAgent ? " and give it to an agent" : ""}${alsoStarts.length === 0 ? "" : ` (also starts ${alsoStarts.length} waiting)`}: "${text}"`,
+        what: handoffWords({ caseTitle: caseTitleNow, agent: wantsAgent, reviewOf: reviewAsked ? (waitingNow.value.steps.find((st) => st.plan_item_id === reviewStepId)?.name ?? reviewStepId) : undefined, alsoStarts: alsoStarts.map((st) => st.name), text }),
       });
       if (unproved !== null) return unproved;
     }
@@ -4764,8 +4851,8 @@ export async function createApplication(
     now: clock,
     compiler: organizationCompiler,
     // What an organization declares about itself is a person's to approve, so it waits for the code on the terminal.
-    confirm: async (operationId, params) => {
-      const ask: PersonAsk = { operationId, params, what: `${operationId.replace("horizon.organization.", "organization: ")} ${JSON.stringify(params)}` };
+    confirm: async (operationId, params, what) => {
+      const ask: PersonAsk = { operationId, params, what };
       const unproved = await (request === undefined ? terminalProof(ask) : requirePerson(request, ask));
       if (unproved !== null) throw new NeedsPerson(unproved);
       return null;
@@ -5120,7 +5207,7 @@ export async function createApplication(
               ask: artifactCell(caseKeeper),
               // Ownership and stage are a person's to change, so each change waits for the code on the terminal.
               confirm: async (operationId, params) => {
-                const waiting = await confirmationGate(runtime.runtime.store, { tenant: caller.tenant, operator: caller.actor.id, operationId, params, now: clock() }, confirmationTerminal());
+                const waiting = await confirmationGate(runtime.runtime.store, { tenant: caller.tenant, operator: caller.actor.id, operationId, params, what: artifactWords(operationId, params, await artifactName(params.artifact_id)), now: clock() }, confirmationTerminal());
                 return waiting.ok ? null : awaitingDeskConfirmation(waiting, confirmationPlace());
               },
             }));
@@ -5263,7 +5350,12 @@ export async function createApplication(
             if (asked !== null && typeof asked === "object") {
               // The desk stamps `confirmed_at` anew on each press, so it is not part of what is confirmed.
               const { confirmed_at: _pressedAt, ...bound } = asked;
-              const unproved = await requirePerson(request, { operationId: "disclosure.send", params: bound, what: `send the previewed items to the model ${String(asked.model)} (${String(asked.provider_id)}), question: "${String(asked.question ?? "")}"` });
+              const unproved = await requirePerson(request, { operationId: "disclosure.send", params: bound, what: disclosureWords({
+                connection: asked.mode === "check_connection",
+                caseTitle: (await stepNames(String(asked.case_ref ?? "").replace(/^case:/, ""), "")).caseTitle,
+                notes: Array.isArray(asked.note_ids) ? asked.note_ids.length : 0,
+                model: String(asked.model), provider: String(asked.provider_id), origin: String(asked.base_url_origin), question: String(asked.question ?? ""),
+              }) });
               if (unproved !== null) return unproved;
             }
             return deskJson(request, async (body) => {
@@ -5384,7 +5476,7 @@ export async function createApplication(
             const back = safeReturn(form.get("return"));
             // Stage 0B: a label is a reserved human write. It runs only after an exact local confirmation.
             const labelParams = { session: String(form.get("session") ?? ""), event: String(form.get("event") ?? ""), record_seq: String(form.get("record_seq") ?? ""), verdict: String(form.get("verdict") ?? ""), first_failure: String(form.get("first_failure") ?? "") };
-            const labelWaiting = await confirmationGate(runtime.runtime.store, { tenant: caller.tenant, operator: caller.actor.id, operationId: "workspace.label", params: labelParams, now: clock() }, confirmationTerminal());
+            const labelWaiting = await confirmationGate(runtime.runtime.store, { tenant: caller.tenant, operator: caller.actor.id, operationId: "workspace.label", params: labelParams, what: labelWords({ session: labelParams.session, recordSeq: labelParams.record_seq, verdict: labelParams.verdict, firstFailure: labelParams.first_failure }), now: clock() }, confirmationTerminal());
             if (!labelWaiting.ok) return awaitingLocalConfirmation(request, labelWaiting, back ? `/desk/compare?${back}` : "/desk/compare", confirmationPlace());
             try {
               await putLabel(runtime.runtime.store, {
