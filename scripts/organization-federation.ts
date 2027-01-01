@@ -23,7 +23,7 @@ import { resolveDomainforgeBin } from "../src/adapters/domainforge-cli.ts";
 import { horizonDocument, writeConfig } from "../test/support/config.ts";
 import { binary } from "../test/support/desk-browser.ts";
 import { buildDesk } from "./build-desk.ts";
-import { JOURNEY_C, caseTold, inFacts, measuredChange, raisedByTheOther, stillMissing } from "./organization-journeys.ts";
+import { JOURNEY_C, caseTold, inFacts, measuredChange, raisedByTheOther, everWorked, OPERATIONS_NEEDS, stillMissing } from "./organization-journeys.ts";
 
 const option = (name: string): string | undefined => { const n = process.argv.indexOf(`--${name}`); return n < 0 ? undefined : process.argv[n + 1]; };
 const [checkout] = process.argv.slice(2);
@@ -237,7 +237,7 @@ try {
   await lab.go("institution.activate", { institutionId: proposed.institutionId, expectedDigest: proposed.digest });
   const { code, id: guest } = await lab.go("cell.invite", { institutionId: proposed.institutionId, name: "GodSpeed AI headquarters", url: `http://127.0.0.1:${lab.door}`, workspaceId: lab.folder, limits: { open: 3, perDay: 20 }, expiresAt: new Date(Date.now() + 86_400_000).toISOString() });
   await visit("organization");
-  await put("operations", { OperationsAnalyst: facts("used_percent, severity"), OperationsChecker: person(), ClosingGate: { substrate: "program", participant: "facts.compare", instructions: "used_percent <= 100" }, Founder: person() });
+  await put("operations", { OperationsAnalyst: facts(OPERATIONS_NEEDS.join(", ")), OperationsChecker: person(), ClosingGate: { substrate: "program", participant: "facts.compare", instructions: "used_percent <= 100" }, Founder: person() });
   await page.reload(); await page.locator(".desk").waitFor(); await page.locator('[data-view="organization"]').click();
   await taken(post("/together", { op: "cells" }), "asking for the other machines");
   await page.getByText("Teams on other machines").click();
@@ -257,7 +257,7 @@ try {
   // With a model, F reads its cost with a fixed program first. Asked to Operations, Sam would verify the reading there and
   // could then not release what rests on it: Workbench keeps whoever did part of the work from settling it. The role goes
   // back to Operations when the change is adopted, before C.
-  await put("improvement", { OperationsPartner: MODEL && !LATE ? facts("used_percent, severity") : { substrate: "institution", participant: running.operations!, instructions: "" }, ImprovementAnalyst: MODEL ? expert("Iris", "Answer in at most six short sentences. You answer for the cost of running. Look at the organization before you answer. When the same trouble keeps coming back in your team's cases, propose a change with your answer and cite those cases. When your work and another team's standing duty get in each other's way, report that conflict with your answer. When the records you are given show that a check a person makes was never refused for one kind of case, end your answer with one line on its own, exactly: Proposal: ask <step> only when <one comparison on one fact>.") : facts("severity"), ImprovementReviewer: MODEL ? expert("Jonas") : { substrate: "program", participant: "facts.compare", instructions: "used_percent >= 0" }, Founder: person() });
+  await put("improvement", { OperationsPartner: MODEL && !LATE ? facts(OPERATIONS_NEEDS.join(", ")) : { substrate: "institution", participant: running.operations!, instructions: "" }, ImprovementAnalyst: MODEL ? expert("Iris", "Answer in at most six short sentences. You answer for the cost of running. Look at the organization before you answer. When the same trouble keeps coming back in your team's cases, propose a change with your answer and cite those cases. When your work and another team's standing duty get in each other's way, report that conflict with your answer. When the records you are given show that a check a person makes was never refused for one kind of case, end your answer with one line on its own, exactly: Proposal: ask <step> only when <one comparison on one fact>.") : facts("severity"), ImprovementReviewer: MODEL ? expert("Jonas") : { substrate: "program", participant: "facts.compare", instructions: "used_percent >= 0" }, Founder: person() });
   await put("product", { ResearchPartner: { substrate: "institution", participant: host, instructions: "" }, ProductEngineer: MODEL ? expert("Pia") : facts("topic"), ProductReviewer: MODEL ? expert("Rolf") : { substrate: "program", participant: "facts.compare", instructions: "size >= 0" }, ProductSteward: person() });
   tell(`Operations measures with fixed checks and Sam verifies. ${MODEL && !LATE ? "Improvement reads its cost with a fixed check until the first change is adopted, then gives that step to Operations." : "Improvement gives its first step to Operations, on the same machine."} Product gives its first step to the research lab, on the other one.`);
 
@@ -358,7 +358,7 @@ try {
   ops = org.operations = (await approving(() => post("", { id: ops.id, expected_rev: ops.rev, op: "adopt", branch: branch.id, world_ref: branch.institution.world_ref }), "adopt")).organization!;
   // The old working copy stops taking new work; the new one takes the responsibility over. Each start is approved again.
   const retired = running.operations!;
-  await put("operations", { OperationsAnalyst: facts("used_percent, severity"), OperationsChecker: person(), ClosingGate: { substrate: "program", participant: "facts.compare", instructions: "used_percent <= 100" }, Founder: person() });
+  await put("operations", { OperationsAnalyst: facts(OPERATIONS_NEEDS.join(", ")), OperationsChecker: person(), ClosingGate: { substrate: "program", participant: "facts.compare", instructions: "used_percent <= 100" }, Founder: person() });
   const imp = (await workOf(org.improvement!.id)).institutions.find((i) => i.institution.institutionId === running.improvement)!;
   await approving(() => post("/work", { op: "rebind", id: org.improvement!.id, institution: running.improvement, expected_revision: imp.institution.revision, binding: { role: "OperationsPartner", substrate: "institution", participant: running.operations, instructions: "", reason: "" } }), "rebind");
   await taken(post("/work", { op: "retire", id: ops.id, institution: retired }), "retire the first copy");
@@ -471,8 +471,9 @@ try {
         started.push(["product", await standing("product", "ProductSteward", measureOf("product"))]);
         // Improvement already looks after its measure, so this one serves a step of its own.
         started.push(["improvement", await standing("improvement", "Founder", { kind: "step", name: org.improvement!.approved!.institution.interactions[0]!.id })]);
-        await observe(product.event, "slow-1", { note: product.note });
-        await observe(improvement.event, "grew-1", { note: improvement.note });
+        // Improvement asks operations to look first, and operations does not look without what was measured.
+        await observe(product.event, "slow-1", { ...product.measured, note: product.note });
+        await observe(improvement.event, "grew-1", { ...improvement.measured, note: improvement.note });
         const teams = { product: { id: running.product!, title: org.product!.title }, improvement: { id: running.improvement!, title: org.improvement!.title } };
         const found = await until("one team raises the other's matter", async () => raisedByTheOther(await everything(), before, teams), 1_800_000, 5000);
         result.found_together = found;
@@ -501,10 +502,11 @@ try {
     await observe("defect.reported", "defect-1", { topic: "speed", size: 1, ...inFacts("records", records) });
     await observe("claim.made", "claim-1", { topic: "speed", size: 1, ...inFacts("records", records) });
     let missing: string[] = [];
+    const worked = new Set<string>();
     const state = await until("all four have worked and something waits for Sam", async () => {
       const teams = await Promise.all(four.map(async (n) => ({ name: n, before: before[n]!, cases: await casesOf(n), dutyActive: (await workOf(org[n]!.id)).duties?.some((d) => d.institutionId === running[n] && d.status === "active") ?? false })));
       const waiting = await hq.items();
-      missing = stillMissing({ teams, waiting: waiting.length, outside, model: Boolean(MODEL) });
+      missing = everWorked(worked, stillMissing({ teams, waiting: waiting.length, outside, model: Boolean(MODEL) }), teams);
       return missing.length === 0 ? { waiting } : null;
     }, MODEL ? 1_800_000 : 120_000, 2000).catch((error: unknown) => { throw new Error(`${error instanceof Error ? error.message : String(error)}; still missing: ${missing.join("; ")}`); });
     return `Four responsibilities were active and each worked a new case. ${state.waiting.length} matters wait for Sam. Outside authority: “${outside}”`;
