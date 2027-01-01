@@ -1,6 +1,6 @@
 /** The pass conditions of the live journeys in scripts/organization-federation.ts. These test the judges, never a model. */
 import { describe, expect, test } from "bun:test";
-import { JOURNEY_C, caseTold, inFacts, measuredChange, raisedByTheOther, stillMissing, type TeamAtWork } from "../scripts/organization-journeys.ts";
+import { JOURNEY_C, OPERATIONS_NEEDS, caseTold, everWorked, inFacts, measuredChange, raisedByTheOther, stillMissing, type TeamAtWork } from "../scripts/organization-journeys.ts";
 
 const drawn = (branch: string, verdict: "better" | "not better") => ({ branch, verdict });
 
@@ -24,6 +24,16 @@ describe("JRN-G: four standing duties under one person", () => {
   ];
   const seen = { teams: good, waiting: 1, outside: "refused", model: true };
 
+  test("work that a review sent back was still done", () => {
+    const undone = good.map((t, k) => (k === 1 ? { ...t, cases: [] } : t)), worked = new Set<string>();
+    const later = (teams: TeamAtWork[]) => everWorked(worked, stillMissing({ ...seen, teams }), teams);
+    const idle = `${good[1]!.name}: no`;
+    expect(later(undone).some((m) => m.startsWith(idle))).toBe(true); // never seen at work
+    later([...good]);
+    expect(later(undone).some((m) => m.startsWith(idle))).toBe(false); // seen once
+    expect(later(good.map((t, k) => (k === 1 ? { ...t, dutyActive: false } : t)))).toContain(`${good[1]!.name}: no active duty`); // only its work is remembered
+  });
+  test("what operations needs is in every event of JRN-C", () => { for (const { measured } of Object.values(JOURNEY_C)) expect(Object.keys(measured)).toEqual([...OPERATIONS_NEEDS]); });
   test("all shown: nothing is missing", () => expect(stillMissing(seen)).toEqual([]));
   test("each condition is required", () => {
     const but = (n: number, change: Partial<TeamAtWork>) => stillMissing({ ...seen, teams: good.map((t, k) => (k === n ? { ...t, ...change } : t)) });

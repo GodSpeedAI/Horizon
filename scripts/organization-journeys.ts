@@ -27,14 +27,26 @@ export function stillMissing(seen: { readonly teams: readonly TeamAtWork[]; read
   return missing;
 }
 
+/** What operations looks at before it says anything. An event that can end up with operations has to carry it, or its work stops there. */
+export const OPERATIONS_NEEDS = ["used_percent", "severity"] as const;
+type Measured = Readonly<Record<(typeof OPERATIONS_NEEDS)[number], string | number>>;
+const MEASURED: Measured = { used_percent: 45, severity: "low" };
+
+/** The teams that have been seen to work. Work that a review sends back is open again, and that it was done stays true. */
+export function everWorked(worked: Set<string>, missing: readonly string[], teams: readonly TeamAtWork[]): string[] {
+  const idle = (name: string): ((m: string) => boolean) => (m) => m.startsWith(`${name}: no `) && m.endsWith("worked a case opened now");
+  for (const { name } of teams) if (!missing.some(idle(name))) worked.add(name);
+  return missing.filter((m) => ![...worked].some((name) => idle(name)(m)));
+}
+
 /** JRN-C: each team is told only what it would see itself. What the two have in common is for them to find. */
 export const JOURNEY_C = {
   product: {
-    title: "Keep pages quick to open", direction: "Find what makes a page slow and propose one small change. Look at the organization before you answer.", event: "page.slow",
+    title: "Keep pages quick to open", direction: "Find what makes a page slow and propose one small change. Look at the organization before you answer.", event: "page.slow", measured: MEASURED,
     note: "Opening the organization page takes two seconds with thirty teams. The time goes before the first byte, in one call made once for every team.",
   },
   improvement: {
-    title: "Keep what is stored small", direction: "Find what is kept and never read, and propose one small change. Look at the organization before you answer.", event: "record.grew",
+    title: "Keep what is stored small", direction: "Find what is kept and never read, and propose one small change. Look at the organization before you answer.", event: "record.grew", measured: MEASURED,
     note: "The record grew by nine thousand organization.read entries today. Nobody reads them. One is written for each team while a request is answered.",
   },
 } as const;
