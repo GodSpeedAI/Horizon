@@ -75,7 +75,7 @@ const CaseInput = z.object({
 });
 const tallied = z.number().int().min(0).max(1_000_000_000_000);
 /** A change proposed by another party, for the fixed test to judge. */
-export const ProposalInput = z.object({ step: z.string().min(1).max(200), when: z.string().min(1).max(200), proposed_by: z.string().min(1).max(200) }).strict();
+const ProposalInput = z.object({ step: z.string().min(1).max(200), when: z.string().min(1).max(200), proposed_by: z.string().min(1).max(200) }).strict();
 const StandingInput = z.object({ id: z.string().max(100), title: word, owner: word, serves: z.object({ kind: z.string().max(20), name: word }).optional(), settled: tallied, stopped: tallied, tokens: tallied, episodes: tallied, nothing: tallied.optional() }).strict();
 const cites = z.array(z.object({ clause: z.string().max(80), quote: z.string().max(2000) }).strict()).max(12);
 /** Small slips of form in a model's answer are put right here. What it claims, and the quotes it rests on, are never touched. */

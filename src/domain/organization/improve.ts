@@ -34,6 +34,11 @@ export interface TestPlan {
 }
 /** A change somebody else drew up: ask the person at `step` only when `when` holds. */
 export interface Proposal { readonly step: string; readonly when: string; readonly proposed_by: string }
+/** A change as an Expert writes it, on a line of its own: `Proposal: ask <step> only when <condition>`. The last one counts. */
+export function proposalIn(output: string): Omit<Proposal, "proposed_by"> | null {
+  const last = [...output.matchAll(/^[ \t*-]*proposal:[ \t]*ask[ \t]+([\w-]+)[ \t]+only when[ \t]+(.+?)[ \t*.]*$/gim)].at(-1);
+  return last ? { step: last[1]!, when: last[2]! } : null;
+}
 export interface Tally { readonly cases: number; readonly person_steps: number; readonly still_asked: number; /** Cases the changed step stopped. */ readonly stops: number; readonly missed_stops: number; readonly fewer: number; readonly missed: readonly string[] }
 export interface Evaluation { readonly plan_digest: string; readonly found: Tally; readonly held_out: Tally; readonly rules_broken: readonly string[] }
 export type Verdict = "better" | "not better" | "cannot tell";
