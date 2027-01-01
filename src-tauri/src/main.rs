@@ -43,7 +43,7 @@ fn main() {
                 if let Some((_, code)) = pending.take() {
                     let code = serde_json::to_string(&code).unwrap_or_default();
                     let _ = webview.eval(format!(
-                        "fetch('/desk/pair',{{method:'POST',headers:{{'content-type':'application/json'}},body:JSON.stringify({{code:{code}}})}}).then(function(r){{if(r.ok)location.replace('/workspace');}});"
+                        "fetch('/desk/pair',{{method:'POST',headers:{{'content-type':'application/json'}},body:JSON.stringify({{code:{code}}})}}).then(function(r){{if(r.ok)location.replace('/desk');}});"
                     ));
                 }
             }
