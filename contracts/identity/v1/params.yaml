@@ -211,12 +211,14 @@ schemas:
   params.horizon_files_change:
     fields:
       - { name: rootId, type: string }
-      - { name: path, type: string }
+      - { name: path, type: string, optional: true }
+      - { name: id, type: string, optional: true }
       - { name: destPath, type: string, optional: true }
       - { name: content, type: string, optional: true }
       - { name: expectedVersion, type: string, optional: true }
     rule: >-
-      One change inside one configured workspace root. `destPath` is the target of a rename or a
+      One change inside one configured workspace root. Every change but an undo requires `path`; an
+      undo names only the kept change, `id`. `destPath` is the target of a rename or a
       copy, which require it. `content` is the text a create or a write stores, and both require it.
       `expectedVersion` is the revision the caller was shown: a write and the delete of a file
       require it, and change nothing when the file has another revision by then.

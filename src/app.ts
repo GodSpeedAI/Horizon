@@ -173,6 +173,7 @@ import {
 import { AUTHORITY_DECISION_INTERFACE, interfacePublicationStatus } from "./contracts/identity/interface-status.ts";
 import { pairingLine, SERVICE_TERMINAL_WORDS, terminalOutput } from "./desk/pairing.ts";
 import { desktopConfirm, type DesktopConfirm } from "./desk/desktop-confirm.ts";
+import { fileHistory } from "./desk/file-history.ts";
 import { DESK_PASSKEY_LABEL, personProof, type PersonAsk } from "./desk/person-proof.ts";
 import { openOperatorTerminal, terminalText, type OperatorTerminal } from "./desk/operator-terminal.ts";
 import { DEFAULT_AGENT_KEY_ID, DEFAULT_AGENT_NAME, ownerOfKey, readRegistry } from "./desk/agent-keys.ts";
@@ -1780,6 +1781,8 @@ export async function createApplication(
   const setupName = loaded.setup;
   const deskMapping = setupName === undefined ? undefined : setupMapping(setupName);
   const deskRoot = options.deskRoot ?? deskMapping?.root ?? joinPath(dirOf(loaded.config.runtime_store), "desk");
+  /** Earlier versions of workspace files, under Horizon's own data and never in a workspace (desk/file-history.ts). */
+  const deskFileHistory = fileHistory(joinPath(deskRoot, "file-history"));
   const presentingKeyPath = deskMapping && options.deskRoot === undefined ? deskMapping.presentingKey : joinPath(deskRoot, "secrets", "presenting.key");
   const cacheDir = joinPath(deskRoot, "cache");
   const exportsDir = joinPath(deskRoot, "exports");
@@ -5180,7 +5183,7 @@ export async function createApplication(
               return new Response(null, { status: 403 });
             }
             // A write's reply carries no file content, and refusing it would report a saved file as unsaved.
-            const reply = serveDeskFiles(request, url, deskRoots());
+            const reply = serveDeskFiles(request, url, deskRoots(), deskFileHistory);
             return request.method === "GET" ? unlessPresenting(reply) : reply;
           }
           if (url.pathname === "/desk/state.json" && request.method === "GET") {

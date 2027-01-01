@@ -821,7 +821,7 @@ The frozen parameter schemas are:
 | `params.ask_reassign` | `panel:string`, `ask:string`, `from_key_id:string|null`, `to_key_id:string`, `confirmed:boolean` |
 | `params.ask_withdraw` | discriminated by `code_op`: **`ask.withdraw`** → `panel_id:string`, `ask_id:string`, `reason:string`; **`human.stop_waiting`** → `step:string` |
 | `params.owner_pin` | `id:string`, `pinned:boolean` |
-| `params.horizon_files_change` | `rootId:string`, `path:string`, `destPath:string?`, `content:string?`, `expectedVersion:string?` |
+| `params.horizon_files_change` | `rootId:string`, `path:string?`, `id:string?`, `destPath:string?`, `content:string?`, `expectedVersion:string?` |
 | `params.artifact_register` | `name:string`, `version:string`, `rights:string`, `derived_from:[string]`, `evidence_id:string?`, `license:string?`, `draft:{name:string, type:string, content:string, sources:[string]}?` |
 | `params.artifact_advance` | `artifact_id:string`, `gate:string` |
 | `params.artifact_attest` | `artifact_id:string` |

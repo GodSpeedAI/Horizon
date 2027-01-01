@@ -246,6 +246,7 @@ li[data-cursor="true"]::before { content:"Current item"; position:absolute; widt
 .desk-pane #inspector-panel{overflow:auto}
 .desk-pane .inspector{border:none}
 .desk-pane textarea.cv-textarea{background:transparent;color:inherit;font:inherit;border:0}
+.desk-file-changes{padding:0 12px;max-height:40%;overflow:auto;flex:none}.desk-file-changes ul{list-style:none;padding:0}.desk-file-changes li{margin-bottom:6px}.desk-file-changes p:empty{margin:0}
 .desk-info{padding:10px 16px}
 .desk-info button{display:block;text-align:left;margin-bottom:6px}
 @media(min-width:901px){.desk-body[data-pane=open]{grid-template-columns:232px minmax(0,1fr) min(var(--pane-width),max(290px,100vw - 620px))}.desk-body[data-pane=closed]{grid-template-columns:232px minmax(0,1fr)}}

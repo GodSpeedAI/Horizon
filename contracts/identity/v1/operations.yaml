@@ -282,11 +282,11 @@ operations:
         is a POST only because a model is longer than an address can be.
     - id: horizon.files.read
       binding: verified
-      routes: ["GET /desk/files/roots", "GET /desk/files/list", "GET /desk/files/read"]
+      routes: ["GET /desk/files/roots", "GET /desk/files/list", "GET /desk/files/read", "GET /desk/files/history"]
       params_schema: params.horizon_files_read
       note: >-
         The Explorer's reads: the workspace roots the operator configured, one folder's entries,
-        and one file's text with its revision. A path that leaves its root, a link, and a
+        and one file's text with its revision, and the recent changes that can be undone. A path that leaves its root, a link, and a
         protected folder are refused. The read is refused to an agent on the page and while the
         desk is presenting.
     - { id: horizon.economics.read, binding: verified, routes: ["GET /desk/economics"], params_schema: params.horizon_economics_read }
@@ -790,12 +790,13 @@ operations:
       ownership: person_owns_board
     - id: horizon.files.change
       binding: verified
-      routes: ["POST /desk/files/op"]
+      routes: ["POST /desk/files/op", "POST /desk/files/restore"]
       params_schema: params.horizon_files_change
       note: >-
-        The Explorer's changes to the configured workspace: create, write, rename, copy and delete.
-        The row is P2 rather than P1 because a delete removes a file or a folder from disk and
-        Horizon keeps nothing to restore it from. The effect is local to the folder the operator
+        The Explorer's changes to the configured workspace: create, write, rename, copy, delete and
+        undo. No change is confirmed (owner, 2026-12-31): Horizon keeps what was there in a private
+        folder of its own data and refuses a change it cannot keep; an undo keeps what it replaces.
+        The row stays P2 because a delete removes a file or a folder from the workspace. The effect is local to the folder the operator
         configured and opened for writing, so no other principal owns the target. Every root is
         read-only until the deployment sets HORIZON_WORKSPACE_WRITABLE. A write names the revision
         it was made from, and a delete that names one is refused when the file changed since.

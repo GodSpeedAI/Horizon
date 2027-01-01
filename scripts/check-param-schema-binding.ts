@@ -223,14 +223,17 @@ const BINDINGS: readonly Binding[] = [
   // The Explorer's files: three reads and one change, in the subtree's own module.
   {
     operation: "horizon.files.read",
-    reads: ["roots", "list", "read"].map((route) => ({
+    reads: ["roots", "list", "read", "history"].map((route) => ({
       file: FILES,
       kind: "block_after" as const,
       marker: `url.pathname === "/desk/files/${route}" && request.method === "GET"`,
       values: ["searchParams"],
     })),
   },
-  { operation: "horizon.files.change", reads: [{ file: FILES, kind: "block_after", marker: 'url.pathname === "/desk/files/op" && request.method === "POST"', variables: ["body"] }] },
+  {
+    operation: "horizon.files.change",
+    reads: ["op", "restore"].map((route) => ({ file: FILES, kind: "block_after" as const, marker: `url.pathname === "/desk/files/${route}" && request.method === "POST"`, variables: ["body"] })),
+  },
   { operation: "horizon.draft.save", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/draft" && request.method === "POST"', variables: ["parsed"] }] },
   { operation: "horizon.conversation.discard", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/conversation/discard" && request.method === "POST"', variables: ["asked"] }] },
   { operation: "horizon.case.open", reads: [{ file: APP, kind: "block_after", marker: 'url.pathname === "/desk/case" && request.method === "POST"', values: ["form"] }] },

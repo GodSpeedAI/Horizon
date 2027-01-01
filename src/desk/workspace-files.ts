@@ -10,11 +10,15 @@
  * - Every resolved target is checked with `realpath()` against the real root so symlinks cannot escape.
  * - Mutations (`POST /desk/files/op`) are refused (403) unless `writable` is explicitly enabled
  *   (`HORIZON_WORKSPACE_WRITABLE=1`).
+ * - Nothing is confirmed, so everything can be taken back: before a change, what is there is kept in a private folder
+ *   (`file-history.ts`), and a change that cannot be kept is refused. `GET /desk/files/history` lists them and
+ *   `POST /desk/files/restore` takes one back, saving whatever is there now first.
  */
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { cp, lstat, mkdir, open, readdir, readFile, realpath, rename, rm, stat } from "node:fs/promises";
 import * as nodePath from "node:path";
+import { CannotKeep, move, type Entry, type FileHistory } from "./file-history.ts";
 
 export const HORIZON_MAX_LIST_ENTRIES = 500;
 export const HORIZON_MAX_READ_BYTES = 512 * 1024;
@@ -196,10 +200,94 @@ async function checkTree(path: string) {
 
 const JSON_HEADERS = { "cache-control": "no-store", "x-content-type-options": "nosniff" };
 
+/** What is at `path`, or null when nothing is. A link is returned as a link. */
+const found = (path: string) =>
+  lstat(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT" || error.code === "ENOTDIR") return null;
+    throw error;
+  });
+
+/** The folders above `rel`, made if missing. Any of them that is a link or a file refuses. */
+async function parentsFor(rootPath: string, rel: string): Promise<void> {
+  let at = rootPath;
+  for (const part of rel.split("/").slice(0, -1)) {
+    at = nodePath.join(at, part);
+    const info = await found(at);
+    if (info === null) await mkdir(at);
+    else if (!info.isDirectory()) throw new DeskFileError(403, "path resolves outside workspace root (symbolic link refused)");
+  }
+  await assertRealContained(rootPath, nodePath.join(rootPath, ...rel.split("/")), true);
+}
+
+const named = (info: { isDirectory(): boolean }, path: string): string => (info.isDirectory() ? `folder ${path}` : path);
+
+/**
+ * Takes one kept change back. Whatever is at the place now is kept first, so this never destroys anything, and the returned id
+ * takes this back in turn.
+ */
+async function takeBack(root: DeskWorkspaceRoot, history: FileHistory, entry: Entry, allowed: (abs: string) => void): Promise<string> {
+  const at = (stored: string) => {
+    const rel = cleanRelative(stored, false);
+    const abs = nodePath.join(root.path, ...rel.split("/"));
+    allowed(abs);
+    return { rel, abs };
+  };
+  const target = at(entry.path);
+  const gone = new DeskFileError(409, "It is no longer there, so there is nothing to take back.");
+  /** Keeps what is at `abs` by moving it away, and says how to bring it back. */
+  const setAside = async (rel: string, abs: string, words: string): Promise<string> => {
+    await assertRealContained(root.path, abs, true);
+    await checkTree(abs);
+    return history.keep({ kind: "content", rootId: root.id, path: rel, words }, { path: abs, take: (to) => move(abs, to) }, [entry.id]);
+  };
+
+  if (entry.kind === "created") {
+    if ((await found(target.abs)) === null) throw gone;
+    await assertRealContained(root.path, target.abs, false);
+    return setAside(target.rel, target.abs, `Removed ${target.rel}`);
+  }
+  if (entry.kind === "moved") {
+    const from = at(entry.from);
+    if ((await found(from.abs)) === null) throw gone;
+    await assertRealContained(root.path, from.abs, false);
+    await checkTree(from.abs);
+    await parentsFor(root.path, target.rel);
+    if ((await found(target.abs)) !== null) await setAside(target.rel, target.abs, `Replaced ${target.rel}`);
+    const undo = await history.keep({ kind: "moved", rootId: root.id, path: from.rel, from: target.rel, words: `Moved ${from.rel} back to ${target.rel}` }, undefined, [entry.id]);
+    await rename(from.abs, target.abs).catch(async (error: unknown) => {
+      await history.discard(undo);
+      throw error;
+    });
+    return undo;
+  }
+  const saved = history.saved(entry.id);
+  if ((await found(saved)) === null) throw new DeskFileError(404, "The kept copy is gone.");
+  await parentsFor(root.path, target.rel);
+  const current = await found(target.abs);
+  const undo =
+    current === null
+      ? await history.keep({ kind: "created", rootId: root.id, path: target.rel, words: `Restored ${target.rel}` }, undefined, [entry.id])
+      : await setAside(target.rel, target.abs, `Restored ${named(current, target.rel)}`);
+  try {
+    await cp(saved, target.abs, { recursive: true, errorOnExist: true, force: false });
+  } catch (error) {
+    // Put what was there back; its record goes with it.
+    if (current !== null) {
+      await rm(target.abs, { recursive: true, force: true });
+      await move(history.saved(undo), target.abs);
+    }
+    await history.discard(undo);
+    throw error;
+  }
+  return undo;
+}
+
 export async function serveDeskFiles(
   request: Request,
   url: URL,
   roots: readonly DeskWorkspaceRoot[] = configuredDeskRoots(),
+  /** Where earlier versions are kept. Without it nothing is changed. */
+  history?: FileHistory,
 ): Promise<Response> {
   try {
     if (url.pathname === "/desk/files/roots" && request.method === "GET") {
@@ -234,6 +322,34 @@ export async function serveDeskFiles(
       if (!found) throw new DeskFileError(404, "no workspace root configured");
       return found;
     };
+
+    /** The kept copies are Horizon's, also when a folder shown here happens to contain them. */
+    const notHistory = (abs: string): void => {
+      if (history !== undefined && (underOrEqual(abs, history.folder) || underOrEqual(history.folder, abs))) {
+        throw new DeskFileError(403, "That holds Horizon's own copies of earlier versions and cannot be changed here.");
+      }
+    };
+
+    if (url.pathname === "/desk/files/history" && request.method === "GET") {
+      const root = resolveRoot(url.searchParams.get("rootId"));
+      const changes = (await history?.list(root.id)) ?? [];
+      return Response.json({ changes: changes.map(({ id, at, words, path }) => ({ id, at, words, path })) }, { headers: JSON_HEADERS });
+    }
+
+    if (url.pathname === "/desk/files/restore" && request.method === "POST") {
+      const body = (await request.json().catch(() => null)) as { rootId?: unknown; id?: unknown } | null;
+      if (typeof body?.rootId !== "string" || typeof body.id !== "string" || !request.headers.get("content-type")?.startsWith("application/json"))
+        throw new DeskFileError(400, "A workspace and JSON request are required.");
+      const root = resolveRoot(body.rootId);
+      if (!root.writable) throw new DeskFileError(403, "workspace is read-only under current Horizon authority");
+      const id = body.id;
+      return await exclusive(async () => {
+        const entry = await history?.read(id);
+        if (history === undefined || entry === null || entry === undefined || entry.rootId !== root.id) throw new DeskFileError(404, "That change is no longer kept.");
+        const undo = await takeBack(root, history, entry, notHistory);
+        return Response.json({ ok: true, path: entry.path, undo, words: "Done." }, { headers: JSON_HEADERS });
+      });
+    }
 
     if (url.pathname === "/desk/files/list" && request.method === "GET") {
       const root = resolveRoot(url.searchParams.get("rootId"));
@@ -370,27 +486,43 @@ export async function serveDeskFiles(
         throw new DeskFileError(400, "Expected text up to 512 KiB.");
       return await exclusive(async () => {
         const op = body.op;
+        if (history === undefined) throw new CannotKeep(false);
+        /** Records the change, makes it, and drops the record if it did not happen. */
+        const recorded = async (change: Parameters<FileHistory["keep"]>[0], make: () => Promise<unknown>): Promise<string> => {
+          const undo = await history.keep(change);
+          try {
+            await make();
+          } catch (error) {
+            await history.discard(undo);
+            throw error;
+          }
+          return undo;
+        };
         if (op === "createFile") {
           const rel = cleanRelative(body.path, false);
           const abs = nodePath.join(root.path, ...rel.split("/"));
           await assertRealContained(root.path, abs, true);
-          await writeNew(abs, typeof body.content === "string" ? body.content : "").catch(
-            (e: NodeJS.ErrnoException) => {
+          notHistory(abs);
+          const undo = await recorded({ kind: "created", rootId: root.id, path: rel, words: `Created ${rel}` }, () =>
+            writeNew(abs, typeof body.content === "string" ? body.content : "").catch((e: NodeJS.ErrnoException) => {
               if (e.code === "EEXIST") throw new DeskFileError(409, "a file with that name already exists");
               throw new DeskFileError(500, e.message);
-            },
+            }),
           );
-          return Response.json({ ok: true, path: rel }, { headers: JSON_HEADERS });
+          return Response.json({ ok: true, path: rel, undo }, { headers: JSON_HEADERS });
         }
         if (op === "createDirectory") {
           const rel = cleanRelative(body.path, false);
           const abs = nodePath.join(root.path, ...rel.split("/"));
           await assertRealContained(root.path, abs, true);
-          await mkdir(abs, { recursive: false }).catch((e: NodeJS.ErrnoException) => {
-            if (e.code === "EEXIST") throw new DeskFileError(409, "a folder with that name already exists");
-            throw new DeskFileError(500, e.message);
-          });
-          return Response.json({ ok: true, path: rel }, { headers: JSON_HEADERS });
+          notHistory(abs);
+          const undo = await recorded({ kind: "created", rootId: root.id, path: rel, words: `Created folder ${rel}` }, () =>
+            mkdir(abs, { recursive: false }).catch((e: NodeJS.ErrnoException) => {
+              if (e.code === "EEXIST") throw new DeskFileError(409, "a folder with that name already exists");
+              throw new DeskFileError(500, e.message);
+            }),
+          );
+          return Response.json({ ok: true, path: rel, undo }, { headers: JSON_HEADERS });
         }
         if (op === "rename") {
           const oldRel = cleanRelative(body.path, false);
@@ -401,8 +533,10 @@ export async function serveDeskFiles(
           await assertRealContained(root.path, newAbs, true);
           await requireAbsent(newAbs);
           await checkTree(oldAbs);
-          await rename(oldAbs, newAbs);
-          return Response.json({ ok: true, path: newRel }, { headers: JSON_HEADERS });
+          notHistory(oldAbs);
+          notHistory(newAbs);
+          const undo = await recorded({ kind: "moved", rootId: root.id, path: oldRel, from: newRel, words: `Renamed ${oldRel} to ${newRel}` }, () => rename(oldAbs, newAbs));
+          return Response.json({ ok: true, path: newRel, undo }, { headers: JSON_HEADERS });
         }
         if (op === "copy") {
           const srcRel = cleanRelative(body.path, false);
@@ -413,22 +547,27 @@ export async function serveDeskFiles(
           await assertRealContained(root.path, destAbs, true);
           await requireAbsent(destAbs);
           await checkTree(srcAbs);
-          await cp(srcAbs, destAbs, { recursive: true, errorOnExist: true, force: false });
-          return Response.json({ ok: true, path: destRel }, { headers: JSON_HEADERS });
+          notHistory(srcAbs);
+          notHistory(destAbs);
+          const undo = await recorded({ kind: "created", rootId: root.id, path: destRel, words: `Copied ${srcRel} to ${destRel}` }, () => cp(srcAbs, destAbs, { recursive: true, errorOnExist: true, force: false }));
+          return Response.json({ ok: true, path: destRel, undo }, { headers: JSON_HEADERS });
         }
         if (op === "delete") {
           const rel = cleanRelative(body.path, false);
           const abs = nodePath.join(root.path, ...rel.split("/"));
           await assertRealContained(root.path, abs, false);
           await checkTree(abs);
+          notHistory(abs);
+          const info = await lstat(abs);
           // The person confirmed the revision they were shown. A file replaced since is not the one they agreed to remove.
-          if ((await lstat(abs)).isFile()) {
+          if (info.isFile()) {
             if (typeof body.expectedVersion !== "string") throw new DeskFileError(400, "Deleting a file needs the revision you confirmed. Open it first. Nothing was deleted.");
             if ((await fileDigest(abs)) !== body.expectedVersion)
               throw new DeskFileError(409, "File changed since you confirmed. Nothing was deleted.");
           }
-          await rm(abs, { recursive: true, force: false });
-          return Response.json({ ok: true, path: rel }, { headers: JSON_HEADERS });
+          // Deleting is moving it into the kept copies: there is no moment at which it is gone from both places.
+          const undo = await history.keep({ kind: "content", rootId: root.id, path: rel, words: `Deleted ${named(info, rel)}` }, { path: abs, take: (to) => move(abs, to) });
+          return Response.json({ ok: true, path: rel, undo }, { headers: JSON_HEADERS });
         }
         if (op === "write") {
           const rel = cleanRelative(body.path, false);
@@ -446,19 +585,25 @@ export async function serveDeskFiles(
           const bytes = Buffer.from((original.subarray(0, 3).toString("hex") === "efbbbf" ? "\ufeff" : "") + content);
           if (bytes.length > HORIZON_MAX_READ_BYTES || bytes.includes(0))
             throw new DeskFileError(400, "Expected text up to 512 KiB.");
+          notHistory(abs);
           const temp = nodePath.join(nodePath.dirname(abs), ".desk-" + randomUUID());
           await writeNew(temp, bytes, info.mode & 0o777);
+          let undo: string | undefined;
           try {
             await assertRealContained(root.path, abs);
             if (digest(await readFile(abs)) !== body.expectedVersion)
               throw new DeskFileError(409, "File changed during save.");
-            await rename(temp, abs);
+            if (!bytes.equals(original)) undo = await history.keep({ kind: "content", rootId: root.id, path: rel, words: `Changed ${rel}` }, { path: abs, take: (to) => writeNew(to, original, info.mode & 0o777) });
+            await rename(temp, abs).catch(async (error: unknown) => {
+              if (undo !== undefined) await history.discard(undo);
+              throw error;
+            });
           } finally {
             await rm(temp, { force: true });
           }
           if (digest(await readFile(abs)) !== digest(bytes))
             throw new DeskFileError(409, "Could not verify saved file.");
-          return Response.json({ ok: true, version: digest(bytes) }, { headers: JSON_HEADERS });
+          return Response.json({ ok: true, version: digest(bytes), ...(undo === undefined ? {} : { undo }) }, { headers: JSON_HEADERS });
         }
         throw new DeskFileError(400, `unsupported file operation: ${String(op)}`);
       });
@@ -466,6 +611,9 @@ export async function serveDeskFiles(
 
     return new Response("Not Found", { status: 404, headers: JSON_HEADERS });
   } catch (err) {
+    if (err instanceof CannotKeep) {
+      return Response.json({ ok: false, error: err.message }, { status: err.tooBig ? 413 : 507, headers: JSON_HEADERS });
+    }
     if (err instanceof DeskFileError) {
       return Response.json({ ok: false, error: err.message }, { status: err.status, headers: JSON_HEADERS });
     }
