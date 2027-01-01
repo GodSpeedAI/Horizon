@@ -1,7 +1,7 @@
 /**
  * The background work that docs/design/organization-experience/PREREGISTRATION-2.json asks for: a real Workbench opening
  * and ending at least one case a second for as long as anything is measured, and the comparison fixed there. It makes no
- * measurement and starts nothing by itself; the run that does is not written yet.
+ * measurement and starts nothing by itself; scripts/ux10-measure.ts does.
  */
 export interface Sample { readonly at: number; readonly opened: number; readonly ended: number }
 const WINDOW_MS = 10_000;
@@ -28,7 +28,7 @@ export async function workbenchWork(go: Go, on: { readonly institutionId: string
   const before = new Set(await over()), seen = new Set<string>(), run = `ux10-${Date.now()}`;
   let n = 0;
   return {
-    open: async () => { await go("mandate.observe", { source: on.source, type: on.type, eventId: `${run}-${n++}`, facts: on.facts }); },
+    open: async () => { await go("mandate.observe", { source: on.source, type: on.type, eventId: `${run}-${on.type}-${n++}`, facts: on.facts }); },
     ended: async () => { for (const id of await over()) if (!before.has(id)) seen.add(id); return seen.size; },
   };
 }
@@ -55,4 +55,19 @@ export async function keepWorking(work: { open(): Promise<void>; ended(): Promis
     await sleep(Math.max(0, due - now()));
   }
   return samples;
+}
+
+/** The team whose cases end with no person asked, and how many standing responsibilities feed it. */
+export const BACKGROUND = { title: "Background Shop", source: "ux10", type: "ux10.work", duties: 40, facts: { stock: 1, shelf: "bg" } } as const;
+
+/** Starts the work on a seeded rig. Each opening goes to the next responsibility, so none reaches its daily allowance. */
+export async function background(go: Go): Promise<{ stop(): Promise<boolean> }> {
+  const { institutions } = (await go("institution.list", {})) as { institutions: { institutionId: string; title: string }[] };
+  const shop = institutions.find((i) => i.title === BACKGROUND.title);
+  if (!shop) throw new Error("This folder holds no team for the background work.");
+  const each = await Promise.all(Array.from({ length: BACKGROUND.duties }, (_, k) => workbenchWork(go, { institutionId: shop.institutionId, source: BACKGROUND.source, type: `${BACKGROUND.type}-${k}`, facts: BACKGROUND.facts })));
+  let n = 0, over = false;
+  const running = keepWorking({ open: () => each[n++ % each.length]!.open(), ended: each[0]!.ended }, () => over);
+  running.catch(() => undefined);
+  return { stop: async () => { over = true; return keptUp(await running); } };
 }

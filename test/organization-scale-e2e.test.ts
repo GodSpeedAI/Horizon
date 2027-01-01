@@ -246,6 +246,11 @@ describe.skipIf(binary === null)("the organization in the browser", () => {
       // The same checks on a screen broken on purpose: both built-in checks AND unconditional axe-core catch defects.
       await page.evaluate(() => { const at = document.querySelector('[data-view-id="decide"]')!; at.insertAdjacentHTML("beforeend", '<button id="decide-h"></button><h2>Fine</h2><h4>Skips one</h4><p>Too faint</p><button>Small</button><div>wide</div>'); const [faint, small, wide] = [...at.children].slice(-3) as HTMLElement[]; Object.assign(faint!.style, { color: "#bbb", background: "#fff" }); Object.assign(small!.style, { height: "12px", minHeight: "0", padding: "0", outline: "none", boxShadow: "none" }); Object.assign(wide!.style, { width: "3000px", height: "1px" }); });
       expect([...new Set((await faults(page, '[data-view-id="decide"]')).map((f) => f.rule))].sort()).toEqual(["axe", "contrast", "duplicate id", "heading order", "name", "too small", "too wide"]);
+      // And once right through, by keyboard alone: asked, confirmed, answered, and gone from Needs You.
+      const waiting = await page.locator(".decision-card").first().getAttribute("data-card-id");
+      await reachAny(() => reach('.decision-card [data-choice="accept"]', "Tab"), () => reach('.decision-card [data-choice="accept"]', "Shift+Tab")); await page.keyboard.press("Enter"); await page.locator(".preview").waitFor();
+      await reachAny(() => reach("[data-confirm]", "Tab"), () => reach("[data-confirm]", "Shift+Tab")); await page.keyboard.press("Enter"); await page.locator(`[data-card-id="${waiting}"]`).waitFor({ state: "detached" });
+      expect(d.bench.answered).toEqual([waiting!.replace("organization:", "")]);
     } finally { await d.clean(); }
   }, 180_000);
 

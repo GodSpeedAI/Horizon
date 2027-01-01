@@ -7,10 +7,10 @@ import { z } from "zod";
 import type { Access } from "../adapters/workshop.ts";
 import { NoteRefused } from "./notes.ts";
 import type { OrganizationPorts } from "./organization.ts";
-import { call, folders, runningTeams, type Team } from "./organization-work.ts";
+import { call, folders, runningTeams, served, type Standing, type Team } from "./organization-work.ts";
 
-export interface Guest { readonly id: string; readonly name: string; readonly cellId: string | null; readonly institutionId: string; readonly limits: { readonly open: number; readonly perDay: number }; readonly expiresAt: string; readonly status: string; readonly openedToday: number }
-export interface Host { readonly participant: string; readonly cellId: string; readonly name: string; readonly institution: string; readonly url: string; readonly expiresAt: string; readonly status: string }
+export interface Guest { readonly standing: Standing; /** How what it has opened is known. */ readonly openedStanding: Standing; readonly id: string; readonly name: string; readonly cellId: string | null; readonly institutionId: string; readonly limits: { readonly open: number; readonly perDay: number }; readonly expiresAt: string; readonly status: string; readonly openedToday: number }
+export interface Host { readonly standing: Standing; readonly participant: string; readonly cellId: string; readonly name: string; readonly institution: string; readonly url: string; readonly expiresAt: string; readonly status: string }
 export interface CellsView { readonly connected: boolean; readonly words: string; readonly guests: readonly Guest[]; readonly hosts: readonly Host[]; readonly teams: readonly Team[]; readonly folders: readonly { readonly id: string; readonly name: string }[] }
 
 const text = z.string().trim().min(1), ref = text.max(120);
@@ -25,7 +25,7 @@ async function view(ports: OrganizationPorts, access: Access): Promise<CellsView
   if (access.kind !== "ready") return { connected: false, words: access.words, guests: [], hosts: [], teams: [], folders: [] };
   const [{ mayAskUs, weMayAsk }, teams, places] = await Promise.all([call<{ mayAskUs: readonly Guest[]; weMayAsk: readonly Host[] }>(access, "cell.list", {}, false), runningTeams(ports, access), folders(access)]);
   if (!Array.isArray(mayAskUs) || !Array.isArray(weMayAsk)) throw new NoteRefused("Workbench did not answer in a form this desk can read.");
-  return { connected: true, words: "", guests: mayAskUs, hosts: weMayAsk, teams: teams.filter((t) => !t.id.startsWith("cell:")), folders: places };
+  return { connected: true, words: "", guests: mayAskUs.map((g) => ({ ...g, standing: served(g.standing), openedStanding: served(g.openedStanding) })), hosts: weMayAsk.map((h) => ({ ...h, standing: served(h.standing) })), teams: teams.filter((t) => !t.id.startsWith("cell:")), folders: places };
 }
 
 export async function changeCells(ports: OrganizationPorts, access: Access, input: unknown): Promise<{ readonly cells: CellsView; readonly code?: string }> {

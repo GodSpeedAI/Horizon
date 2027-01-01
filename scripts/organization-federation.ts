@@ -262,10 +262,10 @@ try {
   tell(`Operations measures with fixed checks and Sam verifies. ${MODEL && !LATE ? "Improvement reads its cost with a fixed check until the first change is adopted, then gives that step to Operations." : "Improvement gives its first step to Operations, on the same machine."} Product gives its first step to the research lab, on the other one.`);
 
   part("Standing responsibilities");
-  const duty = async (name: string, title: string, serves: Any, owner: string, direction: string, watches: Any[], done_when: string[], limits: Any, claims: Any[] = [], may_look = false): Promise<string> => {
+  const duty = async (name: string, title: string, serves: Any, owner: string, direction: string, watches: Any[], done_when: string[], limits: Any, claims: Any[] = [], may_look = false, alongside = false): Promise<string> => {
     const w = (await taken(post("/work", { op: "duty", id: org[name]!.id, institution: running[name], terms: { title, direction, serves, owner, watches, done_when, limits, claims, priority: 5, ends: new Date(Date.now() + 7 * 86_400_000).toISOString(), workspace: hq.folder, start_now: false, may_look } }), title)).work!;
     const d = w.duties!.find((x) => x.terms.title === title && x.status === "proposed")!;
-    await approving(() => post("/work", { op: "start_duty", id: org[name]!.id, institution: running[name], duty: d.mandateId, digest: d.digest, alongside: false }), `start ${title}`);
+    await approving(() => post("/work", { op: "start_duty", id: org[name]!.id, institution: running[name], duty: d.mandateId, digest: d.digest, alongside }), `start ${title}`);
     return d.mandateId;
   };
   lookBack = async () => ({ attention: await hq.items(), teams: Object.fromEntries(await Promise.all(["operations", "improvement", "product"].filter((n) => org[n]).map(async (n) => [n, (await workOf(org[n]!.id)).institutions.find((i) => i.institution.institutionId === running[n])?.cases.slice(-3)] as const))) });
@@ -427,8 +427,9 @@ try {
   for (const [who, read, words] of [["Improvement", improving, org.improvement!.title], ["Product", product, org.product!.title]] as const) {
     let again = 0;
     const reached = await until(`${who} reaches Sam`, async () => {
-      if ((await read())?.steps.some((s) => s.status === "waiting")) return "waiting";
-      for (const i of await hq.items()) if (i.kind === "stopped") {
+      const mine = await read();
+      if (mine?.steps.some((s) => s.status === "waiting")) return "waiting";
+      for (const i of await hq.items()) if (i.kind === "stopped" && i.caseId === mine?.caseId) {
         // Tried twice more at most: trying until a model happens to pass would prove nothing.
         if (again === 2) return `stopped three times: ${i.because}`;
         await hq.answer(i, "again");
@@ -462,7 +463,7 @@ try {
       // Neither is bound to the other, and what each is told names neither the other nor what they share.
       const { product, improvement } = JOURNEY_C;
       const standing = (name: "product" | "improvement", owner: string, serves: Any) =>
-        duty(name, JOURNEY_C[name].title, serves, owner, JOURNEY_C[name].direction, heard(JOURNEY_C[name].event), ["What was found is written down", "What else it touches is said"], { open: 1, perDay: 6, tokens: 4_000_000 }, [], true);
+        duty(name, JOURNEY_C[name].title, serves, owner, JOURNEY_C[name].direction, heard(JOURNEY_C[name].event), ["What was found is written down", "What else it touches is said"], { open: 1, perDay: 6, tokens: 4_000_000 }, [], true, true); // each team already has a duty for the same measure; Sam says both should go on
       const everything = async (): Promise<{ id: string; by?: { institution?: string }; institutionId?: string }[]> => [...(((await hq.go("change.list")) as Any).changes ?? []), ...(await hq.items()).filter((i) => i.kind === "conflict")];
       const before = (await everything()).map((r) => r.id);
       const started: [string, string][] = [];

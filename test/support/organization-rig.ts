@@ -26,8 +26,12 @@ export async function until<T>(what: string, look: () => Promise<T | null | unde
 }
 
 /** `answers`: what the stand-in for an AI model says to one question. It is the only "model" here, and it runs on this computer. */
-export async function startRig(workbench: string, options: { readonly answers?: (question: string) => string | Promise<string> } = {}) {
-  const WORKBENCH = resolve(workbench), root = mkdtempSync(join(tmpdir(), "organization-rig-")), clean: (() => unknown)[] = [() => rmSync(root, { recursive: true, force: true })];
+/**
+ * `horizon`: the checkout whose Horizon is started, when it is not this one (its desk must be built). `root`: a folder to work
+ * in and to keep, so what one rig set down another finds. `bypassCSP`: for timing from inside the page.
+ */
+export async function startRig(workbench: string, options: { readonly answers?: (question: string) => string | Promise<string>; readonly horizon?: string; readonly root?: string; readonly bypassCSP?: boolean } = {}) {
+  const WORKBENCH = resolve(workbench), root = options.root ?? mkdtempSync(join(tmpdir(), "organization-rig-")), clean: (() => unknown)[] = options.root ? [] : [() => rmSync(root, { recursive: true, force: true })];
   const env: Record<string, string | undefined> = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(COGNATE_|SEA_FORGE_|XDG_|HORIZON_(?!DOMAINFORGE))/.test(k)));
   // This process reads Workbench's code as well, so nothing of the person's own folders may be in reach of it either.
   for (const kind of ["DATA", "STATE", "CONFIG", "CACHE"]) process.env[`XDG_${kind}_HOME`] = env[`XDG_${kind}_HOME`] = join(root, `xdg-${kind.toLowerCase()}`);
@@ -67,7 +71,7 @@ export async function startRig(workbench: string, options: { readonly answers?: 
     await go("identity.connectHorizon");
 
     const config = await writeConfig(join(root, "horizon.toml"), { ...horizonDocument({ storePath: join(root, "horizon.sqlite"), secretPath: join(root, "launch.secret") }), server: { port: 0, bind_host: "127.0.0.1" }, workshop: { url: `http://127.0.0.1:${port}`, key_path: join(root, "secrets/workbench.key") } });
-    const horizon = Bun.spawn(["script", "-qfec", "bun run src/main.ts", "/dev/null"], { cwd: ROOT, stdin: "pipe", stdout: "pipe", stderr: "pipe", env: horizonEnv(env, root, config) });
+    const horizon = Bun.spawn(["script", "-qfec", "bun run src/main.ts", "/dev/null"], { cwd: resolve(options.horizon ?? ROOT), stdin: "pipe", stdout: "pipe", stderr: "pipe", env: horizonEnv(env, root, config) });
     clean.push(async () => { horizon.kill(); await horizon.exited; });
     let printed = "";
     void (async () => { const text = new TextDecoder(); for await (const chunk of horizon.stdout) printed += text.decode(chunk).replaceAll("\r", ""); })();
@@ -76,7 +80,7 @@ export async function startRig(workbench: string, options: { readonly answers?: 
 
     const browser: Browser = await chromium.launch({ executablePath: binary!, headless: true });
     clean.push(() => browser.close());
-    const page: Page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+    const page: Page = await (await browser.newContext({ viewport: { width: 1440, height: 900 }, bypassCSP: options.bypassCSP ?? false })).newPage();
     page.setDefaultTimeout(15_000);
     await page.goto(new URL("desk", url).href);
     await page.locator("#pairing-code, .desk").first().waitFor();

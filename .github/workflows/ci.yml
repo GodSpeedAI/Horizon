@@ -246,7 +246,7 @@ jobs:
         env:
           COGNATE_WORKBENCH_DIR: ${{ github.workspace }}/../workbench-pin
         run: >-
-          bun test --timeout 300000 test/hum1-needs-you-live.test.ts test/joint-mandate-store.test.ts
+          bun test --timeout 300000 test/hum1-needs-you-live.test.ts test/joint-mandate-store.test.ts test/twin4-whatif-live.test.ts
           --reporter=junit --reporter-outfile="$RUNNER_TEMP/junit-joint.xml"
 
       - name: Write pass lines, and require that nothing was skipped
@@ -256,7 +256,7 @@ jobs:
           just evidence-lines "$RUNNER_TEMP/evidence" "$RUNNER_TEMP/junit-joint.xml"
           echo "# Cognate-Workbench ${WORKBENCH_REF}" >> "$RUNNER_TEMP/evidence/tests.txt"
           cat "$RUNNER_TEMP/evidence/tests.txt"
-          [ "$(grep -c '^(pass) ' "$RUNNER_TEMP/evidence/tests.txt")" -ge 2 ]
+          [ "$(grep -c '^(pass) ' "$RUNNER_TEMP/evidence/tests.txt")" -ge 3 ]
           ! grep -E '^\((skip|todo|fail)\)' "$RUNNER_TEMP/evidence/tests.txt"
 
       - name: Upload joint evidence

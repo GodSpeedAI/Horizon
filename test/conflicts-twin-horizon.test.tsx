@@ -85,7 +85,7 @@ const baseTerms: Duty["terms"] = {
 };
 
 const duty = (over: Omit<Partial<Duty>, "terms"> & { terms?: Partial<Duty["terms"]> }): Duty => ({
-  mandateId: "m-alpha",
+  mandateId: "m-alpha", standing: "declared",
   institutionId: "i-alpha",
   institution: "Team Alpha",
   worldRef: "world:alpha@sha256:1",
@@ -144,8 +144,8 @@ function makeWorld(worldRef: string, opts: { duties: readonly Duty[]; resources:
         if (capability === "institution.list") {
           return {
             institutions: [
-              { institutionId: "i-alpha", title: "Team Alpha", worldRef, status: "active", cases: 1 },
-              { institutionId: "i-beta", title: "Team Beta", worldRef, status: "active", cases: 1 },
+              { institutionId: "i-alpha", title: "Team Alpha", worldRef, status: "active", cases: 1, standing: "observed" },
+              { institutionId: "i-beta", title: "Team Beta", worldRef, status: "active", cases: 1, standing: "observed" },
             ],
           };
         }
@@ -368,8 +368,8 @@ describe("TWIN-3 & TWIN-4: mandatory standing across all views, non-promotion, a
       worldRef,
       used: 5_000,
       episodes: [
-        { caseId: "e1", why: "run", at: "2026-12-20T09:00:00Z", status: "settled" },
-        { caseId: "e2", why: "run", at: "2026-12-21T09:00:00Z", status: "settled" },
+        { caseId: "e1", why: "run", at: "2026-12-20T09:00:00Z", status: "settled", standing: "observed" },
+        { caseId: "e2", why: "run", at: "2026-12-21T09:00:00Z", status: "settled", standing: "observed" },
       ],
     });
     const w2 = makeWorld(worldRef, { duties: [busyAlpha, beta], resources: [{ resource: "press", amount: 3, why: "", used: 2 }], items: [legacyClash] });

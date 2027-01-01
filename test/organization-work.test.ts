@@ -8,9 +8,9 @@ import { createSqliteStore } from "./support/organization-store.ts";
 import type { Access } from "../src/adapters/workshop.ts";
 import { changeOrganization, type OrganizationPorts, type OrganizationView } from "../src/capabilities/organization.ts";
 import { readEvents } from "../src/domain/organization/observe.ts";
-import { MatterChanged, answerMatter, changeWork, readAttention, readWork, recordsOf, refusalIn, type AttentionItem, type WorkingInstitution } from "../src/capabilities/organization-work.ts";
+import { MatterChanged, answerMatter, changeWork, readAttention, readWork, recordsOf, refusalIn, runningTeams, type AttentionItem, type WorkingInstitution } from "../src/capabilities/organization-work.ts";
 import { changeTogether } from "../src/capabilities/organization-direction.ts";
-import type { CellsView } from "../src/capabilities/organization-cells.ts";
+import { type CellsView } from "../src/capabilities/organization-cells.ts";
 import type { EventMap, Institution, Interaction } from "../src/domain/organization/manifest.ts";
 
 const CHARTER = readFileSync(join(import.meta.dir, "../examples/organizations/research/documents/CHARTER.md"), "utf8");
@@ -215,7 +215,7 @@ describe("standing responsibilities", () => {
     try {
       const view = await readWork(s.ports, w.access, o.id);
       expect(view.duties!.map((d) => d.mandateId)).toEqual(["m-1"]);
-      expect(view.teams).toEqual([{ id: "i-1", title: "Institute" }]);
+      expect(view.teams).toEqual([{ id: "i-1", title: "Institute", standing: "unknown" }]);
       await changeWork(s.ports, w.access, { op: "duty", id: o.id, institution: "i-1", terms });
       expect(w.asked.find((a) => a.capability === "mandate.propose")!.input).toEqual({
         institutionId: "i-1",
@@ -293,6 +293,26 @@ describe("teams on other machines, and all teams at once", () => {
     if (a.capability === "cell.list") return { mayAskUs: [], weMayAsk: hosts };
     return a.capability === "cell.invite" ? { id: "g-1", code: "the-code" } : {};
   });
+  // TWIN-3: what Workbench says about how each fact is known is served on, and what it does not say is never taken as seen.
+  test("how each team, permission and host is known is carried through, again after a decision; unsaid is unknown", async () => {
+    const s = await setup();
+    try {
+      const o = await s.make("Institute", "institute"), world = o.approved!.institution.world_ref;
+      const guest = { id: "g-1", name: "The shop", cellId: "c", institutionId: "i-1", limits: { open: 1, perDay: 5 }, expiresAt: host.expiresAt, status: "active", openedToday: 0 };
+      const said = (tags: boolean) => workbench((a) => {
+        if (a.capability === "institution.list") return { institutions: [{ institutionId: "i-1", title: "Institute", worldRef: world, status: "active", ...(tags ? { standing: "declared" } : {}) }] };
+        if (a.capability === "cell.list") return { mayAskUs: [{ ...guest, ...(tags ? { standing: "declared", openedStanding: "observed" } : {}) }], weMayAsk: [{ ...host, ...(tags ? { standing: "inferred" } : {}) }] };
+        return {};
+      });
+      for (const tags of [true, false, true]) {
+        const w = said(tags), { cells } = (await changeTogether(s.ports, w.access, { op: "withdraw", cell: "g-1" })) as { cells: CellsView };
+        expect(cells.teams.map((t) => t.standing)).toEqual([tags ? "declared" : "unknown"]);
+        expect(cells.guests.map((g) => [g.standing, g.openedStanding])).toEqual([tags ? ["declared", "observed"] : ["unknown", "unknown"]]);
+        expect(cells.hosts.map((h) => h.standing)).toEqual([tags ? "inferred" : "unknown"]);
+        expect((await runningTeams(s.ports, w.access as never)).map((t) => t.standing)).toEqual(tags ? ["declared", "inferred"] : ["unknown", "unknown"]);
+      }
+    } finally { s.clean(); }
+  });
   const invite = { op: "invite", team: "i-1", name: "The shop", url: "https://here.example", folder: "w-1", open: 1, per_day: 5, days: 30 };
   test("an invitation is for one's own running team and waits for the code; without it nothing is sent", async () => {
     const s = await setup();
@@ -303,7 +323,7 @@ describe("teams on other machines, and all teams at once", () => {
       expect(s.words.at(-1)).toMatch(/^Invite "The shop" .*to send work to your team "Institute"/);
       expect(s.words.at(-1)).not.toContain("i-1");
       expect(got.code).toBe("the-code");
-      expect(got.cells.teams).toEqual([{ id: "i-1", title: "Institute" }]);
+      expect(got.cells.teams).toEqual([{ id: "i-1", title: "Institute", standing: "unknown" }]);
       expect(s.confirmed.at(-1)).toMatchObject({ operation: "horizon.organization.invite", params: { institution: "i-1", name: "The shop", open: "1", per_day: "5" } });
       expect(w.asked.find((a) => a.capability === "cell.invite")!.input).toMatchObject({ institutionId: "i-1", workspaceId: "w-1", limits: { open: 1, perDay: 5 } });
       s.deny();
