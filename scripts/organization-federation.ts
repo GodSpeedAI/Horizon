@@ -23,6 +23,7 @@ import { resolveDomainforgeBin } from "../src/adapters/domainforge-cli.ts";
 import { horizonDocument, writeConfig } from "../test/support/config.ts";
 import { binary } from "../test/support/desk-browser.ts";
 import { buildDesk } from "./build-desk.ts";
+import { measuredChange } from "./organization-journeys.ts";
 
 const option = (name: string): string | undefined => { const n = process.argv.indexOf(`--${name}`); return n < 0 ? undefined : process.argv[n + 1]; };
 const [checkout] = process.argv.slice(2);
@@ -333,7 +334,7 @@ try {
   let ops = org.operations!;
   ops = org.operations = (await taken(post("/work", { op: "improve", id: ops.id, institution: running.operations, expected_rev: ops.rev }), "improve")).organization!;
   // The team's own proposal is the one adopted and measured when it passed.
-  const found = (proposed_branch && ops.improvements!.find((i) => i.branch === proposed_branch)) || ops.improvements!.at(-1)!;
+  const { found, by } = measuredChange(proposed_branch, ops.improvements!);
   must(found.plan && found.verdict === "better" && found.branch, `no better arrangement was found: ${found.words} (${found.verdict})`);
   const branch = ops.branches.find((b) => b.id === found.branch)!, held = found.evaluation!.held_out;
   await page.reload(); await page.locator(".desk").waitFor(); await page.locator('[data-view="organization"]').click();
@@ -350,8 +351,8 @@ try {
   // The ten refused readings must still reach Sam; only the computed change is known to spare exactly the others.
   must(first.asked === 40 && second.asked >= 10 && (proposed_branch !== null || second.asked === 10), `every reading should reach Sam before, and the ten severe ones after: ${first.asked}, ${second.asked}`);
   must(second.asked < first.asked, `the person was asked as often as before: ${first.asked}, then ${second.asked}`);
-  Object.assign(result, { improvement: { noticed: found.words, condition: found.plan.finding.condition, held_out: held, asked_before: first.asked, asked_after: second.asked, went_on_before: first.went_on, went_on_after: second.went_on, ms_before: first.ms, ms_after: second.ms, cases_each: 40, limits: found.limits } });
-  tell(`Horizon noticed: “${found.words}” It drew the change from ${found.plan.split.found.length} cases and tested it on ${held.cases} others: ${held.person_steps} requests to a person before, ${held.still_asked} with it, ${held.missed_stops} of ${held.stops} refusals missed. Sam adopted it as version ${ops.approved!.version} with a code.\n\nThe same 40 invented measurements, before and after: Sam was asked **${first.asked}** times, then **${second.asked}**. Each time two refusals in a row had paused the responsibility, Sam also said to go on (${first.went_on} times, then ${second.went_on}). Every refusal was still asked for.`);
+  Object.assign(result, { improvement: { proposed_by: by, noticed: found.words, condition: found.plan.finding.condition, held_out: held, asked_before: first.asked, asked_after: second.asked, went_on_before: first.went_on, went_on_after: second.went_on, ms_before: first.ms, ms_after: second.ms, cases_each: 40, limits: found.limits } });
+  tell(`${by === "model" ? "The team proposed" : "Horizon noticed"}: “${found.words}” It drew the change from ${found.plan.split.found.length} cases and tested it on ${held.cases} others: ${held.person_steps} requests to a person before, ${held.still_asked} with it, ${held.missed_stops} of ${held.stops} refusals missed. Sam adopted it as version ${ops.approved!.version} with a code.\n\nThe same 40 invented measurements, before and after: Sam was asked **${first.asked}** times, then **${second.asked}**. Each time two refusals in a row had paused the responsibility, Sam also said to go on (${first.went_on} times, then ${second.went_on}). Every refusal was still asked for.`);
 
   // Experts see the case and nothing else of this computer, so what is known has to be said. From scripts/standing-scale.ts in Workbench, 2026-12-27.
   const MEASURED = "This is all that was measured; give it to whoever looks into it: to look for due work, Workbench takes 0.6 ms and 8 reads with 30 teams, 17 ms and 56 reads with 300, and 104 ms and 542 reads with 3,000. Reading Needs You takes 1 to 7 ms at every size. Nobody has timed the page itself.";
