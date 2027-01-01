@@ -181,7 +181,11 @@ try {
     if (name) await picture(name);
     const id = await card.getAttribute("data-card-id");
     await card.locator(`[data-choice="${choice}"]`).click();
+    const from = printed.length;
     await page.locator("[data-confirm]").click(); clicks++;
+    // An answer waits for the code on Horizon's terminal, and then the button is pressed again.
+    const asked = await until("the answer is taken or a code is asked for", async () => (/Code: \d{6}/.test(printed.slice(from)) ? "code" : (await page.locator(`[data-card-id="${id}"]`).count()) === 0 && "taken"), 30_000, 200);
+    if (asked === "code") { await typeCode(from); await page.locator("[data-confirm]").click(); clicks++; }
     await page.locator(`[data-card-id="${id}"]`).waitFor({ state: "detached" });
   };
 
@@ -234,7 +238,9 @@ try {
   await page.getByText("Teams on other machines").click();
   await page.getByRole("button", { name: "Use a code you were given" }).click();
   await page.getByLabel("The code").fill(code as string); await page.getByLabel("What they should call you").fill("Headquarters");
+  const joining = printed.length;
   await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await typeCode(joining);
   await page.getByText("Connected. You can now let that team hold a role.").waitFor();
   await picture("1-other-machines");
   const { hosts } = (await taken(post("/together", { op: "cells" }), "cells")).cells, host = hosts[0].participant as string;
@@ -337,7 +343,7 @@ try {
   const retired = running.operations!;
   await put("operations", { OperationsAnalyst: facts("used_percent, severity"), OperationsChecker: person(), ClosingGate: { substrate: "program", participant: "facts.compare", instructions: "used_percent <= 100" }, Founder: person() });
   const imp = (await workOf(org.improvement!.id)).institutions.find((i) => i.institution.institutionId === running.improvement)!;
-  await taken(post("/work", { op: "rebind", id: org.improvement!.id, institution: running.improvement, expected_revision: imp.institution.revision, binding: { role: "OperationsPartner", substrate: "institution", participant: running.operations, instructions: "", reason: "" } }), "rebind");
+  await approving(() => post("/work", { op: "rebind", id: org.improvement!.id, institution: running.improvement, expected_revision: imp.institution.revision, binding: { role: "OperationsPartner", substrate: "institution", participant: running.operations, instructions: "", reason: "" } }), "rebind");
   await taken(post("/work", { op: "retire", id: ops.id, institution: retired }), "retire the first copy");
   await duty("operations", "Keep the disk from filling up", measureOf("operations"), "Founder", "Look at every reported measurement and close it, or bring it to a person.", heard("disk.measured"), ["The measured share is written down", "It was checked when it matters"], { open: 5, perDay: 200, tokens: 1_000_000 });
   const second = await settleAll(40, "made-up-after");
@@ -369,8 +375,8 @@ try {
     const mine = plan?.parts.findIndex((p) => p.kind === "case" && p.institution === running.product) ?? -1;
     if (plan) tell(`A model drafted, in ${((Date.now() - t0) / 1000).toFixed(0)} s, from the teams that really work:\n${plan.parts.map((p) => `- ${p.team}, ${p.kind}: ${p.title}`).join("\n") || "- nothing"}\n${plan.dropped.map((d) => `- left out: ${d}`).join("\n")}`);
     if (plan && mine >= 0) { given = plan.parts[mine]!.text; await page.getByRole("button", { name: "Give it to them" }).nth(plan.parts.slice(0, mine).filter((p) => p.kind === "case").length).click(); await page.getByText(/Given to GodSpeed AI product/).waitFor(); }
-    else { tell("\nIt gave Product no case, so the case was written by hand."); await taken(post("/work", { op: "open", id: org.product!.id, institution: running.product, text: given, facts: { topic: "speed", size: 1 }, done_when: ["One cause is named", "One small change is proposed"] }), "open"); }
-  } else await taken(post("/work", { op: "open", id: org.product!.id, institution: running.product, text: given, facts: { topic: "speed", size: 1 }, done_when: ["One cause is named", "One small change is proposed"] }), "open");
+    else { tell("\nIt gave Product no case, so the case was written by hand."); await approving(() => post("/work", { op: "open", id: org.product!.id, institution: running.product, text: given, facts: { topic: "speed", size: 1 }, done_when: ["One cause is named", "One small change is proposed"] }), "open"); }
+  } else await approving(() => post("/work", { op: "open", id: org.product!.id, institution: running.product, text: given, facts: { topic: "speed", size: 1 }, done_when: ["One cause is named", "One small change is proposed"] }), "open");
   const product = async () => (await workOf(org.product!.id)).institutions.find((i) => i.institution.institutionId === running.product)!.cases.at(-1)!;
 
   /** Steps are listed by name, not in the order they are done, so they are asked for by name. */
@@ -410,7 +416,7 @@ try {
     writeFileSync(join(OUT, `${who.toLowerCase()}-case.json`), `${JSON.stringify(c, null, 2)}\n`);
   }
   await lab.go("cell.withdraw", { id: guest });
-  await taken(post("/work", { op: "open", id: org.product!.id, institution: running.product, text: "One more", facts: { topic: "x", size: 1 }, done_when: [] }), "open after withdrawal");
+  await approving(() => post("/work", { op: "open", id: org.product!.id, institution: running.product, text: "One more", facts: { topic: "x", size: 1 }, done_when: [] }), "open after withdrawal");
   const no = await until("the step is refused", async () => { const s = stepOf(await product(), "examine-problem"); return s.status === "failed" ? s : null; });
   tell(`\nThe lab then took its permission back. The next request was refused, and headquarters says so: “${no.note}”`);
   const again = await post("/together", { op: "join", code, name: "Headquarters" });
@@ -463,7 +469,7 @@ try {
 
   if (HOLD) {
     await lab.go("cell.withdraw", { id: guest });
-    await taken(post("/work", { op: "open", id: org.product!.id, institution: running.product, text: "Find out why the organization page is slow with many teams", facts: { topic: "speed", size: 1 }, done_when: ["One cause is named"] }), "open");
+    await approving(() => post("/work", { op: "open", id: org.product!.id, institution: running.product, text: "Find out why the organization page is slow with many teams", facts: { topic: "speed", size: 1 }, done_when: ["One cause is named"] }), "open");
     await observe("disk.measured", "disk-tonight", { used_percent: 93, severity: "high" });
     await observe("cost.reported", "cost-tonight", { used_percent: 92, severity: "low", note: "Almost all of the cost is writing every disk measurement to the record." });
     await until("something waits for a person", async () => (await hq.items()).length >= 2, 120_000);
