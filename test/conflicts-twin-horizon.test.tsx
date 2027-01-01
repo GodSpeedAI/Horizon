@@ -391,6 +391,9 @@ describe("TWIN-3 & TWIN-4: mandatory standing across all views, non-promotion, a
       expect(dec.decisions.length).toBeGreaterThan(0);
       expect(dec.decisions.every((d) => d.standing === "observed")).toBe(true);
 
+      // TWIN-4: what this desk keeps is the same after simulating as before.
+      const kept = async () => JSON.stringify(await Promise.all([w1, w2].map((w) => w.ports.store.listRecords("horizon-organizations"))));
+      const before = await kept();
       const sim1 = (await askWhatIf(w1.ports, w1.access, { op: "what_if", duty: "m-alpha", change: { kind: "pause" } })).if;
       const sim2 = (await askWhatIf(w2.ports, w2.access, { op: "what_if", duty: "m-alpha", change: { kind: "pause" } })).if;
       expect(sim1.standing).toBe("hypothetical");
@@ -401,6 +404,7 @@ describe("TWIN-3 & TWIN-4: mandatory standing across all views, non-promotion, a
 
       expect(w1.writes).toEqual([]);
       expect(w2.writes).toEqual([]);
+      expect(await kept()).toBe(before);
 
       expect(() => assertNotPromotedToObserved("hypothetical", "observed")).toThrow(/Cannot promote hypothetical/);
       expect(() => assertNotPromotedToObserved("inferred", "settled")).toThrow(/Cannot promote inferred/);
@@ -587,5 +591,35 @@ describe("TWIN-3 & TWIN-4: mandatory standing across all views, non-promotion, a
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+// UX-13: nothing reads as settled or observed when the records are contrary, absent or pending.
+describe("UX-13: pending, absent and unreachable records are not shown as settled or seen", () => {
+  const worldRef = "world:trust@sha256:1";
+  const shownFor = async (duties: readonly Duty[], access?: Access) => {
+    const w = makeWorld(worldRef, { duties, resources: [] });
+    try {
+      await w.setup();
+      const view = await readOverview(w.ports, access ?? w.access);
+      return { view, html: renderToStaticMarkup(<Teams view={view} />) };
+    } finally { w.clean(); }
+  };
+  const one = (episodes: Duty["episodes"]) => duty({ worldRef, episodes, used: 0, settled: 0 });
+
+  test("a case still open is open, not settled", async () => {
+    const { view, html } = await shownFor([one([{ caseId: "c-1", why: "run", at: "2026-12-26T00:00:00Z", status: "open" }])]);
+    expect(view.teams.flatMap((t) => t.duties)[0]!.last).toMatchObject({ status: "open" });
+    expect(view.teams.flatMap((t) => t.duties)[0]!.settled).toBe(0);
+    expect(html.toLowerCase()).not.toContain("settled");
+  });
+  test("with no record at all the duty is only declared", async () => {
+    const { view } = await shownFor([one([])]);
+    expect(view.teams.flatMap((t) => t.duties)[0]!).toMatchObject({ standing: "declared", last: null });
+  });
+  test("when Workbench cannot be reached nothing is claimed about the team", async () => {
+    const { view, html } = await shownFor([one([])], { kind: "not_connected", why: "missing", words: "Workbench is not connected." });
+    expect(view.teams.every((t) => t.state === "unknown" && t.duties.length === 0 && t.standing === "declared")).toBe(true);
+    expect(html).not.toContain("observed");
   });
 });
