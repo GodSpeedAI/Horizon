@@ -16,12 +16,8 @@ export function assertNotPromotedToObserved(standing: Standing, target: "observe
   }
 }
 
-const VALID_STANDINGS: ReadonlySet<Standing> = new Set(["declared", "observed", "inferred", "hypothetical"]);
 /** A change as served, each of its facts with how it is known. */
 const told = (c: Change): Change => ({ ...c, standing: served(c.standing), burdenStanding: served(c.burdenStanding) });
-export function sourceStanding(raw: unknown, fallback: "declared" | "observed"): Standing {
-  return typeof raw === "string" && VALID_STANDINGS.has(raw as Standing) ? (raw as Standing) : fallback;
-}
 
 export type TeamState = "waiting" | "working" | "held" | "paused" | "asleep" | "idle" | "ready" | "draft" | "unknown";
 export interface DutyGlance {
@@ -43,14 +39,14 @@ export interface OverviewView {
 const TIES = 200, LOOK_INTO = 20;
 const glance = (d: Duty, needs: number, synthetic = false): DutyGlance => {
   const last = d.episodes.toSorted((a, b) => b.at.localeCompare(a.at))[0];
-  const lastStanding: Standing | null = last ? (synthetic ? "hypothetical" : sourceStanding(last.standing ?? d.standing, "observed")) : null;
+  const lastStanding: Standing | null = last ? (synthetic ? "hypothetical" : served(last.standing ?? d.standing)) : null;
   const dutyStanding: Standing = synthetic || d.standing === "hypothetical"
     ? "hypothetical"
     : d.standing === "inferred"
       ? "inferred"
       : last && lastStanding
         ? lastStanding
-        : sourceStanding(d.standing, "declared");
+        : served(d.standing);
   return { id: d.mandateId, title: d.terms.title, standing: dutyStanding, status: d.status, state: d.state, paused: d.paused?.words ?? null, pausedWhy: d.paused?.why ?? null, wait: d.wait, next: d.next, settled: d.settled, stopped: d.stopped, needs, ends: d.expiresAt, last: last && lastStanding ? { case: last.caseId, at: last.at, status: last.status, standing: lastStanding } : null };
 };
 type Row = { readonly institutionId: string; readonly title: string; readonly worldRef: string; readonly status?: string; readonly cases?: number; readonly standing?: Standing };
@@ -164,7 +160,7 @@ export async function decisionsMade(ports: OrganizationPorts, access: Access): P
       ? "hypothetical"
       : s.standing === "inferred" || c.standing === "inferred" || x.i.standing === "inferred"
         ? "inferred"
-        : sourceStanding(s.standing ?? c.standing ?? x.i.standing, "observed");
+        : served(s.standing ?? c.standing ?? x.i.standing);
     return { institution: x.i.institutionId, case: c.caseId, step: s.interaction, team: x.i.title, about: c.text, said: SAID[s.verdict ?? s.status] ?? s.status, by: s.participant, at: s.endedAt!, note: s.note, standing: raw, facts: c.facts };
   })));
   return { decisions: decisions.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 12), looked: look.length, teams: mine.length };
