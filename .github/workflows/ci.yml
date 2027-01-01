@@ -28,7 +28,7 @@ env:
   REALITYTRACE_VERSION: "0.7.0"
   TEST_SHARDS: 4
   # The released Cognate-Workbench the joint tests (HUM-1, HUM-7) run against (0.7.1). Move it to record a newer revision.
-  WORKBENCH_REF: 8c21f80c264c73357538e3957d0faecb3c30a263
+  WORKBENCH_REF: 6a06da0dd91220ec2791797d6af0958fdca43572
 
 jobs:
   changes:
