@@ -1,8 +1,8 @@
 /** What the live journeys in organization-federation.ts have to show. Kept apart from the script so it can be tested. */
 
 /** The change the journey adopts and measures, and whose it was. Only a proposal that passed is the model's. */
-export function measuredChange<T extends { readonly branch?: string | null | undefined }>(proposed: string | null, improvements: readonly T[]): { readonly found: T; readonly by: "model" | "computed" } {
-  const theirs = proposed === null ? undefined : improvements.find((i) => i.branch === proposed);
+export function measuredChange<T extends { readonly branch?: string | null | undefined; readonly verdict?: string | null | undefined }>(proposed: string | null, improvements: readonly T[]): { readonly found: T; readonly by: "model" | "computed" } {
+  const theirs = proposed === null ? undefined : improvements.find((i) => i.branch === proposed && i.verdict === "better");
   return theirs ? { found: theirs, by: "model" } : { found: improvements.at(-1)!, by: "computed" };
 }
 
@@ -18,7 +18,7 @@ export function stillMissing(seen: { readonly teams: readonly TeamAtWork[]; read
   if (now.length < 4) missing.push("four standing duties");
   for (const t of now) {
     if (!t.dutyActive) missing.push(`${t.name}: no active duty`);
-    if (!t.cases.some((c) => c.steps.some((s) => s.status === "done" && (!seen.model || s.substrate === "expert")))) missing.push(`${t.name}: no ${seen.model ? "model" : "one"} worked a case opened now`);
+    if (!t.cases.some((c) => c.steps.some((s) => s.status === "done" && (seen.model ? s.substrate === "expert" : s.substrate !== "person" && s.substrate !== "institution")))) missing.push(`${t.name}: no ${seen.model ? "model" : "one"} worked a case opened now`);
   }
   if (!all.some((c) => c.steps.some((s) => s.substrate === "institution" && s.status === "done"))) missing.push("no matter crossed teams");
   if (!all.some((c) => c.status === "done" && !c.steps.some((s) => s.substrate === "person" && s.status === "done"))) missing.push("nothing was settled without the person");
@@ -39,10 +39,13 @@ export const JOURNEY_C = {
   },
 } as const;
 
+/** `name` on its own, not as part of a longer name. */
+const names = (text: string, name: string): boolean => new RegExp(`(?<![\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`).test(text);
+
 /** The first new matter one of the two raised that names the other; `before` are the ids that were already there. */
 export function raisedByTheOther<T extends { readonly id: string; readonly by?: { readonly institution?: string } | undefined; readonly institutionId?: string | undefined }>(
   raised: readonly T[], before: readonly string[], teams: Readonly<Record<"product" | "improvement", { readonly id: string; readonly title: string }>>,
 ): T | undefined {
   const pairs = [[teams.product, teams.improvement], [teams.improvement, teams.product]] as const;
-  return raised.find((r) => !before.includes(r.id) && pairs.some(([from, other]) => (r.by?.institution ?? r.institutionId) === from.id && [other.id, other.title].some((x) => JSON.stringify(r).includes(x))));
+  return raised.find((r) => !before.includes(r.id) && pairs.some(([from, other]) => (r.by?.institution ?? r.institutionId) === from.id && [other.id, other.title].some((x) => names(JSON.stringify(r), x))));
 }

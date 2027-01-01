@@ -55,3 +55,22 @@ describe("JRN-C: a dependency nobody told the teams about", () => {
     expect(raisedByTheOther([{ id: "c-5", by: { institution: "i-x" }, why: "i-p i-i" }], [], teams)).toBeUndefined();
   });
 });
+
+test("a team's own longer id does not count as naming the other", () => {
+  const teams = { product: { id: "inst-ab", title: "Product" }, improvement: { id: "inst-abc", title: "Improvement" } };
+  const own = { id: "m1", institutionId: "inst-abc", text: "ours" };
+  expect(raisedByTheOther([own], [], teams)).toBeUndefined();
+  const named = { id: "m2", institutionId: "inst-abc", text: "ask inst-ab" };
+  expect(raisedByTheOther([own, named], [], teams)).toBe(named);
+});
+
+test("a model's proposal that was measured and did not pass is not the change that is adopted", () => {
+  const theirs = { branch: "b1", verdict: "not better" }, computed = { branch: "b2", verdict: "better" };
+  expect(measuredChange("b1", [theirs, computed])).toEqual({ found: computed, by: "computed" });
+});
+
+test("a step by the person or by another team is not the team at work", () => {
+  const team = (substrate: string) => ({ name: "A", dutyActive: true, before: [], cases: [{ caseId: "c", status: "running", steps: [{ substrate, status: "done" }] }] });
+  const missing = (substrate: string) => stillMissing({ teams: [team(substrate)], waiting: 1, outside: "x", model: false }).includes("A: no one worked a case opened now");
+  expect(["person", "institution", "program"].map(missing)).toEqual([true, true, false]);
+});
