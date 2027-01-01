@@ -45,11 +45,13 @@ export function withinTolerance(before: readonly number[], after: readonly numbe
 
 /** Opens a case every `everyMs` until `done`, taking a sample each time. Give the samples to `keptUp` afterwards. */
 export async function keepWorking(work: { open(): Promise<void>; ended(): Promise<number> }, done: () => boolean, { everyMs = 500, now = Date.now, sleep = (ms: number): Promise<unknown> => new Promise((r) => setTimeout(r, ms)) } = {}): Promise<Sample[]> {
-  const samples: Sample[] = [];
+  // The time is read after the count, so a slow read is part of what is measured; so is the first opening.
+  const sample = async (opened: number): Promise<Sample> => { const ended = await work.ended(); return { at: now(), opened, ended }; };
+  const samples: Sample[] = [await sample(0)];
   for (let opened = 0; !done();) {
     const due = now() + everyMs;
     await work.open();
-    samples.push({ at: now(), opened: ++opened, ended: await work.ended() });
+    samples.push(await sample(++opened));
     await sleep(Math.max(0, due - now()));
   }
   return samples;

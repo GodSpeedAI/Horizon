@@ -38,8 +38,16 @@ describe("UX-10: keeping the work going", () => {
     let clock = 0, opened = 0;
     const run = (cost: number) => { clock = 0; opened = 0; return keepWorking({ open: async () => { opened++; clock += cost; }, ended: async () => opened }, () => clock >= 40_000, { now: () => clock, sleep: async (ms) => { clock += ms; } }); };
     const quick = await run(10);
-    expect(quick.length).toBe(80);
+    expect(quick.length).toBe(81); // the baseline, then one for each opening
     expect(keptUp(quick)).toBe(true);
     expect(keptUp(await run(1500))).toBe(false);
+  });
+
+  test("a slow start and a slow last reading are part of the run", async () => {
+    let clock = 0, opened = 0;
+    const run = (open: () => number, read: () => number) => { clock = 0; opened = 0; return keepWorking({ open: async () => { clock += open(); opened++; }, ended: async () => { const n = opened; clock += read(); return n; } }, () => clock >= 40_000, { now: () => clock, sleep: async (ms) => { clock += ms; } }); };
+    expect(keptUp(await run(() => 10, () => 0))).toBe(true);
+    expect(keptUp(await run(() => (opened === 0 ? 20_000 : 10), () => 0))).toBe(false);
+    expect(keptUp(await run(() => 10, () => (clock >= 39_500 ? 30_000 : 0)))).toBe(false);
   });
 });
