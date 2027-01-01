@@ -2,8 +2,9 @@
 // same release or every governed decision is refused. CI's DOMAINFORGE_VERSION says which one; it is the one in the SEA-Forge that
 // docs/IGNITION.md installs. That the two really agree is shown by test/sea-forge-world-live.test.ts against that SEA-Forge.
 // The closure ref (config/horizon.toml pin) depends only on meaning and does not change with a release.
-import { readFileSync, realpathSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join, resolve } from "node:path";
 import { loadWorld } from "../src/adapters/semantic.ts";
 import { PINNED_WORLD_REF } from "../test/support/config.ts";
 
@@ -56,16 +57,18 @@ try {
   fail(`loadWorld refused the pinned world: ${error instanceof Error ? error.message : String(error)}`);
 }
 
-// 2. The installed DomainForge must be that release.
+// 2. The DomainForge that names the world must be that release: the one Cognate's adapter loads, which can be another copy than
+// the one at the top of node_modules.
 try {
-  const manifest = JSON.parse(
-    readFileSync(join(root, "node_modules", "@godspeedai", "domainforge", "package.json"), "utf8"),
-  ) as { version?: unknown };
-  if (manifest.version !== EXPECTED_DOMAINFORGE_VERSION) {
-    fail(`installed @godspeedai/domainforge ${String(manifest.version)} != ${EXPECTED_DOMAINFORGE_VERSION}; ${REMEDIATION}`);
+  const adapter = createRequire(import.meta.resolve("@godspeedai/cognate-domainforge"));
+  let dir = dirname(adapter.resolve("@godspeedai/domainforge"));
+  while (!existsSync(join(dir, "package.json"))) dir = dirname(dir);
+  const manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as { name?: unknown; version?: unknown };
+  if (manifest.name !== "@godspeedai/domainforge" || manifest.version !== EXPECTED_DOMAINFORGE_VERSION) {
+    fail(`Cognate loads ${String(manifest.name)} ${String(manifest.version)}, not @godspeedai/domainforge ${EXPECTED_DOMAINFORGE_VERSION}; ${REMEDIATION}`);
   }
 } catch (error) {
-  fail(`cannot read installed @godspeedai/domainforge version: ${error instanceof Error ? error.message : String(error)}`);
+  fail(`cannot tell which @godspeedai/domainforge Cognate loads: ${error instanceof Error ? error.message : String(error)}`);
 }
 if (failures.length > 0) {
   for (const failure of failures) console.error(`world-ref: ${failure}`);

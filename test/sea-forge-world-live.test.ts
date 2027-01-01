@@ -20,5 +20,5 @@ test.skipIf(!BIN)("the released SEA-Forge decides about Horizon's world, and the
 test("the guide installs the SEA-Forge that CI tests with", () => {
   const version = readFileSync(".github/workflows/ci.yml", "utf8").match(/SEA_FORGE_VERSION: "([\d.]+)"/)?.[1];
   expect(version).toBeDefined();
-  expect(new Set([...readFileSync("docs/IGNITION.md", "utf8").matchAll(/(?:sea-forge[- ]|download v|install )(\d+\.\d+\.\d+)/g)].map((m) => m[1]))).toEqual(new Set([version]));
+  expect(new Set([...readFileSync("docs/IGNITION.md", "utf8").matchAll(/(?:sea-forge-|sea-forge |download v|[Ii]nstall (?:SEA-Forge )?v?)(\d+\.\d+\.\d+)/g)].map((m) => m[1]))).toEqual(new Set([version]));
 });
