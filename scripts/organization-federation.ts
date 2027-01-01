@@ -23,7 +23,7 @@ import { resolveDomainforgeBin } from "../src/adapters/domainforge-cli.ts";
 import { horizonDocument, writeConfig } from "../test/support/config.ts";
 import { binary } from "../test/support/desk-browser.ts";
 import { buildDesk } from "./build-desk.ts";
-import { measuredChange } from "./organization-journeys.ts";
+import { measuredChange, stillMissing } from "./organization-journeys.ts";
 
 const option = (name: string): string | undefined => { const n = process.argv.indexOf(`--${name}`); return n < 0 ? undefined : process.argv[n + 1]; };
 const [checkout] = process.argv.slice(2);
@@ -223,6 +223,10 @@ try {
     must(now.plan.canActivate, `${name} cannot start: ${now.plan.blockers.join("; ")}`);
     await approving(() => post("/work", { op: "activate", id: o.id, institution: now.institution.institutionId, digest: now.institution.digest }), `start ${name}`);
     return (running[name] = now.institution.institutionId);
+  };
+  const rebind = async (name: string, role: string, holder: Any): Promise<void> => {
+    const now = (await workOf(org[name]!.id)).institutions.find((i) => i.institution.institutionId === running[name])!;
+    await approving(() => post("/work", { op: "rebind", id: org[name]!.id, institution: running[name], expected_revision: now.institution.revision, binding: { role, reason: "", ...holder } }), `rebind ${role}`);
   };
   for (const name of ["operations", "improvement", "product", "research"]) await approveModel(name);
   tell(`${Object.values(org).map((o) => `- ${o.title}: ${o.approved!.institution.interactions.length} steps, \`${o.approved!.institution.world_ref}\``).join("\n")}\n\nEach was approved with a code typed in Horizon's own terminal.`);
@@ -448,22 +452,28 @@ try {
 
   await journey("JRN-G", "JRN-G. Four standing responsibilities together under one person", async () => {
     await put("research", { ResearchAnalyst: MODEL ? expert("Ada") : facts("topic"), Skeptic: MODEL ? expert("Bram") : { substrate: "program", participant: "facts.compare", instructions: "size >= 0" }, ResearchSteward: person() });
+    // Operations measured with a fixed program until now. With a model, each of the four teams is model-backed.
+    if (MODEL) await rebind("operations", "OperationsAnalyst", expert("Otto", "State the measured value from the case in one sentence."));
     await duty("product", "Keep the desk usable", measureOf("product"), "ProductSteward", "Look into each reported defect and propose one fix.", heard("defect.reported"), ["One cause is named"], { open: 1, perDay: 6, tokens: 4_000_000 });
     await duty("research", "Keep claims checked", measureOf("research"), "ResearchSteward", "Test each reported claim and say what would refute it.", heard("claim.made"), ["The claim and its weakest point are written down"], { open: 1, perDay: 6, tokens: 4_000_000 });
-    await observe("defect.reported", "defect-1", { topic: "speed", size: 1 });
-    await observe("claim.made", "claim-1", { topic: "speed", size: 1 });
     const four = ["operations", "improvement", "product", "research"] as const;
+    const casesOf = async (n: string): Promise<WorkingInstitution["cases"]> => (await workOf(org[n]!.id)).institutions.find((i) => i.institution.institutionId === running[n])?.cases ?? [];
+    const before = Object.fromEntries(await Promise.all(four.map(async (n) => [n, (await casesOf(n)).map((c) => c.caseId)] as const)));
+    // GodSpeed's own records: the last changes made to this repository.
+    const records = spawnSync("git", ["log", "-5", "--format=%h %s"], { encoding: "utf8" }).stdout.trim().slice(0, 600);
+    must(records, "this repository's history could not be read");
+    await observe("disk.measured", "disk-g", { used_percent: used, severity: used > 90 ? "high" : "low" });
+    await observe("cost.reported", "cost-g", { used_percent: 45, severity: "low", records });
+    await observe("defect.reported", "defect-1", { topic: "speed", size: 1, records });
+    await observe("claim.made", "claim-1", { topic: "speed", size: 1, records });
+    let missing: string[] = [];
     const state = await until("all four have worked and something waits for Sam", async () => {
-      const teams = await Promise.all(four.map(async (n) => ({ n, work: await workOf(org[n]!.id) })));
-      const active = teams.filter((t) => t.work.duties?.some((d) => d.institutionId === running[t.n] && d.status === "active" && d.episodes.length > 0));
-      const cases = teams.flatMap((t) => t.work.institutions.find((i) => i.institution.institutionId === running[t.n])?.cases ?? []);
+      const teams = await Promise.all(four.map(async (n) => ({ name: n, before: before[n]!, cases: await casesOf(n), dutyActive: (await workOf(org[n]!.id)).duties?.some((d) => d.institutionId === running[n] && d.status === "active") ?? false })));
       const waiting = await hq.items();
-      return active.length === 4 && waiting.length > 0 ? { cases, waiting } : null;
-    }, MODEL ? 1_800_000 : 120_000, 2000);
-    must(state.cases.some((c) => c.steps.some((s) => s.substrate === "institution" && s.status === "done")), "no matter crossed teams");
-    must(state.cases.some((c) => c.status === "done" && !c.steps.some((s) => s.substrate === "person" && s.status === "done")), "nothing was settled without the person");
-    must(outside, "no act outside authority was refused");
-    return `Four responsibilities were active. ${state.waiting.length} matters wait for Sam. Outside authority: “${outside}”`;
+      missing = stillMissing({ teams, waiting: waiting.length, outside, model: Boolean(MODEL) });
+      return missing.length === 0 ? { waiting } : null;
+    }, MODEL ? 1_800_000 : 120_000, 2000).catch((error: unknown) => { throw new Error(`${error instanceof Error ? error.message : String(error)}; still missing: ${missing.join("; ")}`); });
+    return `Four responsibilities were active and each worked a new case. ${state.waiting.length} matters wait for Sam. Outside authority: “${outside}”`;
   });
   }
   await visit("organization"); await page.getByRole("button", { name: /GodSpeed AI operations/ }).first().click(); await page.getByRole("tab", { name: "At work" }).click(); await page.waitForTimeout(800); await picture("6-at-work");
