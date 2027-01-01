@@ -3,6 +3,7 @@
  * Walks the organization journeys as a person does and writes what each one costs them.
  *
  *   bun run organization:walk <Workbench checkout> [--out DIR] [--only A,R2] [--pictures]
+ *     [--horizon CHECKOUT] [--root SEEDED_DIR] [--background]     (used by scripts/ux10-measure.ts)
  *
  * The limits it is read against are in docs/design/organization-experience/README.md. No outside AI model is called: a
  * stand-in on this computer gives the answers an AI worker would, and every journey that used it says so.
@@ -13,10 +14,12 @@ import { join, resolve } from "node:path";
 import type { Locator } from "playwright-core";
 import { seed, startRig, until } from "../test/support/organization-rig.ts";
 import { buildDesk } from "./build-desk.ts";
+import { background } from "./ux10-background.ts";
 
 const option = (name: string): string | undefined => { const n = process.argv.indexOf(`--${name}`); return n < 0 ? undefined : process.argv[n + 1]; };
 const [checkout] = process.argv.slice(2);
 if (!checkout || checkout.startsWith("--")) { console.error("usage: bun run organization:walk <Workbench checkout> [--out DIR] [--only A,R2] [--pictures]"); process.exit(2); }
+let work: Awaited<ReturnType<typeof background>> | undefined;
 const OUT = resolve(option("out") ?? join(import.meta.dir, "../tmp/organization-walk")), only = option("only")?.split(","), pictures = process.argv.includes("--pictures");
 mkdirSync(OUT, { recursive: true });
 
@@ -28,8 +31,9 @@ const answers = async (question: string): Promise<string> => {
 };
 
 interface Cost { actions: number; fields: number; letters: number; pages: number; codes: number; remember: string[]; firstSign: number[]; waits: number[]; ms: number; ok: boolean; note: string }
-await buildDesk();
-const t0 = Date.now(), rig = await startRig(checkout, { answers }), { page } = rig, noise: string[] = [], results: Record<string, Cost & { title: string }> = {}, times: Record<string, number> = {};
+const horizon = option("horizon"), root = option("root");
+if (!horizon) await buildDesk();
+const t0 = Date.now(), rig = await startRig(checkout, { answers, ...(horizon ? { horizon } : {}), ...(root ? { root } : {}) }), { page } = rig, noise: string[] = [], results: Record<string, Cost & { title: string }> = {}, times: Record<string, number> = {};
 let now: Cost | null = null;
 page.on("pageerror", (e) => noise.push(e.message)); page.on("console", (m) => { if (m.type() === "error") noise.push(`${m.text()} ${m.location().url.replace(/^https?:..[^/]+/, "")}`); });
 // When the page first changed after the last thing the person did.
@@ -72,7 +76,9 @@ const walk = async (id: string, title: string, from: string, steps: (cost: Cost)
 const timed = async (name: string, act: () => Promise<unknown>, shown: Locator): Promise<void> => { const at = performance.now(); await act(); await shown.first().waitFor(); times[name] = Math.round(performance.now() - at); };
 
 try {
-  await seed(rig);
+  // A seeded folder already holds the teams the journeys use.
+  if (!root) await seed(rig);
+  if (process.argv.includes("--background")) work = await background(rig.go);
   console.log(`ready after ${Date.now() - t0} ms`);
   const team = (name: string): Locator => page.locator(".org-open", { hasText: `GodSpeed AI ${name}` }).first(), line = (title: string): Locator => page.locator(".org-teams .link", { hasText: title }).first(), row = (title: string): Locator => page.locator(".org-duty", { hasText: title }).first(), inRow = (title: string, name: string): Locator => row(title).getByRole("button", { name, exact: true });
   const start = async (): Promise<void> => { await press(page.locator('.nav [data-view="organization"]')); pageTurned(); await see(page.locator("#org-teams")); };
@@ -137,6 +143,8 @@ try {
   });
   await walk("F", "Have the organization find a simpler way", "today", async () => { await start(); await press(team("operations")); pageTurned(); await press(button("Look for a simpler way")); await see(page.locator('.org-said[data-tone="ok"]')); });
   await walk("G", "See what the whole organization is doing", "today", async () => { await start(); await see(page.locator("[data-sum]")); });
+  // E stops Workbench on purpose, so the work going on ends here and is judged on what it did until now.
+  if (work) { if (!(await work.stop())) { console.error("background work did not keep up: this run does not count"); process.exitCode = 1; } work = undefined; }
   await walk("E", "Workbench stops, and comes back", "organization", async () => {
     await rig.killWorkbench(); await press(team("operations")); await see(button("Try again"), 40_000); await shot("9-lost");
     await rig.startWorkbench(); await press(button("Try again").first()); await see(page.locator("#org-duties"), 40_000);

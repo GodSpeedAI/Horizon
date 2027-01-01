@@ -31,7 +31,7 @@ export interface WorkView {
   readonly resources?: readonly Resource[];
   readonly folders?: readonly { readonly id: string; readonly name: string }[];
 }
-export interface Team { readonly id: string; readonly title: string }
+export interface Team { readonly id: string; readonly title: string; readonly standing: Standing }
 
 // The shapes below are Workbench's (src/institutions/mandates.ts there). They are copied, not imported.
 export interface Choice { readonly id: string; readonly label: string; readonly then: string }
@@ -47,13 +47,16 @@ export interface AttentionItem {
   /** Mandatory epistemic standing; legacy items without one default to "inferred" in readAttention (never "observed"). */ readonly standing: Standing;
   /** Others just like it, which one answer settles. */ readonly count?: number; /** The change it is about. Looked up by this desk. */ readonly proposal?: Change; /** Raw change payload returned directly by Workbench `institution.attention`. */ readonly proposed?: { readonly kind?: string | null }; /** The responsibilities that clash, the one that is asked about first. Looked up by this desk. */ readonly between?: readonly { readonly id: string; readonly title: string }[]; readonly alike?: readonly { readonly id: string; readonly caseId: string | null; readonly title: string; readonly digest: string }[];
 }
-export type Standing = "declared" | "observed" | "inferred" | "hypothetical";
+export type Standing = "declared" | "observed" | "inferred" | "hypothetical" | "unknown";
+/** How Workbench says a fact is known. One it does not say, as an older one does not, is unknown: never taken as seen. */
+export const served = (raw: unknown): Standing => (raw === "declared" || raw === "observed" || raw === "inferred" || raw === "hypothetical" ? raw : "unknown");
 type Said = { readonly value: unknown; readonly because: string };
 /** What a team asks to be changed about how the work is set up. */
 export interface Change {
   readonly id: string; readonly kind: "duty.new" | "duty.revise" | "duty.reassign" | "duty.retire" | "team.form" | "team.dissolve" | "routine.change" | "resource.change" | "capability.need";
   readonly by: { readonly institution: string; readonly case?: string | null; readonly step?: string | null; readonly holder: string }; readonly target?: { readonly id: string; readonly title: string } | null; readonly terms?: Partial<Terms> | null; readonly reason: string;
   /** The five things looked up before a person is asked. */ readonly answers?: Partial<Readonly<Record<"coveredBy" | "teamsAble" | "temporaryEnough" | "standingCheaper" | "needsAuthority", Said>>> | null;
+  readonly standing?: Standing; /** How the burden it was raised for is known. */ readonly burdenStanding?: Standing;
   readonly digest?: string; readonly status: "proposed" | "refused" | "waiting" | "approved" | "declined" | "applied" | "withdrawn";
 }
 export type Watch =
@@ -146,7 +149,7 @@ export async function call<T>(access: Access, capability: string, input: Record<
   }
 }
 
-type Listed = { readonly institutionId: string; readonly title: string; readonly worldRef: string; readonly status?: string };
+type Listed = { readonly institutionId: string; readonly title: string; readonly worldRef: string; readonly status?: string; readonly standing?: unknown };
 
 /** The approved models of every organization of this person. */
 const approvedWorlds = async (ports: OrganizationPorts): Promise<ReadonlySet<string>> => new Set((await summaries(ports)).flatMap((o) => o.worlds));
@@ -261,10 +264,10 @@ export async function readWork(ports: OrganizationPorts, access: Access, organiz
 /** Who can hold a role as a team: the person's own running teams, and those on other machines that let them ask. */
 export async function runningTeams(ports: OrganizationPorts, access: Access & { readonly kind: "ready" }, listed?: readonly Listed[]): Promise<readonly Team[]> {
   const worlds = await approvedWorlds(ports), all = listed ?? (await call<{ readonly institutions: readonly Listed[] }>(access, "institution.list", {}, false)).institutions;
-  const here = all.filter((i) => i.status === "active" && worlds.has(i.worldRef)).map((i) => ({ id: i.institutionId, title: i.title }));
+  const here = all.filter((i) => i.status === "active" && worlds.has(i.worldRef)).map((i) => ({ id: i.institutionId, title: i.title, standing: served(i.standing) }));
   try {
-    const { weMayAsk } = await call<{ readonly weMayAsk: readonly { readonly participant: string; readonly institution: string; readonly name: string; readonly status: string }[] }>(access, "cell.list", {}, false, ATTENTION_WAIT_MS);
-    return [...here, ...weMayAsk.filter((h) => h.status === "active").map((h) => ({ id: h.participant, title: `${h.institution}, at ${h.name}` }))];
+    const { weMayAsk } = await call<{ readonly weMayAsk: readonly { readonly participant: string; readonly institution: string; readonly name: string; readonly status: string; readonly standing?: unknown }[] }>(access, "cell.list", {}, false, ATTENTION_WAIT_MS);
+    return [...here, ...weMayAsk.filter((h) => h.status === "active").map((h) => ({ id: h.participant, title: `${h.institution}, at ${h.name}`, standing: served(h.standing) }))];
   } catch { return here; } // Their own teams can still be chosen.
 }
 

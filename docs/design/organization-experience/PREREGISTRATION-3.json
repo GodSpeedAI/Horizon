@@ -1,0 +1,20 @@
+{
+  "preregistered_at": "2027-01-01T13:31:10+00:00",
+  "why": "PREREGISTRATION-2.json had no runner. This names the runner and the revisions before anything is measured (UX-10). No number has been seen under it.",
+  "limits_file": "LIMITS.json",
+  "limits_sha256": "sha256:4f8d6d743e0751c1a918a86cf5b5494a6cf10dad18b63e769604d312d103a196",
+  "before": { "horizon_commit": "25c88e92689d7869a9cfec9c22e8e22177aa4abd", "release": "0.9.4" },
+  "after": { "holds_horizon_commit": "5ae9befc4faed832e9e30fadabb680bbe8fa298f", "rule": "the committed head that holds the commit named here and this file; the run records it" },
+  "same_for_both": {
+    "workbench_commit": "270d9bef7fc04939c08a05903c47b5a39b65bcb5",
+    "domainforge": "0.25.1",
+    "teams": 3000,
+    "ended_cases_per_responsibility": 30,
+    "runs_of_each": 3,
+    "background_work": "a real Workbench, not a stand-in, opening and ending at least one case a second for as long as anything is measured",
+    "machine": "one machine with nothing else running; runs alternate before and after, three of each"
+  },
+  "measures": "all items of m2_section_30_items, with regression_tolerance, comparing medians of the three runs; typing and switching are 95th percentiles of at least 40 samples",
+  "runner": "scripts/ux10-measure.ts",
+  "results": "none yet"
+}

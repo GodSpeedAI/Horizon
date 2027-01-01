@@ -7,16 +7,18 @@ import type { Access } from "../adapters/workshop.ts";
 import { whatIf, type IfAnswer } from "./organization-what-if.ts";
 import { NoteRefused } from "./notes.ts";
 import { summaries, type OrganizationPorts, type OrganizationSummary } from "./organization.ts";
-import { call, readAttention, type AttentionItem, type Change, type Duty, type Resource, type Standing, type WorkingInstitution } from "./organization-work.ts";
+import { call, readAttention, served, type AttentionItem, type Change, type Duty, type Resource, type Standing, type WorkingInstitution } from "./organization-work.ts";
 
 /** TWIN-3: Simulated or inferred organizational facts may never be promoted to observed or settled. */
 export function assertNotPromotedToObserved(standing: Standing, target: "observed" | "settled"): void {
-  if (standing === "hypothetical" || standing === "inferred") {
+  if (standing === "hypothetical" || standing === "inferred" || standing === "unknown") {
     throw new Error(`Cannot promote ${standing} organizational fact to ${target}.`);
   }
 }
 
 const VALID_STANDINGS: ReadonlySet<Standing> = new Set(["declared", "observed", "inferred", "hypothetical"]);
+/** A change as served, each of its facts with how it is known. */
+const told = (c: Change): Change => ({ ...c, standing: served(c.standing), burdenStanding: served(c.burdenStanding) });
 export function sourceStanding(raw: unknown, fallback: "declared" | "observed"): Standing {
   return typeof raw === "string" && VALID_STANDINGS.has(raw as Standing) ? (raw as Standing) : fallback;
 }
@@ -87,7 +89,7 @@ export async function readOverview(ports: OrganizationPorts, access: Access): Pr
     ]);
     if (attention.unasked) return lost(attention.unasked);
     if (![listed?.institutions, standing?.mandates, standing?.resources, asked?.changes].every(Array.isArray)) return lost("Workbench did not answer in a form this desk can read.");
-    [rows, duties, resources, items, changes] = [listed.institutions, standing.mandates, standing.resources, attention.items, asked.changes];
+    [rows, duties, resources, items, changes] = [listed.institutions, standing.mandates, standing.resources, attention.items, asked.changes.map(told)];
   } catch (error) { return lost(error instanceof NoteRefused ? error.message : "Workbench did not answer."); }
   const owner = new Map(mine.flatMap((o) => o.worlds.map((w) => [w, o.id] as const))), active = new Map<string, Row[]>();
   // One organization can have an older working copy still running beside the newer one. The newest that runs stands for it.
@@ -105,7 +107,9 @@ export async function readOverview(ports: OrganizationPorts, access: Access): Pr
       ? "hypothetical"
       : copies.some((c) => c.standing === "inferred")
         ? "inferred"
-        : copies.some((c) => c.standing === "declared")
+        : copies.some((c) => served(c.standing) === "unknown")
+          ? "unknown"
+          : copies.some((c) => c.standing === "declared")
           ? "declared"
           : "observed";
     return { id: o.id, institution: row.institutionId, institutions: copies.map((c) => c.institutionId), title: o.title, about: o.about, synthetic: o.synthetic, standing: teamStanding, state, needs: needs.length, cases,

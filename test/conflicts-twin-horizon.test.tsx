@@ -144,8 +144,8 @@ function makeWorld(worldRef: string, opts: { duties: readonly Duty[]; resources:
         if (capability === "institution.list") {
           return {
             institutions: [
-              { institutionId: "i-alpha", title: "Team Alpha", worldRef, status: "active", cases: 1 },
-              { institutionId: "i-beta", title: "Team Beta", worldRef, status: "active", cases: 1 },
+              { institutionId: "i-alpha", title: "Team Alpha", worldRef, status: "active", cases: 1, standing: "observed" },
+              { institutionId: "i-beta", title: "Team Beta", worldRef, status: "active", cases: 1, standing: "observed" },
             ],
           };
         }

@@ -79,6 +79,10 @@ describe.skipIf(!runLive)("HUM-1: all eight M1 section 9 kinds generated, shown 
         const groups = toCards(items);
         const matchingGroups = groups.filter((g) => g.lead.organization?.need === expectedKind && (g.lead.id === cardId || g.rest.some((c) => c.id === cardId)));
         expect(matchingGroups.length, `expected exactly 1 Needs You card for ${expectedKind}`).toBe(1);
+        // Once means one card, not one group that may hold several.
+        const cards = groups.flatMap((g) => [g.lead, ...g.rest]);
+        expect(cards.filter((c) => c.id === cardId).length, `${expectedKind} is shown more than once`).toBe(1);
+        expect(new Set(cards.map((c) => c.id)).size, "a card is shown twice").toBe(cards.length);
 
         await answerMatter(ports, access, { item: item.id, choice, digest: item.digest, note: note ?? null });
         await turn();

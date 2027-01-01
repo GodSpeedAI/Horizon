@@ -3,6 +3,7 @@
  * Standing responsibilities of one working copy: what it looks after between cases, how each is doing, and the ways to change,
  * rest or end one. A person proposes and starts them; nothing here runs anything by itself.
  */
+import { STANDING } from "./Need.tsx";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Duty, Resource, Terms, Watch, WorkingInstitution, WorkView } from "../../../capabilities/organization-work.ts";
 import type { OrganizationView } from "./client.ts";
@@ -149,7 +150,7 @@ function Propose({ organization, work, open, model, busy, teamName, holder, from
         {(trigger === "daily" || trigger === "weekly") && <label>Time<input type="time" required value={time} onChange={set("time")} /></label>}
         {trigger === "folder" && number("Look every (minutes)", "minutes", 1, 10_080)}
         {trigger === "event" && <><label>Reported by<input required maxLength={120} pattern={name} title="One word, with no spaces" value={v.source} onChange={set("source")} /></label><label>Event name<input required maxLength={120} pattern={name} title="One word, with no spaces" value={v.event} onChange={set("event")} /></label></>}
-        {trigger === "team" && <><label>Team<select value={v.team} onChange={set("team")}>{others.map((t) => <option key={t.id} value={t.id}>{teamName(t.id)}</option>)}</select></label><label>When its case is<select value={v.outcome} onChange={set("outcome")}><option value="settled">settled</option><option value="stopped">stopped</option></select></label></>}
+        {trigger === "team" && <><label>Team<select value={v.team} onChange={set("team")}>{others.map((t) => <option key={t.id} value={t.id}>{teamName(t.id)} ({STANDING[t.standing]!.toLowerCase()})</option>)}</select></label><label>When its case is<select value={v.outcome} onChange={set("outcome")}><option value="settled">settled</option><option value="stopped">stopped</option></select></label></>}
         <label>A case went well when<textarea rows={2} value={v.done} onChange={set("done")} placeholder={`${WENT_WELL}. One on each line`} /></label>
         <label>Who answers for it<select value={v.owner} onChange={set("owner")}>{people.map((b) => <option key={b.role} value={b.role}>{holder(b.role)}</option>)}</select></label>
         <label>Which of your approved rules, measures or steps it serves<select value={at} onChange={set("serves")}>{serves.map(([kind, called], n) => <option key={`${kind}:${called}`} value={n}>{`${kind === "policy" ? "Rule" : kind === "measure" ? "Measure" : "Step"}: ${readable(called)}`}</option>)}</select></label>
