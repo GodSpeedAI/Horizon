@@ -23,7 +23,7 @@ import { resolveDomainforgeBin } from "../src/adapters/domainforge-cli.ts";
 import { horizonDocument, writeConfig } from "../test/support/config.ts";
 import { binary } from "../test/support/desk-browser.ts";
 import { buildDesk } from "./build-desk.ts";
-import { measuredChange, stillMissing } from "./organization-journeys.ts";
+import { JOURNEY_C, measuredChange, raisedByTheOther, stillMissing } from "./organization-journeys.ts";
 
 const option = (name: string): string | undefined => { const n = process.argv.indexOf(`--${name}`); return n < 0 ? undefined : process.argv[n + 1]; };
 const [checkout] = process.argv.slice(2);
@@ -429,24 +429,31 @@ try {
   tell(`The old code does not bring it back: “${again.message}”`);
   const outside = no.note;
 
+  // The other machine withdrew its permission above, so Product's first step needs a holder here before it can work again.
+  await rebind("product", "ResearchPartner", MODEL ? expert("Pia", "Look at the organization before you answer.") : facts("topic"));
   if (MODEL) {
     await journey("JRN-C", "JRN-C. Two teams find what they have in common without being told", async () => {
-      // Neither is bound to the other, and neither direction names the other or what they share.
-      const terms = (name: string, owner: string, title: string, direction: string, type: string) =>
-        duty(name, title, measureOf(name), owner, direction, heard(type), ["What was found is written down", "What else it touches is said"], { open: 1, perDay: 6, tokens: 4_000_000 }, [], true);
-      await terms("product", "ProductSteward", "Keep pages quick to open", "Find what makes a page slow and propose one small change. Look at the organization before you answer.", "page.slow");
-      await terms("improvement", "Founder", "Keep what is written to the record small", "Find what writes more than anybody reads and propose one small change. Look at the organization before you answer.", "record.grew");
-      const before = JSON.stringify([((await hq.go("change.list")).changes ?? []), (await hq.items()).filter((i) => i.kind === "conflict")]);
-      const note = "Opening the organization page records every read of every team before it answers.";
-      await observe("page.slow", "slow-1", { note });
-      await observe("record.grew", "grew-1", { note });
-      const pair = [["product", "improvement"], ["improvement", "product"]] as const;
-      const found = await until("one team raises the other's matter", async () => {
-        const raised = [...(((await hq.go("change.list")).changes ?? []) as Any[]), ...(await hq.items()).filter((i) => i.kind === "conflict")] as Any[];
-        return raised.find((r) => !before.includes(JSON.stringify(r.id)) && pair.some(([from, other]) => (r.by?.institution ?? r.institutionId) === running[from] && [running[other]!, org[other]!.title].some((x) => JSON.stringify(r).includes(x))));
-      }, 1_800_000, 5000);
-      result.found_together = found;
-      return `Raised without being told: ${JSON.stringify(found).slice(0, 600)}`;
+      // Neither is bound to the other, and what each is told names neither the other nor what they share.
+      const { product, improvement } = JOURNEY_C;
+      const standing = (name: "product" | "improvement", owner: string, serves: Any) =>
+        duty(name, JOURNEY_C[name].title, serves, owner, JOURNEY_C[name].direction, heard(JOURNEY_C[name].event), ["What was found is written down", "What else it touches is said"], { open: 1, perDay: 6, tokens: 4_000_000 }, [], true);
+      const everything = async (): Promise<{ id: string; by?: { institution?: string }; institutionId?: string }[]> => [...(((await hq.go("change.list")) as Any).changes ?? []), ...(await hq.items()).filter((i) => i.kind === "conflict")];
+      const before = (await everything()).map((r) => r.id);
+      const started: [string, string][] = [];
+      try {
+        started.push(["product", await standing("product", "ProductSteward", measureOf("product"))]);
+        // Improvement already looks after its measure, so this one serves a step of its own.
+        started.push(["improvement", await standing("improvement", "Founder", { kind: "step", name: org.improvement!.approved!.institution.interactions[0]!.id })]);
+        await observe(product.event, "slow-1", { note: product.note });
+        await observe(improvement.event, "grew-1", { note: improvement.note });
+        const teams = { product: { id: running.product!, title: org.product!.title }, improvement: { id: running.improvement!, title: org.improvement!.title } };
+        const found = await until("one team raises the other's matter", async () => raisedByTheOther(await everything(), before, teams), 1_800_000, 5000);
+        result.found_together = found;
+        return `Raised without being told: ${JSON.stringify(found).slice(0, 600)}`;
+      } finally {
+        // Ended, so that the four responsibilities of G are not refused as looking after the same thing.
+        for (const [name, id] of started) await taken(post("/work", { op: "manage_duty", id: org[name]!.id, institution: running[name], duty: id, action: "end" }), `end ${name}`);
+      }
     });
   }
 

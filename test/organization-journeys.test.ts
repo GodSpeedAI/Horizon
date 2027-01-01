@@ -1,6 +1,6 @@
 /** The pass conditions of the live journeys in scripts/organization-federation.ts. These test the judges, never a model. */
 import { describe, expect, test } from "bun:test";
-import { measuredChange, stillMissing, type TeamAtWork } from "../scripts/organization-journeys.ts";
+import { JOURNEY_C, measuredChange, raisedByTheOther, stillMissing, type TeamAtWork } from "../scripts/organization-journeys.ts";
 
 const drawn = (branch: string, verdict: "better" | "not better") => ({ branch, verdict });
 
@@ -36,5 +36,22 @@ describe("JRN-G: four standing duties under one person", () => {
     expect(but(0, { cases: [{ caseId: "o", status: "done", steps: [step("expert"), step("person")] }] })).toContain("nothing was settled without the person");
     expect(stillMissing({ ...seen, waiting: 0 })).toContain("nothing needs the person");
     expect(stillMissing({ ...seen, outside: "" })).toContain("no act outside authority was refused");
+  });
+});
+
+describe("JRN-C: a dependency nobody told the teams about", () => {
+  const { product, improvement } = JOURNEY_C;
+  test("neither team is given the other's concern or name", () => {
+    expect(`${product.title} ${product.direction} ${product.note}`).not.toMatch(/record|entr(y|ies)|written|improvement/i);
+    expect(`${improvement.title} ${improvement.direction} ${improvement.note}`).not.toMatch(/page|slow|quick|open(s|ing)?\b|product/i);
+  });
+  test("it counts only when one team raises something new that names the other", () => {
+    const teams = { product: { id: "i-p", title: "GodSpeed AI product" }, improvement: { id: "i-i", title: "GodSpeed AI improvement" } };
+    const raised = { id: "c-2", by: { institution: "i-p" }, why: "This meets the work of i-i" };
+    expect(raisedByTheOther([raised], [], teams)).toEqual(raised);
+    expect(raisedByTheOther([raised], ["c-2"], teams)).toBeUndefined();
+    expect(raisedByTheOther([{ id: "c-3", institutionId: "i-i", title: "GodSpeed AI product writes it" }], [], teams)).toBeDefined();
+    expect(raisedByTheOther([{ id: "c-4", by: { institution: "i-p" }, why: "only my own matter, i-p" }], [], teams)).toBeUndefined();
+    expect(raisedByTheOther([{ id: "c-5", by: { institution: "i-x" }, why: "i-p i-i" }], [], teams)).toBeUndefined();
   });
 });

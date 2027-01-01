@@ -26,3 +26,23 @@ export function stillMissing(seen: { readonly teams: readonly TeamAtWork[]; read
   if (!seen.outside) missing.push("no act outside authority was refused");
   return missing;
 }
+
+/** JRN-C: each team is told only what it would see itself. What the two have in common is for them to find. */
+export const JOURNEY_C = {
+  product: {
+    title: "Keep pages quick to open", direction: "Find what makes a page slow and propose one small change. Look at the organization before you answer.", event: "page.slow",
+    note: "Opening the organization page takes two seconds with thirty teams. The time goes before the first byte, in one call made once for every team.",
+  },
+  improvement: {
+    title: "Keep what is stored small", direction: "Find what is kept and never read, and propose one small change. Look at the organization before you answer.", event: "record.grew",
+    note: "The record grew by nine thousand organization.read entries today. Nobody reads them. One is written for each team while a request is answered.",
+  },
+} as const;
+
+/** The first new matter one of the two raised that names the other; `before` are the ids that were already there. */
+export function raisedByTheOther<T extends { readonly id: string; readonly by?: { readonly institution?: string } | undefined; readonly institutionId?: string | undefined }>(
+  raised: readonly T[], before: readonly string[], teams: Readonly<Record<"product" | "improvement", { readonly id: string; readonly title: string }>>,
+): T | undefined {
+  const pairs = [[teams.product, teams.improvement], [teams.improvement, teams.product]] as const;
+  return raised.find((r) => !before.includes(r.id) && pairs.some(([from, other]) => (r.by?.institution ?? r.institutionId) === from.id && [other.id, other.title].some((x) => JSON.stringify(r).includes(x))));
+}
