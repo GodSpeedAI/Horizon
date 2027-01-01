@@ -66,13 +66,45 @@ witness-claims:
 contract-modals:
     python3 scripts/measure-contract-modals.py --ledger requirements/ledger.yaml --baseline scripts/witness-claims-baseline.txt
 
+# One line per test from junit XML (bun or pytest) into <out>/tests.txt: (pass)/(skip)/(todo)/(fail), and the skip inventory alone in
+# <out>/skips.txt. Each file names the tested revision. Fails if no test is found: an empty log is not evidence.
+evidence-lines out +junit:
+    #!/usr/bin/env python3
+    import os, pathlib, sys, xml.etree.ElementTree as ET
+    lines = []
+    def walk(node, suites):
+        for child in node:
+            if child.tag == "testsuite":
+                name = child.get("name") or ""
+                walk(child, suites if name in (child.get("file"), "pytest") else suites + [name])
+            elif child.tag == "testcase":
+                skipped = child.find("skipped")
+                failed = child.find("failure") is not None or child.find("error") is not None
+                state = "fail" if failed else "pass" if skipped is None else "todo" if skipped.get("message") == "TODO" else "skip"
+                where = [child.get("file"), *suites] if child.get("file") else [child.get("classname") or ""]
+                lines.append(f"({state}) " + " > ".join([*where, child.get("name") or ""]).replace("\n", " "))
+    for path in """{{junit}}""".split():
+        if os.path.exists(path):
+            walk(ET.parse(path).getroot(), [])
+        else:
+            print(f"evidence: no junit file at {path}", file=sys.stderr)
+    out = pathlib.Path("{{out}}")
+    out.mkdir(parents=True, exist_ok=True)
+    head = f"# tested revision {os.environ.get('GITHUB_SHA', 'local')}\n"
+    skips = [line for line in lines if line.startswith(("(skip)", "(todo)"))]
+    (out / "tests.txt").write_text(head + "".join(line + "\n" for line in lines))
+    (out / "skips.txt").write_text(head + "".join(line + "\n" for line in skips))
+    print(f"evidence: {len(lines)} tests, {len(skips)} skipped or todo")
+    sys.exit(0 if lines else 1)
+
 test: test-bun test-py
 
 test-bun:
     bun test
 
+# CI sets PYTEST_EVIDENCE_ARGS to get a junit file and skip reasons.
 test-py:
-    uv run --project research pytest -q
+    uv run --project research pytest -q ${PYTEST_EVIDENCE_ARGS:-}
 
 ledger:
     python3 .agents/skills/project-topology-architect/scripts/validate-requirement-ledger.py requirements/ledger.yaml --project-root . --require-freeze
