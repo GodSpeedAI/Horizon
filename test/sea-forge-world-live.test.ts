@@ -1,0 +1,24 @@
+/**
+ * Horizon and the SEA-Forge it is released with have to give Horizon's world the same name. The name holds the version of the
+ * DomainForge that made it, so two different ones never agree, and SEA-Forge then refuses every decision (Horizon 0.10.0).
+ */
+import { afterAll, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import type { GovernedOperation } from "@godspeedai/cognate-runtime-bun";
+import { closeDesks, seaForgeDesk } from "./support/sea-forge-desk.ts";
+
+const BIN = process.env.SEA_FORGE_SERVER_BIN;
+afterAll(closeDesks);
+
+test.skipIf(!BIN)("the released SEA-Forge decides about Horizon's world, and the answer is verified", async () => {
+  const d = await seaForgeDesk(BIN!, "  - { name: capabilities, verdict: allow, actor_role: service, operation_kind: cognate_capability, resources: [\"horizon.yes\"] }\n");
+  const ask = (id: string) => d.client.decide({ kind: "capability", request: { operation: "invoke", actor: { id: "sam" }, tenant: "t", scopeId: "s", capability: { id }, providerId: "horizon", correlationId: "c" } } as unknown as GovernedOperation, d.world);
+  expect(await ask("horizon.yes")).toMatchObject({ disposition: "allow", decisionVerified: true });
+  expect(await ask("horizon.no")).toMatchObject({ disposition: "deny" });
+}, 60_000);
+
+test("the guide installs the SEA-Forge that CI tests with", () => {
+  const version = readFileSync(".github/workflows/ci.yml", "utf8").match(/SEA_FORGE_VERSION: "([\d.]+)"/)?.[1];
+  expect(version).toBeDefined();
+  expect(new Set([...readFileSync("docs/IGNITION.md", "utf8").matchAll(/(?:sea-forge[- ]|download v|install )(\d+\.\d+\.\d+)/g)].map((m) => m[1]))).toEqual(new Set([version]));
+});

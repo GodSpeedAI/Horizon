@@ -77,7 +77,7 @@ Choose GitHub.com and HTTPS, then follow the prompts.
 
 ## Step 4. Install SEA-Forge (the authority)
 
-Horizon needs SEA-Forge 0.9.0 or later; these steps install 0.14.4, which it is tested with. An older one ignores which version of a case you were looking at, so it could mark a step done on a case that changed after you looked.
+Install SEA-Forge 0.14.4, which this Horizon is tested with. 0.14.3 works too; with 0.14.2 or older every decision is refused, because the two would give Horizon's world different names. One older than 0.9.0 also ignores which version of a case you were looking at, so it could mark a step done on a case that changed after you looked.
 
 Download the release and its checksums into an empty directory, verify them, and install both binaries:
 
