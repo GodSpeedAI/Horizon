@@ -53,7 +53,7 @@ jobs:
       - id: verified
         uses: GodSpeedAI/SEA-Forge/.github/actions/verified-commit@14de3cc8a2d1f3cf835227e64ad91bef5460ec2d
         with:
-          ref: ${{ github.ref_name }}
+          ref: ${{ github.sha }}
           wait-minutes: "90"
           override-reason: ${{ inputs.override_reason }}
 
