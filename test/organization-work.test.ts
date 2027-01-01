@@ -182,7 +182,7 @@ describe("what a working organization waits on a person for", () => {
     } finally { s.clean(); }
   });
 
-  test("an answer carries what was shown; a changed matter, a foreign one and a refusal send or change nothing", async () => {
+  test("HUM-3: an answer carries what was shown; a changed matter, a foreign one and a refusal send or change nothing", async () => {
     const s = await setup();
     try {
       const o = await s.make("Institute", "institute"), mine = o.approved!.institution.world_ref;

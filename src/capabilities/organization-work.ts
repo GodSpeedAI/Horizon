@@ -7,7 +7,7 @@ import type { Json } from "@godspeedai/cognate-events";
 import { z } from "zod";
 import { guarded, workshopFailure, type Access } from "../adapters/workshop.ts";
 import type { Institution } from "../domain/organization/manifest.ts";
-import { LOG, approvedInstitution, changeOrganization, readOrganization, summaries, type OrganizationPorts } from "./organization.ts";
+import { LOG, approvedInstitution, changeOrganization, readOrganization, summaries, type OrganizationPorts, ProposalInput } from "./organization.ts";
 import { NoteRefused } from "./notes.ts";
 
 const WAIT_MS = 20_000;
@@ -114,7 +114,7 @@ export const WorkInput = z.discriminatedUnion("op", [
   z.object({ op: z.literal("replace_duty"), ...inst, duty: ref, digest: ref, replaces: ref }).strict(),
   z.object({ op: z.literal("manage_duty"), ...inst, duty: ref, action: z.enum(["pause", "resume", "end"]) }).strict(),
   z.object({ op: z.literal("resource"), ...inst, resource: resourceName, amount: whole(0, 1_000_000), why: text.max(300) }).strict(),
-  z.object({ op: z.literal("improve"), ...inst, expected_rev: whole(0, 1_000_000_000) }).strict(),
+  z.object({ op: z.literal("improve"), ...inst, expected_rev: whole(0, 1_000_000_000), proposal: ProposalInput.optional() }).strict(),
   z.object({ op: z.literal("open"), ...inst, text: text.max(8000), facts, done_when: z.array(text.max(500)).max(12) }).strict(),
   z.object({ op: z.literal("decide"), ...inst, case: ref, step: ref, decision: z.enum(["do", "skip", "holds", "fails", "done", "refused"]), note: z.string().trim().max(4000), digest: ref }).strict(),
   z.object({ op: z.literal("advance"), ...inst, case: ref, facts }).strict(), z.object({ op: z.literal("retire"), ...inst }).strict(), z.object({ op: z.literal("records"), ...inst, expected_rev: z.number().int().min(0), /** What another system recorded about the same cases. */ also: z.array(z.object(LOG).strict()).max(4).optional() }).strict(),
@@ -418,7 +418,7 @@ export async function changeWork(ports: OrganizationPorts, access: Access, input
       // The cases come from Workbench, never from the page, so nobody can improve the organization on made-up work.
       const cases = now.cases.map((c) => ({ caseId: c.caseId, status: c.status, facts: c.facts, steps: c.steps.map((s) => ({ interaction: s.interaction, substrate: s.substrate, status: s.status, verdict: s.verdict })) }));
       const standing = (work.duties ?? []).filter((d) => d.institutionId === body.institution).map((d) => ({ id: d.mandateId, title: d.terms.title, owner: d.terms.owner, serves: d.terms.serves, settled: d.settled, stopped: d.stopped, tokens: d.used, episodes: d.episodes.length }));
-      return { organization: await changeOrganization(ports, { op: "improve", id: body.id, expected_rev: body.expected_rev, cases, standing }) };
+      return { organization: await changeOrganization(ports, { op: "improve", id: body.id, expected_rev: body.expected_rev, cases, standing, proposal: body.proposal }) };
     }
     case "records": {
       const records = recordsOf(now);

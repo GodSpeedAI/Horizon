@@ -96,6 +96,15 @@ describe("drawing and adopting what was found", () => {
       const value = row.value as unknown as { organization: { approved: { sea: string } } };
       value.organization.approved.sea = 'role "SalesDirector"\nflow "Offer"\n    @interaction "approve-offer"\n    from "U" to "U"\n    quantity 1\n';
       await db.store.commit({ appends: [], records: [{ collection: "horizon-organizations", id: JSON.stringify(["t", "ana", o.id]), expectedVersion: row.version, value: value as never }] });
+      const offered = { op: "improve", id: o.id, expected_rev: o.rev, cases: history, proposal: { step: "draft-offer", when: "risk = high", proposed_by: "Iris" } };
+      await expect(changeOrganization(ports, offered)).rejects.toThrow(/review or decision/);
+      const judged = await changeOrganization(ports, { ...offered, proposal: { ...offered.proposal, step: "approve-offer" } });
+      expect(judged.improvements![0]!.words).toContain("Iris proposed");
+      expect(judged.branches[0]!.edits).toEqual([{ do: "set", step: "approve-offer", field: "when", value: "risk = high" }]);
+      // A proposal only draws an alternative: what is approved stays until a person adopts it.
+      expect(judged.approved!.version).toBe(1);
+      expect(confirmed).toEqual(["horizon.organization.approve"]);
+      o = await changeOrganization(ports, { op: "drop", id: o.id, expected_rev: judged.rev, branch: judged.branches[0]!.id });
       o = await changeOrganization(ports, { op: "improve", id: o.id, expected_rev: o.rev, cases: withLowRefusal() });
       expect(o.improvements![0]!.verdict).toBe("not better");
       expect(o.branches).toHaveLength(1);
@@ -117,4 +126,32 @@ test("a reading nobody has seen yet still goes to a person", () => {
   const found = improve(organization(), Array.from({ length: 40 }, (_, n) => read(n))), line = /^amount > (\d+)$/.exec(found.plan?.finding.condition ?? "");
   expect(found.verdict).toBe("better");
   expect(Number(line?.[1])).toBeLessThanOrEqual(59);
+});
+
+// JRN-F: the change measured is the one another party proposed, against criteria fixed before it was proposed.
+describe("another party's proposed change is judged by the same fixed criteria", () => {
+  const proposal = { step: "approve-offer", when: "risk = high", proposed_by: "Iris" };
+
+  test("the proposer's condition is the one measured", () => {
+    const i = improve(organization(), history, [], proposal);
+    expect(i.plan!.edits).toEqual([{ do: "set", step: "approve-offer", field: "when", value: "risk = high" }]);
+    expect(i.plan!.criteria).toEqual({ missed_stops_at_most: 0, fewer_person_steps_at_least: 0.2, rules_kept: true, held_out_at_least: 5 });
+    expect(i.verdict).toBe("better");
+    expect(i.words).toContain("Iris proposed");
+    expect(i.limits.join(" ")).toContain("may have seen");
+  });
+  test("a proposal that lets through a refusal among any recorded case is not better", () => {
+    const found = new Set(splitCases(history).found);
+    const target = history.find((c) => c.facts.risk === "low" && found.has(c.caseId))!;
+    const seen = history.map((c) => (c === target ? made(Number(c.caseId.slice(5)), () => true) : c));
+    const i = improve(organization(), seen, [], proposal);
+    expect(i.evaluation!.held_out.missed_stops).toBe(0);
+    expect(i.evaluation!.found.missed_stops).toBe(1);
+    expect(i.verdict).toBe("not better");
+  });
+  test("a proposal that is more than one plain condition on an unguarded check is refused", () => {
+    expect(() => improve(organization(), history, [], { ...proposal, step: "draft-offer" })).toThrow(PlanRefused);
+    expect(() => improve(organization(), history, [], { ...proposal, step: "nothing" })).toThrow(PlanRefused);
+    expect(() => improve(organization(), history, [], { ...proposal, when: "risk = high or risk = low" })).toThrow(PlanRefused);
+  });
 });

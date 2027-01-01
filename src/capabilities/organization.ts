@@ -8,7 +8,7 @@ import { z } from "zod";
 import type { Compiled, OrganizationCompiler } from "../adapters/domainforge-cli.ts";
 import { edited, EditRefused, type Edit } from "../domain/organization/branch.ts";
 import { clausesOf, sha256, type Clause, type SourceDocument } from "../domain/organization/clauses.ts";
-import { improve, verdictOf, type Improvement } from "../domain/organization/improve.ts";
+import { improve, PlanRefused, verdictOf, type Improvement } from "../domain/organization/improve.ts";
 import { differences, type Difference, type EventMap, type Institution } from "../domain/organization/manifest.ts";
 import { envelopesOf, observe, readEvents, together, type ObservedView } from "../domain/organization/observe.ts";
 import { ground, questionsOf, settle, STEP_KINDS, withRolesFromRules, type Question, type Reading, type Ruling } from "../domain/organization/reading.ts";
@@ -74,6 +74,8 @@ const CaseInput = z.object({
   steps: z.array(z.object({ interaction: z.string().max(100), substrate: z.string().max(20), status: z.string().max(20), verdict: z.enum(["holds", "fails"]).nullable() })).max(80),
 });
 const tallied = z.number().int().min(0).max(1_000_000_000_000);
+/** A change proposed by another party, for the fixed test to judge. */
+export const ProposalInput = z.object({ step: z.string().min(1).max(200), when: z.string().min(1).max(200), proposed_by: z.string().min(1).max(200) }).strict();
 const StandingInput = z.object({ id: z.string().max(100), title: word, owner: word, serves: z.object({ kind: z.string().max(20), name: word }).optional(), settled: tallied, stopped: tallied, tokens: tallied, episodes: tallied, nothing: tallied.optional() }).strict();
 const cites = z.array(z.object({ clause: z.string().max(80), quote: z.string().max(2000) }).strict()).max(12);
 /** Small slips of form in a model's answer are put right here. What it claims, and the quotes it rests on, are never touched. */
@@ -95,7 +97,7 @@ export const OrganizationInput = z.discriminatedUnion("op", [
   z.object({ op: z.literal("reading"), ...at, reader: word, reading: ReadingInput }).strict(), z.object({ op: z.literal("rule"), ...at, question: z.string().max(200), option: z.string().max(200) }).strict(),
   z.object({ op: z.literal("approve"), ...at, world_ref: z.string().max(200) }).strict(), z.object({ op: z.literal("branch"), ...at, title: word, why: z.string().trim().max(600), edits: z.array(EditInput).min(1).max(40) }).strict(),
   z.object({ op: z.literal("adopt"), ...at, branch: id, world_ref: z.string().max(200), anyway: z.boolean().optional() }).strict(), z.object({ op: z.literal("drop"), ...at, branch: id }).strict(),
-  z.object({ op: z.literal("improve"), ...at, cases: z.array(CaseInput).max(MAX_CASES), standing: z.array(StandingInput).max(200).optional() }).strict(),
+  z.object({ op: z.literal("improve"), ...at, cases: z.array(CaseInput).max(MAX_CASES), standing: z.array(StandingInput).max(200).optional(), proposal: ProposalInput.optional() }).strict(),
   z.object({ op: z.literal("observe"), ...at, ...LOG, also: z.array(z.object(LOG).strict()).max(4).optional() }).strict(), z.object({ op: z.literal("try"), ...at, scenario: ScenarioInput, branches: z.array(id).max(MAX_BRANCHES) }).strict(),
 ]);
 const CHANGED = "This organization was changed on another screen. This is how it is now; look again before you go on.";
@@ -229,7 +231,8 @@ export async function changeOrganization(ports: OrganizationPorts, input: unknow
   };
   if (body.op === "branch") return keep({ branches: [...o.branches, await draw(body.title, body.why, body.edits as Edit[])] });
   if (body.op === "improve") {
-    const found = improve(base.institution, body.cases, body.standing);
+    let found: Improvement;
+    try { found = improve(base.institution, body.cases, body.standing, body.proposal); } catch (error) { if (error instanceof PlanRefused) throw new NoteRefused(`${error.message} Nothing was changed.`); throw error; }
     // The same test on the same cases is not drawn twice.
     if (found.plan && o.improvements?.some((i) => i.plan?.digest === found.plan!.digest && o.branches.some((b) => b.id === i.branch))) return view(ports, o);
     const drawn = found.plan ? await draw(found.words.split(". ")[0]!.slice(0, 200), `${found.words} On ${found.evaluation!.held_out.cases} cases kept aside for the test: ${found.verdict}.`.slice(0, 600), found.plan.edits) : null;
