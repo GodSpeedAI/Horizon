@@ -1,0 +1,66 @@
+@namespace "twin-reference"
+@version "1.0.0"
+@owner "test"
+
+entity "Front"
+entity "Floor"
+entity "Actor"
+entity "StandingDuty"
+entity "ResourceCapacity"
+entity "Commitment"
+
+role "Clerk"
+role "Worker"
+role_binding "Clerk" for "Front"
+role_binding "Worker" for "Floor"
+
+resource "Order"
+resource "Piece"
+
+instance ada of "Actor" {
+  role: "Clerk"
+}
+instance keep_orders_moving of "StandingDuty" {
+  owner: "Clerk"
+}
+instance one_press of "ResourceCapacity" {
+  resource: "Piece",
+  amount: 1
+}
+instance ship_by_friday of "Commitment" {
+  owner: "Worker",
+  interaction: "make"
+}
+
+flow "Order"
+    @interaction "receive"
+    @performed_by "Clerk"
+    @kind "intake"
+    @evidence "Order received"
+    @basis "declared"
+    @source ["DOC#1"]
+    from "Front" to "Floor"
+    quantity 1
+
+flow "Piece"
+    @interaction "make"
+    @performed_by "Worker"
+    @kind "work"
+    @after "receive"
+    @within "60"
+    @evidence "Piece made"
+    @basis "declared"
+    @source ["DOC#1"]
+    from "Floor" to "Front"
+    quantity 1
+
+Relation "PieceReview"
+    subject: "Clerk"
+    predicate: "checked_by"
+    object: "Worker"
+    via: flow "Piece"
+
+Policy separate_duties per Constraint Obligation priority 1
+    @rationale "Who receives an order does not make the piece"
+as:
+    true

@@ -224,6 +224,10 @@ describe("CONF-7: two distinct teams what-if consequences and hypothetical label
     expect(alphaFirst.teamConsequences![0]).toMatchObject({ institutionId: "i-alpha", team: "Team Alpha", standing: "hypothetical", waits: false });
     expect(alphaFirst.teamConsequences![1]).toMatchObject({ institutionId: "i-beta", team: "Team Beta", standing: "hypothetical", waits: true });
 
+    // The page shows what it would do to each of the two teams, by name, and marked as not real.
+    const shown = renderToStaticMarkup(<IfShown found={alphaFirst} />);
+    expect(shown).toContain("data-hypothetical");
+    for (const c of alphaFirst.teamConsequences!) expect(shown).toContain(`<li data-team-consequence="${c.institutionId}" data-standing="hypothetical"><b>${c.team}</b>`);
     const betaFirst = whatIf(beta, { kind: "first", over: "m-alpha" }, [alpha, beta], ample)!;
     expect(betaFirst.standing).toBe("hypothetical");
     expect(betaFirst.teamConsequences).toMatchObject([
