@@ -818,9 +818,9 @@ export class RemoteController {
         // until the active controller authorizes it with its own user-verified passkey. With no active controller
         // there is no authorizer, and the request is refused. The request is recorded inside the serial chain, so a
         // stop or refresh cannot land between reading the controllers and recording the request.
-        // Production refuses enrolment until the P3 authority is wired: nothing is verified, held or issued without it.
+        // Without a SEA-Forge that can decide, enrolment is refused: nothing is verified, held or issued.
         if (!this.deps.enrollment.authorityWired) {
-          return refusal(503, "authority_unavailable", "Device enrolment is refused: the SEA-Forge P3 authority for it is not wired in this build.");
+          return refusal(503, "authority_unavailable", "Device enrolment is refused: this Horizon has no SEA-Forge whose answers it can verify, so nobody can decide it.");
         }
         const requested = await this.serial(async () => {
           if (!this.pairing.isEnabled) return "remote_off" as const;
@@ -841,7 +841,10 @@ export class RemoteController {
           });
         });
         if (requested === "remote_off") return refusal(409, "remote_off", "Remote control is off on the desktop.");
-        if (typeof requested === "object" && !requested.ok) return refusal(503, "authority_unavailable", requested.message);
+        if (typeof requested === "object" && !requested.ok) {
+          console.error(`REMOTE: phone not enrolled: ${requested.reason}`);
+          return refusal(503, "authority_unavailable", requested.message);
+        }
         if (requested === "no_controller") {
           return refusal(409, "no_controller", "No phone is an active controller and no operator passkey is enrolled, so nothing can authorize this phone. Enroll the desk passkey first, or redeem a headless bootstrap token.");
         }

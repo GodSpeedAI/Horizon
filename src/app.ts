@@ -19,6 +19,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { ChallengeStore, createIdentityService, IdentityError, newChallenge, registrationOptions, verifyRegistration, WebAuthnError, type IdentityService } from "@godspeedai/cognate-identity";
 import { addDevice, auditRemote, listDevices, roleOf } from "./capabilities/remote-records.ts";
 import { sessionCookie as remoteSessionCookie } from "./remote/sessions.ts";
+import { seaForgeEnrolment } from "./adapters/sea-forge-enrolment.ts";
 import { delegatingAuthority } from "./adapters/delegating-authority.ts";
 import { identityStoreOf } from "./remote/identity-store.ts";
 import { OperatorActors, resolveOperatorsConfig, validateOperatorActors } from "./remote/operators.ts";
@@ -554,7 +555,7 @@ export function seaForgeLedgerTrustPaths(
 export async function createApplication(
   options: {
     readonly storePath?: string;
-    /** The SEA-Forge P3 authority for device enrolment. Omitted in production, where enrolment is refused. Tests wire a double. */
+    /** Who decides about device enrolment. Left out in production: SEA-Forge is asked when it governs, and otherwise enrolment is refused. Tests wire a double. */
     readonly remoteP3Authority?: P3Authority;
     readonly configPath?: string;
     /**
@@ -4887,8 +4888,13 @@ export async function createApplication(
     identity,
     identityTenant,
     operator: mappedActors.desktopOperator,
-    // The P3 authority for device enrolment. Production wires none, so enrolment is refused (see UNAVAILABLE_P3_AUTHORITY).
-    enrollment: new EnrollmentAuthority(runtime.runtime.store, undefined, options.remoteP3Authority),
+    // SEA-Forge decides each enrolment (sea-forge-enrolment.ts). Without a SEA-Forge whose answers can be verified there is
+    // nobody to decide, and enrolment is refused (UNAVAILABLE_P3_AUTHORITY).
+    enrollment: new EnrollmentAuthority(
+      runtime.runtime.store,
+      undefined,
+      options.remoteP3Authority ?? (governance.mode === "sea-forge" && seaForge !== undefined && ledgerTrust !== undefined ? seaForgeEnrolment(seaForge, world.cognateWorldRef) : undefined),
+    ),
     workspace: () => workspace(),
     chrome: (receipt) => cockpitChrome({ receipt: receipt ?? null }),
     position: () => lastPosition(runtime),
