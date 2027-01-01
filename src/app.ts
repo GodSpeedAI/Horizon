@@ -4998,7 +4998,7 @@ export async function createApplication(
           // Every read needs the pairing session, except the page itself, its session check and the static client bundle that pairs.
           // The page-agent header is a label, never a grant: an unpaired caller is refused whatever the header says.
           const paired = pairing.paired(request.headers.get("cookie"));
-          if (READ_METHODS.has(request.method) && !OPEN_READS.has(url.pathname) && !paired) return notPairedRead();
+          if (READ_METHODS.has(request.method) && !OPEN_READS.has(url.pathname) && !paired) return notPairedRead(request);
           // An agent on the page may read, find, inspect and preview a hand off. Every other write is the person's alone.
           const page = pageAgentOf(request);
           if (page !== null) {
@@ -5870,7 +5870,9 @@ export function notPairedRefusal(): Response {
 export const OPEN_READS: ReadonlySet<string> = new Set(["/desk", "/desk/session", "/desk/pair", "/desk/app.js", "/desk/app.css", "/health"]);
 
 /** A read from a browser that has not paired. Nothing is shown. */
-export function notPairedRead(): Response {
+export function notPairedRead(request: Request): Response {
+  // Somebody who opens a page is taken to where the pairing code is entered. Every other read is told so in data.
+  if (request.method === "GET" && request.headers.get("sec-fetch-dest") === "document") return new Response(null, { status: 303, headers: { location: "/desk", "cache-control": "no-store" } });
   return Response.json({ ok: false, outcome: "not_paired", code: "unauthorized", message: PAIR_FIRST_WORDS }, { status: 401, headers: { "cache-control": "no-store" } });
 }
 

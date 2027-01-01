@@ -16,7 +16,7 @@ Remote control is off until you turn it on from the cockpit. Turning it on is an
 
    Ignite starts nothing else. It does not start a tunnel and it does not contact any relay.
 
-2. Open the cockpit's panel at `http://127.0.0.1:4319/workspace/remote` (or follow the status-rail item "Remote: off") and press **Start remote control**.
+2. Pair this computer's browser first, if you have not: open `http://127.0.0.1:4319/desk` and enter the code from the terminal. Then open the cockpit's panel at `http://127.0.0.1:4319/desk/remote` (or follow the status-rail item "Remote: off") and press **Start remote control**.
 
 3. Scan the QR with your phone, or copy the link. The phone opens a page that asks it to create a passkey for Horizon. The link works once and expires in five minutes.
 

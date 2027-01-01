@@ -324,7 +324,7 @@ console.log(`ignite: RealityTrace ${rt}`);
 if (remote !== null) {
   const cockpitPort = (Bun.TOML.parse(readFileSync(configPath, "utf8")) as { port?: number }).port ?? 4319;
   console.log(`ignite: phone remote available: ${remote.publicUrl ?? `listener 127.0.0.1:${remote.port}, this machine only`}`);
-  console.log(`ignite: start it from http://127.0.0.1:${cockpitPort}/workspace/remote`);
+  console.log(`ignite: enter the pairing code at http://127.0.0.1:${cockpitPort}/desk, then start it from http://127.0.0.1:${cockpitPort}/desk/remote`);
 }
 const cockpit = spawn("bun", ["run", "src/main.ts"], {
   cwd: repo,
