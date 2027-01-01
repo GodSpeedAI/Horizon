@@ -27,6 +27,8 @@ env:
   DOMAINFORGE_VERSION: "0.25.1"
   REALITYTRACE_VERSION: "0.6.2"
   TEST_SHARDS: 4
+  # The released Cognate-Workbench the joint tests (HUM-1, HUM-7) run against (0.6.4). Move it to record a newer revision.
+  WORKBENCH_REF: cecfc6f5a233bb89ebf1258947961ff0e56f34b4
 
 jobs:
   changes:
@@ -104,7 +106,23 @@ jobs:
       - name: just verify-static
         env:
           HORIZON_SEA_FORGE_ROOT: ${{ github.workspace }}/../sea-forge-pin
+          PYTEST_EVIDENCE_ARGS: -rs --junitxml=${{ runner.temp }}/junit-pytest.xml
         run: just verify-static
+
+      - name: Write pytest pass lines and skip inventory
+        if: always()
+        run: just evidence-lines "$RUNNER_TEMP/evidence" "$RUNNER_TEMP/junit-pytest.xml"
+
+      - name: Upload pytest evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-evidence-pytest
+          path: |
+            ${{ runner.temp }}/evidence
+            ${{ runner.temp }}/junit-pytest.xml
+          if-no-files-found: ignore
+          retention-days: 90
 
       - name: Mutation teeth (T23)
         run: bun run scripts/teeth-t23-mutation.ts
@@ -164,6 +182,10 @@ jobs:
           PY
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Write pass lines and skip inventory
+        if: always()
+        run: just evidence-lines "$RUNNER_TEMP/evidence" "$RUNNER_TEMP/junit-${{ matrix.shard }}.xml"
+
       - name: Upload timings
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -173,9 +195,83 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      - name: Upload test evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-evidence-${{ matrix.shard }}
+          path: |
+            ${{ runner.temp }}/evidence
+            ${{ runner.temp }}/junit-${{ matrix.shard }}.xml
+          if-no-files-found: ignore
+          retention-days: 90
+
+  # HUM-1 and HUM-7: a real Horizon against a real Workbench. They skip without COGNATE_WORKBENCH_DIR, so the shards cannot
+  # run them; here a skip is a failure.
+  joint:
+    name: joint (HUM-1, HUM-7 against Workbench)
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Checkout Cognate-Workbench at the pinned revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: GodSpeedAI/Cognate-Workbench
+          ref: ${{ env.WORKBENCH_REF }}
+          path: workbench-pin
+          persist-credentials: false
+
+      - name: Move the Workbench checkout outside the workspace
+        run: mv workbench-pin ../workbench-pin
+
+      - name: Setup
+        uses: ./.github/actions/setup-horizon
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+          domainforge-version: ${{ env.DOMAINFORGE_VERSION }}
+          realitytrace-version: ${{ env.REALITYTRACE_VERSION }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          chromium: "true"
+
+      - name: Install Workbench dependencies
+        run: bun install --frozen-lockfile
+        working-directory: ${{ github.workspace }}/../workbench-pin
+
+      - name: HUM-1 and HUM-7 against the running Workbench
+        env:
+          COGNATE_WORKBENCH_DIR: ${{ github.workspace }}/../workbench-pin
+        run: >-
+          bun test --timeout 300000 test/hum1-needs-you-live.test.ts test/joint-mandate-store.test.ts
+          --reporter=junit --reporter-outfile="$RUNNER_TEMP/junit-joint.xml"
+
+      - name: Write pass lines, and require that nothing was skipped
+        run: |
+          set -euo pipefail
+          just evidence-lines "$RUNNER_TEMP/evidence" "$RUNNER_TEMP/junit-joint.xml"
+          echo "# Cognate-Workbench ${WORKBENCH_REF}" >> "$RUNNER_TEMP/evidence/tests.txt"
+          cat "$RUNNER_TEMP/evidence/tests.txt"
+          [ "$(grep -c '^(pass) ' "$RUNNER_TEMP/evidence/tests.txt")" -ge 2 ]
+          ! grep -E '^\((skip|todo|fail)\)' "$RUNNER_TEMP/evidence/tests.txt"
+
+      - name: Upload joint evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-evidence-joint
+          path: |
+            ${{ runner.temp }}/evidence
+            ${{ runner.temp }}/junit-joint.xml
+          if-no-files-found: ignore
+          retention-days: 90
+
   verify:
     name: verify (just verify, build:desk, typecheck)
-    needs: [changes, static, test]
+    needs: [changes, static, test, joint]
     if: always()
     runs-on: ubuntu-22.04
     timeout-minutes: 5
@@ -186,9 +282,10 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           STATIC: ${{ needs.static.result }}
           TEST: ${{ needs.test.result }}
+          JOINT: ${{ needs.joint.result }}
         run: |
           set -euo pipefail
-          echo "changes=$CHANGES static=$STATIC test=$TEST docs_only=$DOCS_ONLY"
+          echo "changes=$CHANGES static=$STATIC test=$TEST joint=$JOINT docs_only=$DOCS_ONLY"
           test "$CHANGES" = success
           if [ "$DOCS_ONLY" = "true" ]; then
             echo "### Documentation-only change: gates not run (only .agents/reports notes changed)" >> "$GITHUB_STEP_SUMMARY"
@@ -196,6 +293,7 @@ jobs:
           fi
           test "$STATIC" = success
           test "$TEST" = success
+          test "$JOINT" = success
           {
             echo "### Gates not run in CI (NOT_RUN)"
             echo "- Live tests that need SEA_FORGE_SERVER_BIN (test/J02-live, J02r2-live) skip themselves: no SEA-Forge server binary is provisioned here."
