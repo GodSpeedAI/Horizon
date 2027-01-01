@@ -1,6 +1,6 @@
 /** The pass conditions of the live journeys in scripts/organization-federation.ts. These test the judges, never a model. */
 import { describe, expect, test } from "bun:test";
-import { JOURNEY_C, inFacts, measuredChange, raisedByTheOther, stillMissing, type TeamAtWork } from "../scripts/organization-journeys.ts";
+import { JOURNEY_C, caseTold, inFacts, measuredChange, raisedByTheOther, stillMissing, type TeamAtWork } from "../scripts/organization-journeys.ts";
 
 const drawn = (branch: string, verdict: "better" | "not better") => ({ branch, verdict });
 
@@ -87,4 +87,12 @@ describe("what a journey reports to Workbench fits in its facts", () => {
     expect(inFacts("records", "short")).toEqual({ records: "short" });
   });
   test("what each team is told in C fits too", () => expect(Math.max(JOURNEY_C.product.note.length, JOURNEY_C.improvement.note.length)).toBeLessThanOrEqual(200));
+});
+
+describe("a journey looks at the case its own event opened", () => {
+  test("an earlier case is never taken for it, and before it exists there is none", () => {
+    const old = { caseId: "old", facts: { severity: "low" } }, mine = { caseId: "mine", facts: { asked_before: 40 } };
+    expect(caseTold([old], "asked_before")).toBeUndefined();
+    expect(caseTold([old, mine, { caseId: "later", facts: {} }], "asked_before")).toEqual(mine);
+  });
 });

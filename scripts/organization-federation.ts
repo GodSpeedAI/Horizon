@@ -23,7 +23,7 @@ import { resolveDomainforgeBin } from "../src/adapters/domainforge-cli.ts";
 import { horizonDocument, writeConfig } from "../test/support/config.ts";
 import { binary } from "../test/support/desk-browser.ts";
 import { buildDesk } from "./build-desk.ts";
-import { JOURNEY_C, inFacts, measuredChange, raisedByTheOther, stillMissing } from "./organization-journeys.ts";
+import { JOURNEY_C, caseTold, inFacts, measuredChange, raisedByTheOther, stillMissing } from "./organization-journeys.ts";
 
 const option = (name: string): string | undefined => { const n = process.argv.indexOf(`--${name}`); return n < 0 ? undefined : process.argv[n + 1]; };
 const [checkout] = process.argv.slice(2);
@@ -254,9 +254,12 @@ try {
   hq.allow([`cell:${far.cellId}`]); lab.allow([`cell:${mine.cellId}/institution:${proposed.institutionId}`]);
   tell("Joined on Horizon's screen with a code from the other machine. Each machine's SEA-Forge then allowed that one other machine by name: asking it at headquarters, taking on work for that one team at the lab.");
 
-  await put("improvement", { OperationsPartner: { substrate: "institution", participant: running.operations!, instructions: "" }, ImprovementAnalyst: MODEL ? expert("Iris", "Answer in at most six short sentences. You answer for the cost of running. Look at the organization before you answer. When the same trouble keeps coming back in your team's cases, propose a change with your answer and cite those cases. When your work and another team's standing duty get in each other's way, report that conflict with your answer. When the records you are given show that a check a person makes was never refused for one kind of case, end your answer with one line on its own, exactly: Proposal: ask <step> only when <one comparison on one fact>.") : facts("severity"), ImprovementReviewer: MODEL ? expert("Jonas") : { substrate: "program", participant: "facts.compare", instructions: "used_percent >= 0" }, Founder: person() });
+  // With a model, F reads its cost with a fixed program first. Asked to Operations, Sam would verify the reading there and
+  // could then not release what rests on it: Workbench keeps whoever did part of the work from settling it. The role goes
+  // back to Operations when the change is adopted, before C.
+  await put("improvement", { OperationsPartner: MODEL && !LATE ? facts("used_percent, severity") : { substrate: "institution", participant: running.operations!, instructions: "" }, ImprovementAnalyst: MODEL ? expert("Iris", "Answer in at most six short sentences. You answer for the cost of running. Look at the organization before you answer. When the same trouble keeps coming back in your team's cases, propose a change with your answer and cite those cases. When your work and another team's standing duty get in each other's way, report that conflict with your answer. When the records you are given show that a check a person makes was never refused for one kind of case, end your answer with one line on its own, exactly: Proposal: ask <step> only when <one comparison on one fact>.") : facts("severity"), ImprovementReviewer: MODEL ? expert("Jonas") : { substrate: "program", participant: "facts.compare", instructions: "used_percent >= 0" }, Founder: person() });
   await put("product", { ResearchPartner: { substrate: "institution", participant: host, instructions: "" }, ProductEngineer: MODEL ? expert("Pia") : facts("topic"), ProductReviewer: MODEL ? expert("Rolf") : { substrate: "program", participant: "facts.compare", instructions: "size >= 0" }, ProductSteward: person() });
-  tell("Operations measures with fixed checks and Sam verifies. Improvement gives its first step to Operations, on the same machine. Product gives its first step to the research lab, on the other one.");
+  tell(`Operations measures with fixed checks and Sam verifies. ${MODEL && !LATE ? "Improvement reads its cost with a fixed check until the first change is adopted, then gives that step to Operations." : "Improvement gives its first step to Operations, on the same machine."} Product gives its first step to the research lab, on the other one.`);
 
   part("Standing responsibilities");
   const duty = async (name: string, title: string, serves: Any, owner: string, direction: string, watches: Any[], done_when: string[], limits: Any, claims: Any[] = [], may_look = false): Promise<string> => {
@@ -322,11 +325,14 @@ try {
     const done = await until("Improvement finishes the case", async () => {
       for (const i of await hq.items()) {
         if (i.kind === "step" && i.choices[0]) await hq.answer(i, i.choices[0].id, "Checked");
-        else if (i.kind === "stopped") await hq.answer(i, "close");
         else if (i.kind === "paused") await hq.answer(i, "resume");
       }
-      return (await improvementCases()).find((c) => c.status === "done" && String(c.facts.records ?? "") === inFacts("records", records).records);
+      const mine = caseTold(await improvementCases(), "records");
+      // A case that stopped will not finish by itself, so the journey has failed now and says why.
+      if (mine?.status === "stopped") return mine;
+      return mine?.status === "done" ? mine : null;
     }, 900_000, 2000);
+    must(done.status === "done", `the team's case stopped before it was finished: ${done.reason}`);
     const judged = (await taken(post("/work", { op: "improve", id: org.operations!.id, institution: running.operations, expected_rev: org.operations!.rev, from: { institution: running.improvement, case: done.caseId } }), "judge the proposal")).organization!;
     org.operations = judged;
     const i = judged.improvements!.at(-1)!;
@@ -390,7 +396,7 @@ try {
   const stepOf = (c: { readonly steps: readonly any[] } | undefined, id: string): Any => { const s = c?.steps.find((x) => x.interaction === id); must(s, `there is no step ${id}`); return s; };
 
   part("C. A second team works at the same time, and asks a third, as its bindings say");
-  const improving = async () => (await workOf(org.improvement!.id)).institutions.find((i) => i.institution.institutionId === running.improvement)!.cases.at(-1);
+  const improving = async () => caseTold(await improvementCases(), "asked_before");
   await observe("cost.reported", "cost-1", { used_percent: 45, severity: "low", asked_before: first.asked, asked_after: second.asked });
   const partner = await until("Operations settled its part", async () => { const c = await improving(), s = c && stepOf(c, "inspect-running-cost"); return s?.status === "done" ? s : null; });
   tell(`A reported cost woke Improvement, which asked Operations. Operations opened a case of its own under its own rules, settled it without a person, and Improvement received: “${partner.output.replaceAll("\n", " ").slice(0, 200)}”`);

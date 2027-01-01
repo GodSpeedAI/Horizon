@@ -60,3 +60,8 @@ export function inFacts(name: string, text: string): Record<string, string> {
   }
   return Object.fromEntries(parts.map((part, n) => [n === 0 ? name : `${name}_${n + 1}`, part]));
 }
+
+/** The newest case that was given this fact: how a journey finds the one its own event opened. */
+export function caseTold<T extends { readonly facts: Readonly<Record<string, unknown>> }>(cases: readonly T[], fact: string): T | undefined {
+  return cases.filter((c) => Object.hasOwn(c.facts, fact)).at(-1);
+}
