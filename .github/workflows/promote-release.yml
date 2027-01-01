@@ -18,6 +18,12 @@ name: Promote release (qualification)
 
 on:
   workflow_dispatch:
+    inputs:
+      override_reason:
+        description: "Owner only: why this is published although its checks did not pass. The run then waits for the owner's approval."
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -28,7 +34,31 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Nothing is published without a yes about the exact commit (GodSpeedAI/SEA-Forge#361).
+  evidence:
+    name: evidence (the release commit passed its checks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    # Overriding needs the owner's approval of this run, in this environment.
+    environment: ${{ inputs.override_reason != '' && 'release-override' || '' }}
+    permissions:
+      contents: read
+      checks: read
+      actions: read
+      issues: read
+      pull-requests: read
+    outputs:
+      commit: ${{ steps.verified.outputs.commit }}
+    steps:
+      - id: verified
+        uses: GodSpeedAI/SEA-Forge/.github/actions/verified-commit@27d0d5d2e2415d53f083ef0d9466a7980d9ad938
+        with:
+          ref: ${{ github.sha }}
+          wait-minutes: "90"
+          override-reason: ${{ inputs.override_reason }}
+
   promote:
+    needs: evidence
     name: promote (validate records, regenerate notes, flip prerelease)
     runs-on: ubuntu-latest
     timeout-minutes: 15

@@ -29,6 +29,12 @@ on:
     tags:
       - "horizon-v*"
   workflow_dispatch:
+    inputs:
+      override_reason:
+        description: "Owner only: why this is published although its checks did not pass. The run then waits for the owner's approval."
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -90,9 +96,35 @@ jobs:
     with:
       ref: ${{ needs.validate.outputs.tag_sha }}
 
+  # Nothing is published without a yes about the exact commit (GodSpeedAI/SEA-Forge#361).
+  evidence:
+    name: evidence (the release commit passed its checks)
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    # Overriding needs the owner's approval of this run, in this environment.
+    environment: ${{ inputs.override_reason != '' && 'release-override' || '' }}
+    permissions:
+      contents: read
+      checks: read
+      actions: read
+      issues: read
+      pull-requests: read
+    outputs:
+      commit: ${{ steps.verified.outputs.commit }}
+    steps:
+      - id: verified
+        uses: GodSpeedAI/SEA-Forge/.github/actions/verified-commit@27d0d5d2e2415d53f083ef0d9466a7980d9ad938
+        with:
+          ref: ${{ github.ref_name }}
+          # The commit that is published. A tag moved in the meantime is a no.
+          expect: ${{ needs.validate.outputs.tag_sha }}
+          wait-minutes: "90"
+          override-reason: ${{ inputs.override_reason }}
+
   publish:
     name: publish (GitHub Release + provenance)
-    needs: [validate, desktop]
+    needs: [validate, desktop, evidence]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -156,6 +188,12 @@ jobs:
             echo "OK provenance $(basename "$f")"
           done
 
+      - name: Keep the evidence with the release
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-evidence
+          path: out
+
       - name: Assemble the release notes
         run: |
           set -euo pipefail
@@ -198,7 +236,7 @@ jobs:
           set -euo pipefail
           # Prerelease and not-latest unless every claimed platform is QUALIFIED. The tag is never created here (--verify-tag).
           if [ "$READY" = "true" ]; then flags=(--prerelease=false --latest); else flags=(--prerelease --latest=false); fi
-          assets=(out/*.deb out/*.AppImage out/*.msi out/*.exe out/*.dmg out/*.tar.gz out/SHA256SUMS out/SHA256SUMS.* out/qualification*.json out/QUALIFICATION.md)
+          assets=(out/*.deb out/*.AppImage out/*.msi out/*.exe out/*.dmg out/*.tar.gz out/SHA256SUMS out/SHA256SUMS.* out/qualification*.json out/QUALIFICATION.md out/release-evidence.json)
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             echo "release $TAG already exists; uploading assets with --clobber and refreshing the notes"
             # Take "latest" away first: a failed upload must not leave a latest release with changed or missing assets.

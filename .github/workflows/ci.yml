@@ -18,7 +18,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # Every push to main has a run of its own: a commit whose run was dropped could never be proved.
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -75,6 +76,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+
+      - uses: GodSpeedAI/SEA-Forge/.github/actions/release-guard@27d0d5d2e2415d53f083ef0d9466a7980d9ad938
 
       # The published sea_forge.authority_decision interface (#190) is verified against SEA-Forge source at the
       # pinned commit in contracts/identity/v1/external-interfaces.json. Keep this ref in step with pinned_commit.
