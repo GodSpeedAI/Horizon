@@ -74,6 +74,7 @@
     "@godspeedai/cognate-store-postgres": "0.32.1",
     "@godspeedai/cognate-store-sqlite": "0.32.1",
     "@godspeedai/cognate-ui-astryx": "0.32.1",
+    "@godspeedai/domainforge": "0.25.1",
   },
   "packages": {
     "@ag-ui/core": ["@ag-ui/core@1.0.0", "", { "peerDependencies": { "zod": "^3.25.18 || ^4.0.0" }, "optionalPeers": ["zod"] }, "sha512-yCRhsQvb4+lmGMrDsi4TOJxqKpm/kb3H64wwL+Z90jNVrkhy17RErfzsNgybfbjNKLM0nenEDYDVJsZHJJSigQ=="],
@@ -162,17 +163,17 @@
 
     "@godspeedai/cognate-ui-astryx": ["@godspeedai/cognate-ui-astryx@0.32.1", "", { "dependencies": { "@astryxdesign/core": "0.7.28", "@astryxdesign/theme-neutral": "0.7.28", "@godspeedai/cognate-client": "^0.32.1", "@godspeedai/cognate-events": "^0.32.1", "@godspeedai/cognate-kernel-api": "^0.32.1", "@godspeedai/cognate-react": "^0.32.1", "@godspeedai/cognate-runtime-api": "^0.32.1" }, "peerDependencies": { "react": "19.3.0", "react-dom": "19.3.0" } }, "sha512-kDL20Sg8xGX5Tu4GAJAyh+ufkNs2TpE40wLGT97dQNiWppydSJL+aD9OW1jmO/SZ6SQ9zpPT4xgTQHEj49WlGA=="],
 
-    "@godspeedai/domainforge": ["@godspeedai/domainforge@0.23.0", "", { "optionalDependencies": { "@godspeedai/domainforge-darwin-arm64": "0.23.0", "@godspeedai/domainforge-darwin-x64": "0.23.0", "@godspeedai/domainforge-linux-arm64-gnu": "0.23.0", "@godspeedai/domainforge-linux-x64-gnu": "0.23.0", "@godspeedai/domainforge-win32-x64-msvc": "0.23.0" } }, "sha512-PDlYlfKp1nsTgpjHx7p/FWoAL8bVvWBvpBUQdhs81Y2HtoYA+j14Ypm6YOOdOfDOwpjmHOtcChJz+3IPGYthJQ=="],
+    "@godspeedai/domainforge": ["@godspeedai/domainforge@0.25.1", "", { "optionalDependencies": { "@godspeedai/domainforge-darwin-arm64": "0.25.1", "@godspeedai/domainforge-darwin-x64": "0.25.1", "@godspeedai/domainforge-linux-arm64-gnu": "0.25.1", "@godspeedai/domainforge-linux-x64-gnu": "0.25.1", "@godspeedai/domainforge-win32-x64-msvc": "0.25.1" } }, "sha512-Yj71RGqLYd7t0gNdQW0bkqr2P76yoH1T/cdZzBakSrNd67i6HX2NB9iAOfn9it9kvlGVD1BzlsPMGf/8MRA9VA=="],
 
-    "@godspeedai/domainforge-darwin-arm64": ["@godspeedai/domainforge-darwin-arm64@0.23.0", "", { "os": "darwin", "cpu": "arm64" }, "sha512-HMn2GrYtlkjVpNd8uwSpe8hv4PnashoXIVSZV9qBjwZ41UQY1XNZEAb21jxZDpvoIK4JgWtdmAn1TYvtmrXo/g=="],
+    "@godspeedai/domainforge-darwin-arm64": ["@godspeedai/domainforge-darwin-arm64@0.25.1", "", { "os": "darwin", "cpu": "arm64" }, "sha512-996dYcSjzgfAnZmeU2KH5jMiQjiCt6kWOnAu3tH0UIGCNFuOpUzdQ3evk63SM5WP/uSBhhTB8Ck4a7RMHoFUHQ=="],
 
-    "@godspeedai/domainforge-darwin-x64": ["@godspeedai/domainforge-darwin-x64@0.23.0", "", { "os": "darwin", "cpu": "x64" }, "sha512-jC5xg3UxOgeVmlzb86c7BfLCuasLbmC2pdJsm7NxbGCpdiv3SMyWbDlMEArThgvoKpQfoV5toMRabNjZqP6eDw=="],
+    "@godspeedai/domainforge-darwin-x64": ["@godspeedai/domainforge-darwin-x64@0.25.1", "", { "os": "darwin", "cpu": "x64" }, "sha512-jYcCAyDfJBjGgH/ZBEb3/W8u/PllPQSf/5GhsqUUTDuww//+0i03KZJIQ0yo2/w1AKr9w6neFRHSMZvjAS7jKA=="],
 
-    "@godspeedai/domainforge-linux-arm64-gnu": ["@godspeedai/domainforge-linux-arm64-gnu@0.23.0", "", { "os": "linux", "cpu": "arm64" }, "sha512-/8kA7gaavy5iCnwZUwYATJR61y6gBsDDlVd0YsJwTd5Oa22VcrsFTY3W6Tr696pjJa9cFJuOUj/zt+GdHCE5Kw=="],
+    "@godspeedai/domainforge-linux-arm64-gnu": ["@godspeedai/domainforge-linux-arm64-gnu@0.25.1", "", { "os": "linux", "cpu": "arm64" }, "sha512-M32BvMbQ3LPDaT+3uqouoqrft5RdKFW4OJR+3Qn3yCeKJ35YQKcNuJXVzJgDEh2B2vMog/Z69z7lteiTzeHnzw=="],
 
-    "@godspeedai/domainforge-linux-x64-gnu": ["@godspeedai/domainforge-linux-x64-gnu@0.23.0", "", { "os": "linux", "cpu": "x64" }, "sha512-DGa2r/6CoibXCMVXNdlpMEbUsnEDNsbNAlcY4zq6OaIct8vGcmJV9oABuF+mZSd/v9bKC4LKRzoAbN76vzBTNg=="],
+    "@godspeedai/domainforge-linux-x64-gnu": ["@godspeedai/domainforge-linux-x64-gnu@0.25.1", "", { "os": "linux", "cpu": "x64" }, "sha512-LdsbboeV0rgM6AQ/iCrjMNFCCYgjteqTRCV82aMREwZYtkob0QvHz2RuZ6Q46FkeNO8w4fnlv2uNnSODwOxc/A=="],
 
-    "@godspeedai/domainforge-win32-x64-msvc": ["@godspeedai/domainforge-win32-x64-msvc@0.23.0", "", { "os": "win32", "cpu": "x64" }, "sha512-3pZkQYH3pCFecDZOIYQONpcSZuKbEY8SRamO1Vd8OevQ5DR+QvF7RXxwqgQ70CA+9Yfj60fqECT6/wKfqcYyow=="],
+    "@godspeedai/domainforge-win32-x64-msvc": ["@godspeedai/domainforge-win32-x64-msvc@0.25.1", "", { "os": "win32", "cpu": "x64" }, "sha512-4Hww635vpQoMwOcLZuSae53fCVMYRql5a8cijwi1vtbuihrIvDEaUOx1aMeTfl/fk7GZQVoPmzr0JIPsFyCX0g=="],
 
     "@mcp-b/webmcp-polyfill": ["@mcp-b/webmcp-polyfill@6.2.0", "", { "dependencies": { "@w3c/webmcp-polyfill": "0.1.0", "webmcp-types": "0.1.10" } }, "sha512-2RiEKz7ey89lbw+CCia1292RCi56lZIJiCIGvOQKGaOemU2Ljzs8ejYsqGFj+lLXXWo2lH4RN9beA/eBPG4BFA=="],
 
