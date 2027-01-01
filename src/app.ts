@@ -5261,7 +5261,9 @@ export async function createApplication(
             // Sending private items to a model is the person's to authorize, for exactly what the preview listed.
             const asked = (await request.clone().json().catch(() => null)) as Record<string, unknown> | null;
             if (asked !== null && typeof asked === "object") {
-              const unproved = await requirePerson(request, { operationId: "disclosure.send", params: asked, what: `send the previewed items to the model ${String(asked.model)} (${String(asked.provider_id)}), question: "${String(asked.question ?? "")}"` });
+              // The desk stamps `confirmed_at` anew on each press, so it is not part of what is confirmed.
+              const { confirmed_at: _pressedAt, ...bound } = asked;
+              const unproved = await requirePerson(request, { operationId: "disclosure.send", params: bound, what: `send the previewed items to the model ${String(asked.model)} (${String(asked.provider_id)}), question: "${String(asked.question ?? "")}"` });
               if (unproved !== null) return unproved;
             }
             return deskJson(request, async (body) => {

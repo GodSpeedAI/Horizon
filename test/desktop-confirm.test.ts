@@ -131,6 +131,18 @@ describe("the desktop confirmation channel", () => {
     expect(writes).toEqual(["case_add_item"]);
   });
 
+  test("a disclosure confirmed in the dialog goes on at the next press, which is stamped later", async () => {
+    await attach();
+    const asked = { disclosure_id: "d1", question: "What changed?", provider_id: "p", model: "m", confirmation_digest: "x", confirmed_at: "2026-12-31T10:00:00.000Z" };
+    const first = await call("/desk/disclosure/send", asked);
+    expect([first.status, first.body.code]).toEqual([409, "awaiting_local_confirmation"]);
+    await answer(first.body.pending_id, true);
+    // The desk stamps each press anew; the confirmation covers what is sent, not when the button was pressed.
+    const second = await call("/desk/disclosure/send", { ...asked, confirmed_at: "2026-12-31T10:00:30.000Z" });
+    expect(second.body.code).not.toBe("awaiting_local_confirmation");
+    expect(announced.length).toBe(1);
+  });
+
   test("one dialog at a time; cancel ends that ask, and an answer for another id does nothing", async () => {
     await attach();
     const first = (await enrolment()).body;

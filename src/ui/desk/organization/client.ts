@@ -8,8 +8,9 @@ const LOST = "Horizon did not answer. Nothing you see here was lost; press the b
 async function answer<T>(send: Promise<Response>): Promise<Answer<T>> {
   try {
     const response = await send;
-    if (response.status === 403) return { ok: false, message: "This is hidden while you present." };
-    const body = (await response.json()) as Answer<T>;
+    const body = (await response.json()) as Answer<T> & { readonly code?: string };
+    // A refused passkey confirmation says what to do next; any other 403 is the desk hiding things while presenting.
+    if (response.status === 403 && body.code !== "proof_refused") return { ok: false, message: "This is hidden while you present." };
     return body.ok ? body : { ok: false, message: body.message || LOST };
   } catch { return { ok: false, message: LOST }; }
 }

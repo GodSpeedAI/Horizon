@@ -252,13 +252,22 @@ async function takeBack(root: DeskWorkspaceRoot, history: FileHistory, entry: En
     await assertRealContained(root.path, from.abs, false);
     await checkTree(from.abs);
     await parentsFor(root.path, target.rel);
-    if ((await found(target.abs)) !== null) await setAside(target.rel, target.abs, `Replaced ${target.rel}`);
-    const undo = await history.keep({ kind: "moved", rootId: root.id, path: from.rel, from: target.rel, words: `Moved ${from.rel} back to ${target.rel}` }, undefined, [entry.id]);
-    await rename(from.abs, target.abs).catch(async (error: unknown) => {
-      await history.discard(undo);
+    const displaced = (await found(target.abs)) === null ? undefined : await setAside(target.rel, target.abs, `Replaced ${target.rel}`);
+    try {
+      const undo = await history.keep({ kind: "moved", rootId: root.id, path: from.rel, from: target.rel, words: `Moved ${from.rel} back to ${target.rel}` }, undefined, [entry.id, ...(displaced === undefined ? [] : [displaced])]);
+      await rename(from.abs, target.abs).catch(async (error: unknown) => {
+        await history.discard(undo);
+        throw error;
+      });
+      return undo;
+    } catch (error) {
+      // Put what was moved aside back; its record goes with it.
+      if (displaced !== undefined) {
+        await move(history.saved(displaced), target.abs);
+        await history.discard(displaced);
+      }
       throw error;
-    });
-    return undo;
+    }
   }
   const saved = history.saved(entry.id);
   if ((await found(saved)) === null) throw new DeskFileError(404, "The kept copy is gone.");
@@ -549,6 +558,8 @@ export async function serveDeskFiles(
           await checkTree(srcAbs);
           notHistory(srcAbs);
           notHistory(destAbs);
+          // Undoing a copy keeps it first, so a copy too big to keep could not be undone.
+          await history.fits(srcAbs);
           const undo = await recorded({ kind: "created", rootId: root.id, path: destRel, words: `Copied ${srcRel} to ${destRel}` }, () => cp(srcAbs, destAbs, { recursive: true, errorOnExist: true, force: false }));
           return Response.json({ ok: true, path: destRel, undo }, { headers: JSON_HEADERS });
         }

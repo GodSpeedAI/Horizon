@@ -1,10 +1,10 @@
 // File writes and deletes need no confirmation, so they must be easy to take back: Horizon keeps what was there in a private
 // folder of its own before it changes anything, and refuses the change when it cannot.
 import { afterEach, describe, expect, test } from "bun:test";
-import { lstat, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, link, lstat, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileHistory } from "../src/desk/file-history.ts";
+import { CannotKeep, fileHistory, type FileHistory } from "../src/desk/file-history.ts";
 import { serveDeskFiles } from "../src/desk/workspace-files.ts";
 import { startDeskApp, type DeskApp } from "./support/desk-app.ts";
 
@@ -196,5 +196,90 @@ describe("taking back a change to a file", () => {
     expect(await listed()).toEqual([]);
     await remove("6", 1);
     expect((await readdir(store)).length).toBe(1);
+  });
+});
+
+/** The files routes over a history with its own limits, without a whole server. */
+async function bare(limits: Parameters<typeof fileHistory>[1] = {}, wrap: (history: FileHistory) => FileHistory = (h) => h) {
+  const made = await workspace();
+  const store = join(made.base, "history");
+  const history = wrap(fileHistory(store, limits));
+  const roots = [{ id: "r", name: "ws", path: made.dir, writable: true }];
+  const call = async (path: string, body?: unknown) => {
+    const url = new URL(`http://desk${path}`);
+    const response = await serveDeskFiles(new Request(url, body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), url, roots, history);
+    return { status: response.status, body: (await response.json()) as Record<string, any> };
+  };
+  const op = (body: Record<string, unknown>) => call("/desk/files/op", { rootId: "r", ...body });
+  const restore = (id: string) => call("/desk/files/restore", { rootId: "r", id });
+  const version = async (path: string) => (await call(`/desk/files/read?path=${path}`)).body.version as string;
+  return { ...made, store, call, op, restore, version };
+}
+
+describe("what undo has to keep true", () => {
+  test("a restore that fails after moving the newer file aside puts it back", async () => {
+    let failing = false;
+    let keeps = 0;
+    const d = await bare({}, (history) => ({
+      ...history,
+      keep: (...args) => {
+        if (failing && ++keeps === 2) return Promise.reject(new CannotKeep(false));
+        return history.keep(...args);
+      },
+    }));
+    const renamed = await d.op({ op: "rename", path: "a.md", destPath: "b.md" });
+    await writeFile(join(d.dir, "a.md"), "newer");
+    failing = true;
+    const back = await d.restore(renamed.body.undo);
+    expect(back.status).toBeGreaterThanOrEqual(400);
+    expect(await text(join(d.dir, "a.md"))).toBe("newer");
+    expect(await text(join(d.dir, "b.md"))).toBe("first");
+  });
+
+  test("a copy that could not be taken back is not made", async () => {
+    const d = await bare({ maxChangeBytes: 100 });
+    await writeFile(join(d.dir, "big"), "x".repeat(101));
+    const copied = await d.op({ op: "copy", path: "big", destPath: "big2" });
+    expect([copied.status, copied.body.error.includes("nothing was changed")]).toEqual([413, true]);
+    expect(await there(join(d.dir, "big2"))).toBe(false);
+  });
+
+  test("a kept hard-linked file does not change when its other name is edited", async () => {
+    const d = await bare();
+    await link(join(d.dir, "a.md"), join(d.dir, "twin.md"));
+    await link(join(d.dir, "docs", "deep", "b.md"), join(d.dir, "twin-b.md"));
+    const file = await d.op({ op: "delete", path: "a.md", expectedVersion: await d.version("a.md") });
+    const folder = await d.op({ op: "delete", path: "docs" });
+    await writeFile(join(d.dir, "twin.md"), "edited since");
+    await writeFile(join(d.dir, "twin-b.md"), "edited since");
+    expect((await d.restore(file.body.undo)).status).toBe(200);
+    expect((await d.restore(folder.body.undo)).status).toBe(200);
+    expect(await text(join(d.dir, "a.md"))).toBe("first");
+    expect(await text(join(d.dir, "docs", "deep", "b.md"))).toBe("bee");
+  });
+
+  test("the limits hold when a kept folder is read-only inside", async () => {
+    const d = await bare({ maxTotalBytes: 15 });
+    for (const name of ["one", "two", "three"]) {
+      await mkdir(join(d.dir, name, "locked"), { recursive: true });
+      await writeFile(join(d.dir, name, "locked", "f"), "x".repeat(10));
+      await chmod(join(d.dir, name, "locked"), 0o500);
+      expect((await d.op({ op: "delete", path: name })).status).toBe(200);
+    }
+    const kept = await readdir(d.store);
+    expect(kept.length).toBe(1);
+    await chmod(join(d.store, kept[0]!, "saved", "locked"), 0o700);
+  });
+
+  test("when old copies cannot be cleared, the change is refused and nothing is lost", async () => {
+    const d = await bare({ maxEntries: 1 });
+    expect((await d.op({ op: "createFile", path: "n1", content: "" })).status).toBe(200);
+    // The oldest kept change cannot be removed while its folder is locked.
+    const oldest = join(d.store, (await readdir(d.store))[0]!);
+    await chmod(oldest, 0o500);
+    cleanups.push(() => chmod(oldest, 0o700).catch(() => undefined));
+    const refused = await d.op({ op: "delete", path: "a.md", expectedVersion: await d.version("a.md") });
+    expect(refused.status).toBeGreaterThanOrEqual(400);
+    expect(await text(join(d.dir, "a.md"))).toBe("first");
   });
 });

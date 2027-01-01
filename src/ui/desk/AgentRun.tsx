@@ -6,9 +6,23 @@ import { useState, type ReactNode } from "react";
 
 import type { AgentRunView } from "./agent-run.ts";
 
+type Asked = { readonly words: string; readonly confirm?: string; readonly definition?: { readonly tools: string; readonly instructions: string } };
+
+/** Answers that mean the person has still to prove it is theirs. The preview is unclaimed, so the same one is confirmed again. */
+const STILL_ASKING = new Set(["awaiting_local_confirmation", "passkey_closed", "proof_refused"]);
+
+/** What is offered after an answer. `confirmed` is the preview that was being confirmed, if any. */
+export function afterAgain(
+  body: { readonly ok?: boolean; readonly code?: string; readonly message?: string; readonly preview_id?: string; readonly definition?: { readonly tools: string; readonly instructions: string } },
+  confirmed?: string,
+): Asked {
+  const confirm = body.preview_id ?? (body.code !== undefined && STILL_ASKING.has(body.code) ? confirmed : undefined);
+  return { words: body.message ?? "That did not work.", ...(confirm === undefined ? {} : { confirm }), ...(body.definition?.instructions ? { definition: body.definition } : {}) };
+}
+
 /** Send again, or try again: the first press only says what would happen; the second does it. */
 function Again({ again }: { readonly again: NonNullable<AgentRunView["again"]> }): ReactNode {
-  const [asked, setAsked] = useState<{ readonly words: string; readonly confirm?: string; readonly definition?: { readonly tools: string; readonly instructions: string } } | null>(null);
+  const [asked, setAsked] = useState<Asked | null>(null);
   const [busy, setBusy] = useState(false);
   const call = async (confirm?: string): Promise<void> => {
     setBusy(true);
@@ -18,8 +32,7 @@ function Again({ again }: { readonly again: NonNullable<AgentRunView["again"]> }
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ case_id: again.caseId, step_id: again.planItemId, tab: TAB_ID, ...(confirm === undefined ? {} : { preview_id: confirm }) }),
       });
-      const body = (await response.json()) as { readonly message?: string; readonly preview_id?: string; readonly definition?: { readonly tools: string; readonly instructions: string } };
-      setAsked({ words: body.message ?? "That did not work.", ...(body.preview_id === undefined ? {} : { confirm: body.preview_id }), ...(body.definition?.instructions ? { definition: body.definition } : {}) });
+      setAsked(afterAgain((await response.json()) as Parameters<typeof afterAgain>[0], confirm));
     } catch {
       // Confirming the same preview again is the same attempt, so it stays offered.
       setAsked({ words: "The desk did not answer. It is not known whether anything was sent.", ...(confirm === undefined ? {} : { confirm }) });
