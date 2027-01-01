@@ -1080,6 +1080,7 @@ schemas:
       - { name: cases, type: array, optional: true }
       - { name: standing, type: array, optional: true }
       - { name: anyway, type: boolean, optional: true }
+      - { name: proposal, type: object, optional: true }
     rule: >-
       `op` is one of create, reading, rule, approve, branch, adopt, drop, observe, try and improve. Every change after
       create names the revision it was made from. The body's exact form is `OrganizationInput`.
@@ -1095,6 +1096,7 @@ schemas:
   params.horizon_institution_save:
     fields:
       - { name: id, type: string }
+      - { name: from, type: object, optional: true }
       - { name: institution, type: string, optional: true }
       - { name: bindings, type: array, optional: true }
       - { name: digest, type: string, optional: true }

@@ -3,6 +3,8 @@
  * change on cases it was not drawn from. Nothing here reads a clock, a file or a model, and nothing here changes anything:
  * the same cases give the same findings, the same plan and the same verdict.
  *
+ * Another party may propose the change instead; it is then only judged here, by the same criteria.
+ *
  * The only change ever proposed is a condition on a person's review or decision, so that it is asked less often. No step
  * is removed, and no step stops needing a person when it happens. A fact a case does not record counts as "still asked".
  */
@@ -21,7 +23,7 @@ export interface StandingSummary {
   /** Cases that ran and found nothing to do, when the caller knows. */
   readonly nothing?: number | undefined;
 }
-export type FindingKind = "always-given" | "checked-twice" | "same-responsibility" | "nothing-settled" | "always-skipped" | "same-rule";
+export type FindingKind = "proposed" | "always-given" | "checked-twice" | "same-responsibility" | "nothing-settled" | "always-skipped" | "same-rule";
 /** An observation, never a judgement: `count` of `of`, and the cases it rests on. */
 export interface Finding { readonly kind: FindingKind; readonly about: string; readonly words: string; readonly cases: readonly string[]; readonly count: number; readonly of: number; readonly enough: boolean; readonly condition: string | null }
 export interface Criteria { readonly missed_stops_at_most: number; readonly fewer_person_steps_at_least: number; readonly rules_kept: true; readonly held_out_at_least: number }
@@ -29,6 +31,13 @@ export interface TestPlan {
   readonly world_ref: string; readonly finding: Finding; readonly step: string; readonly edits: readonly Edit[]; readonly criteria: Criteria;
   readonly split: { readonly found: readonly string[]; readonly held_out: readonly string[] };
   readonly digest: string;
+}
+/** A change somebody else drew up: ask the person at `step` only when `when` holds. */
+export interface Proposal { readonly step: string; readonly when: string; readonly proposed_by: string }
+/** A change as an Expert writes it, on a line of its own: `Proposal: ask <step> only when <condition>`. The last one counts. */
+export function proposalIn(output: string): Omit<Proposal, "proposed_by"> | null {
+  const last = [...output.matchAll(/^[ \t*-]*proposal:[ \t]*ask[ \t]+([\w-]+)[ \t]+only when[ \t]+(.+?)[ \t*.]*$/gim)].at(-1);
+  return last ? { step: last[1]!, when: last[2]! } : null;
 }
 export interface Tally { readonly cases: number; readonly person_steps: number; readonly still_asked: number; /** Cases the changed step stopped. */ readonly stops: number; readonly missed_stops: number; readonly fewer: number; readonly missed: readonly string[] }
 export interface Evaluation { readonly plan_digest: string; readonly found: Tally; readonly held_out: Tally; readonly rules_broken: readonly string[] }
@@ -147,6 +156,17 @@ export function planTest(institution: Institution, cases: readonly CaseRecord[])
   return { ...plan, digest: digestOf(plan) };
 }
 
+/** The same test for a change proposed by another party. Nothing about the criteria or the split depends on the proposal. */
+export function planProposal(institution: Institution, cases: readonly CaseRecord[], proposal: Proposal): TestPlan {
+  const step = institution.interactions.find((i) => i.id === proposal.step);
+  if (!step || !mayCondition(institution, step)) throw new PlanRefused("A condition can only be put on a review or decision that has none and that nothing checks.");
+  if (!oneComparison(proposal.when)) throw new PlanRefused("The proposed condition must be one comparison on one fact.");
+  const answers = finished(cases).flatMap((c) => (answered(c, step.id) ? [c.caseId] : []));
+  const finding: Finding = { kind: "proposed", about: step.id, words: `${proposal.proposed_by} proposed it. A person answered this step in ${answers.length} cases.`, cases: [], count: 0, of: answers.length, enough: answers.length >= ENOUGH, condition: proposal.when };
+  const plan: TestPlan = { world_ref: institution.world_ref, finding, step: step.id, edits: [{ do: "set", step: step.id, field: "when", value: proposal.when }], criteria: CRITERIA, split: splitCases(cases), digest: "" };
+  return { ...plan, digest: digestOf(plan) };
+}
+
 /** Every past case again, with the candidate's condition: what would still have been asked, and which refusals missed. */
 export function evaluate(plan: TestPlan, institution: Institution, cases: readonly CaseRecord[]): Evaluation {
   if (digestOf(plan) !== plan.digest) throw new PlanRefused("The test plan was changed after it was fixed.");
@@ -185,14 +205,15 @@ export function evaluate(plan: TestPlan, institution: Institution, cases: readon
 export function verdictOf(plan: TestPlan, evaluation: Evaluation): Verdict {
   if (digestOf(plan) !== plan.digest || evaluation.plan_digest !== plan.digest) throw new PlanRefused("These results do not belong to the test that was fixed.");
   const { criteria } = plan, held = evaluation.held_out;
-  if (evaluation.rules_broken.length || held.missed_stops > criteria.missed_stops_at_most) return "not better";
+  // A change found here misses nothing in the cases it was drawn from; a proposed one has to show that too.
+  if (evaluation.rules_broken.length || held.missed_stops + evaluation.found.missed_stops > criteria.missed_stops_at_most) return "not better";
   if (held.cases < criteria.held_out_at_least || held.stops === 0) return "cannot tell";
   return held.fewer >= criteria.fewer_person_steps_at_least ? "better" : "not better";
 }
 
-/** Find, fix the test, then measure. */
-export function improve(institution: Institution, cases: readonly CaseRecord[], standing: readonly StandingSummary[] = []): Improvement {
-  const findings = findBurden(institution, cases, standing), plan = planTest(institution, cases);
+/** Find (or take another party's proposal), fix the test, then measure. */
+export function improve(institution: Institution, cases: readonly CaseRecord[], standing: readonly StandingSummary[] = [], proposal?: Proposal): Improvement {
+  const findings = findBurden(institution, cases, standing), plan = proposal ? planProposal(institution, cases, proposal) : planTest(institution, cases);
   if (!plan) {
     const n = finished(cases).length;
     return { findings, plan: null, evaluation: null, verdict: null, limits: [], words: n < ENOUGH ? `There are too few cases to tell: ${n} finished.` : "No change can be proposed from these cases." };
@@ -202,7 +223,8 @@ export function improve(institution: Institution, cases: readonly CaseRecord[], 
     "This replays past answers. It does not show what would happen if nobody were asked.",
     "Only the last answer of each case is on record, so a refusal that was later redone is not seen.",
     "A case that does not record the fact is still asked.",
+    ...(proposal ? [`The change was proposed by ${proposal.proposed_by}. The cases kept aside are chosen by case id, so whoever proposed it may have seen them.`] : []),
     ...(step.requires_person ? ["This step is marked as needing a person. That stays so whenever it happens, but it would happen less often."] : []),
   ];
-  return { findings, plan, evaluation, verdict: verdictOf(plan, evaluation), limits, words: `Ask “${spaced(plan.step)}” only when ${inPlain(plan.finding.condition!)}. ${plan.finding.words}` };
+  return { findings, plan, evaluation, verdict: verdictOf(plan, evaluation), limits, words: `${proposal ? `${proposal.proposed_by} proposed: ask` : "Ask"} “${spaced(plan.step)}” only when ${inPlain(plan.finding.condition!)}. ${plan.finding.words}` };
 }

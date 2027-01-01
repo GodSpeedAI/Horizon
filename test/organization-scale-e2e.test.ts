@@ -237,6 +237,10 @@ describe.skipIf(binary === null)("the organization in the browser", () => {
       await page.locator(".org-duty > summary").first().click(); await page.locator(".org-duty[open] .org-promise").waitFor(); await checkFocus("responsibility detail", ".org");
       await page.getByRole("button", { name: "What if…" }).first().click(); await page.getByRole("button", { name: "it were paused" }).first().click(); await page.locator("[data-hypothetical]").waitFor(); await checkFocus("what if", ".org");
       expect(focusScreens).toEqual(["Needs You", "an answer before it is given", "a new responsibility", "all teams", "a team", "responsibility detail", "what if"]);
+      // The list of everything the model declares, opened by keyboard, in both themes and widths.
+      await reachAny(() => reachText("Model", "Shift+Tab"), () => reachText("Model", "Tab")); await page.keyboard.press("Enter");
+      await reachAny(() => reach(".org-declared > summary", "Tab"), () => reach(".org-declared > summary", "Shift+Tab")); await page.keyboard.press("Enter");
+      await page.locator('.org-declared[open] [data-kind="processes"]').waitFor(); await look("what the model declares", ".org");
       expect(wrong).toEqual([]);
       await nav(page, "decide").click(); await page.locator(".decision-card").first().waitFor();
       // The same checks on a screen broken on purpose: both built-in checks AND unconditional axe-core catch defects.

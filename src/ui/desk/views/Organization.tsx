@@ -14,6 +14,7 @@ import { BlockGuard } from "../blocks/guard.tsx";
 import { Teams, Ties } from "../organization/Overview.tsx";
 import { depthKey, depthOf, goTo, keepDepth, usePlace } from "../organization/place.ts";
 import { Ask, Machinery, type Say, type Waiting, broughtWords } from "../organization/Together.tsx";
+import { Declared } from "../organization/Declared.tsx";
 import { Lanes } from "../organization/Lanes.tsx";
 import { documentId, resultName, slugOf, stepId } from "../organization/names.ts";
 import { firstScenario, shared, withAssumptions } from "../organization/scenario.ts";
@@ -242,6 +243,7 @@ function Model({ o, base, busy, act, step, setStep }: { readonly o: Organization
           {told.length > 0 && shown === base && o.structure && !o.structure.complete && <p className="org-quiet">The search could not try everything, so there may be more it did not reach.</p>}
           {shown.policies.length > 0 && <><h3>Rules</h3><ul className="org-told">{shown.policies.map((p) => <li key={p.name}>{p.rationale ?? readable(p.name)}</li>)}</ul></>}
           {(!o.approved || newer) && draft && <div className="org-approve"><p>{waiting ? `Settle ${waiting} more ${waiting === 1 ? "question" : "questions"} in the documents first.` : o.draft.state !== "ready" ? "What is marked red above has to be settled first." : "When you approve, this becomes what your organization declares about itself. You can change it later, and each version is kept."}</p><button type="button" className="primary" disabled={busy || o.draft.state !== "ready"} onClick={() => void act({ op: "approve", world_ref: draft.world_ref }, "Approved. This is now the declared organization.")}>Approve this model</button></div>}
+          <Declared institution={shown} />
           <details><summary>The model as text</summary><pre>{shown === base && o.approved ? o.approved.sea : o.draft.sea}</pre></details>
         </section>
         <StepCard o={o} base={shown} step={step} />

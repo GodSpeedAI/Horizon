@@ -1,0 +1,19 @@
+{
+  "preregistered_at": "2027-01-01T04:42:50+00:00",
+  "why": "The first before-run did not measure items 6, 8, 9 and 10, and no run had real background work (UX-10).",
+  "limits_file": "LIMITS.json",
+  "limits_sha256": "sha256:4f8d6d743e0751c1a918a86cf5b5494a6cf10dad18b63e769604d312d103a196",
+  "before": { "horizon_commit": "25c88e92689d7869a9cfec9c22e8e22177aa4abd", "release": "0.9.4" },
+  "after": "the final revision, named when it is frozen",
+  "same_for_both": {
+    "workbench_commit": "cecfc6f5a233bb89ebf1258947961ff0e56f34b4",
+    "domainforge": "0.25.1",
+    "teams": 3000,
+    "history": "every standing responsibility has at least 30 ended cases",
+    "background_work": "a real Workbench, not a stand-in, opening and ending at least one case a second for as long as anything is measured",
+    "machine": "one machine with nothing else running; runs alternate before and after, three of each"
+  },
+  "measures": "all items of m2_section_30_items, with regression_tolerance, comparing medians of the three runs; typing and switching are 95th percentiles of at least 40 samples",
+  "runner": "not written yet",
+  "results": "none yet"
+}

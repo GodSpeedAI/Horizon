@@ -182,7 +182,7 @@ describe("what a working organization waits on a person for", () => {
     } finally { s.clean(); }
   });
 
-  test("an answer carries what was shown; a changed matter, a foreign one and a refusal send or change nothing", async () => {
+  test("HUM-3: an answer carries what was shown; a changed matter, a foreign one and a refusal send or change nothing", async () => {
     const s = await setup();
     try {
       const o = await s.make("Institute", "institute"), mine = o.approved!.institution.world_ref;
@@ -405,6 +405,31 @@ describe("what a person is asked to confirm", () => {
       expect(await ask({ op: "advance", case: "case-1", facts: { risk: "high" } })).toMatch(/^Move "t" on in "Institute".*risk: high/);
       expect(await ask({ op: "rebind", expected_revision: 1, binding: holder("Analyst", "Bea") })).toMatch(/^Give the role "Analyst" in "Institute" to Bea/);
       plain(s.words);
+    } finally { s.clean(); }
+  });
+});
+
+// JRN-F: what another team's Expert proposed in a finished case reaches the fixed test, read from Workbench and not from the page.
+describe("a proposal made by an Expert is the change that is judged", () => {
+  test("it is taken from the named case with its author; a case without one, or another person's team, is refused", async () => {
+    const s = await setup();
+    try {
+      const o = await s.make("Institute", "institute"), other = await s.make("Plant", "plant"), mine = o.approved!.institution.world_ref, theirs = other.approved!.institution.world_ref;
+      const said = (output: string) => { const w = working("i-2", theirs); return { ...w, cases: w.cases.map((c) => ({ ...c, steps: c.steps.map((x) => (x.interaction === "draft-finding" ? { ...x, participant: "Iris", output } : x)) })) }; };
+      let output = "The review is never refused for small items.\nProposal: ask review-finding only when size > 5", world = theirs;
+      const w = workbench((a) => (a.capability === "institution.list" ? { institutions: [{ institutionId: "i-1", worldRef: mine }, { institutionId: "i-2", worldRef: world }] }
+        : a.capability === "institution.read" ? (a.input.institutionId === "i-1" ? working("i-1", mine) : { ...said(output), institution: { ...said(output).institution, worldRef: world } }) : { mandates: [], resources: [], items: [] }));
+      const improve = (rev: number) => changeWork(s.ports, w.access, { op: "improve", id: o.id, institution: "i-1", expected_rev: rev, from: { institution: "i-2", case: "case-1" } });
+      const judged = (await improve(o.rev)) as { organization: OrganizationView };
+      expect(judged.organization.improvements![0]!.words).toContain("Iris proposed: ask");
+      expect(judged.organization.branches[0]!.edits).toEqual([{ do: "set", step: "review-finding", field: "when", value: "size > 5" }]);
+      // One past case is no evidence either way.
+      expect(judged.organization.improvements![0]!.verdict).toBe("cannot tell");
+      output = "Nothing to change.";
+      await expect(improve(judged.organization.rev)).rejects.toThrow(/proposed no change/);
+      world = "world:stranger@sha256:1";
+      await expect(improve(judged.organization.rev)).rejects.toThrow(/not one of your teams/);
+      await expect(changeWork(s.ports, w.access, { op: "improve", id: o.id, institution: "i-1", expected_rev: judged.organization.rev, proposal: { step: "review-finding", when: "size > 5", proposed_by: "Ada" } })).rejects.toThrow(/could not be read/);
     } finally { s.clean(); }
   });
 });

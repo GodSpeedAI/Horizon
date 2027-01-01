@@ -11,6 +11,7 @@ export function IfShown({ found }: { readonly found: IfAnswer }): ReactNode {
       <p><strong>Not real. Nothing was changed.</strong> Worked out from what is set down and what was seen so far.</p>
       <h3>{found.title}</h3>
       <ul>{found.lines.map((l) => <li key={l.words}>{l.words} <small>({RESTS_ON[l.basis]})</small></li>)}</ul>
+      {found.teamConsequences && <><h3>For each team, if so</h3><ul>{found.teamConsequences.map((c) => <li key={c.institutionId} data-team-consequence={c.institutionId} data-standing={c.standing}><b>{c.team}</b> (not real): {c.summary}</li>)}</ul></>}
       {found.unknown.length > 0 && <><h3>What cannot be told</h3><ul>{found.unknown.map((u) => <li key={u}>{u}</li>)}</ul></>}
     </div>
   );
