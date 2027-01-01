@@ -8,6 +8,10 @@
 //! `horizon-desktop-ready {"url":"http://127.0.0.1:PORT","code":"XXXX-XXXX","pid":N}`, then the sidecar exits
 //! when its stdin closes. The shell holds the only write end of that stdin, so a shell that dies for any reason,
 //! including SIGKILL, still stops the sidecar.
+//!
+//! Confirmations travel on the same two pipes (the sidecar's `desk/desktop-confirm.ts`). A shell that can ask the person takes
+//! them with [`Sidecar::take_confirmations`], which says hello on stdin; each question is then one stdout line
+//! `horizon-desktop-confirm {"nonce","id","text"}` and each answer one stdin line `horizon-desktop-answer {"id","approve"}`.
 
 use std::collections::VecDeque;
 use std::ffi::OsString;
@@ -22,6 +26,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 pub const READY_MARKER: &str = "horizon-desktop-ready";
+const HELLO_MARKER: &str = "horizon-desktop-hello";
+const CONFIRM_MARKER: &str = "horizon-desktop-confirm";
+const ANSWER_MARKER: &str = "horizon-desktop-answer";
 const LOG_LINES: usize = 40;
 
 /// How to run the sidecar and how long to wait for it.
@@ -114,6 +121,45 @@ fn text(log: &Log) -> String {
     lines.iter().cloned().collect::<Vec<_>>().join("\n")
 }
 
+/// Something the sidecar waits for the person to allow. `text` is what to show them, whole.
+#[derive(Clone, Debug)]
+pub struct Confirmation {
+    pub id: String,
+    pub text: String,
+}
+
+/// The sidecar's questions, in order. It ends when the sidecar's stdout closes.
+pub struct Confirmations {
+    lines: mpsc::Receiver<String>,
+    nonce: String,
+}
+
+impl Iterator for Confirmations {
+    type Item = Confirmation;
+
+    fn next(&mut self) -> Option<Confirmation> {
+        loop {
+            let line = self.lines.recv().ok()?;
+            let Some(value) = line.strip_prefix(CONFIRM_MARKER).and_then(|json| serde_json::from_str::<serde_json::Value>(json.trim()).ok()) else { continue };
+            let field = |name: &str| value.get(name).and_then(|v| v.as_str());
+            // Only a line that echoes the nonce said on stdin is a question of this channel.
+            if field("nonce") != Some(self.nonce.as_str()) {
+                continue;
+            }
+            if let (Some(id), Some(text)) = (field("id"), field("text")) {
+                return Some(Confirmation { id: id.to_string(), text: text.to_string() });
+            }
+        }
+    }
+}
+
+/// Unpredictable to anything outside this process: the standard library seeds each `RandomState` from the system.
+fn nonce() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    let part = || std::collections::hash_map::RandomState::new().build_hasher().finish();
+    format!("{:016x}{:016x}", part(), part())
+}
+
 /// A running, healthy sidecar. Dropping it stops it.
 pub struct Sidecar {
     child: Child,
@@ -123,6 +169,7 @@ pub struct Sidecar {
     log: Log,
     stop_grace: Duration,
     exited: Option<ExitInfo>,
+    confirm_lines: Option<mpsc::Receiver<String>>,
 }
 
 impl Sidecar {
@@ -142,6 +189,7 @@ impl Sidecar {
 
         let log: Log = Arc::new(Mutex::new(VecDeque::new()));
         let (ready_tx, ready_rx) = mpsc::channel::<String>();
+        let (confirm_tx, confirm_rx) = mpsc::channel::<String>();
         if let Some(out) = child.stdout.take() {
             let log = Arc::clone(&log);
             thread::spawn(move || {
@@ -149,6 +197,9 @@ impl Sidecar {
                     // The ready line carries the one-time code: it is handed over, never logged.
                     if line.starts_with(READY_MARKER) {
                         let _ = ready_tx.send(line);
+                    } else if line.starts_with(CONFIRM_MARKER) {
+                        // Carries the nonce: handed over, never logged.
+                        let _ = confirm_tx.send(line);
                     } else {
                         eprintln!("[horizon-server] {line}");
                         push(&log, line);
@@ -166,7 +217,7 @@ impl Sidecar {
             });
         }
         let stdin = child.stdin.take();
-        let mut sidecar = Sidecar { child, stdin, url: String::new(), code: String::new(), log, stop_grace: spec.stop_grace, exited: None };
+        let mut sidecar = Sidecar { child, stdin, url: String::new(), code: String::new(), log, stop_grace: spec.stop_grace, exited: None, confirm_lines: Some(confirm_rx) };
 
         match sidecar.await_ready(&ready_rx, spec) {
             Ok(()) => Ok(sidecar),
@@ -235,6 +286,26 @@ impl Sidecar {
     /// The last lines the sidecar printed (the ready line excluded).
     pub fn recent_log(&self) -> String {
         text(&self.log)
+    }
+
+    /// Tells the sidecar that this shell can ask the person, and returns its questions. Once only: one reader asks one at a
+    /// time. Until this is called the sidecar refuses everything that needs the person.
+    pub fn take_confirmations(&mut self) -> Option<Confirmations> {
+        let lines = self.confirm_lines.take()?;
+        let nonce = nonce();
+        self.say(&format!("{HELLO_MARKER} {}", serde_json::json!({ "nonce": nonce }))).ok()?;
+        Some(Confirmations { lines, nonce })
+    }
+
+    /// The person's answer to the question `id`.
+    pub fn answer(&mut self, id: &str, approve: bool) -> io::Result<()> {
+        self.say(&format!("{ANSWER_MARKER} {}", serde_json::json!({ "id": id, "approve": approve })))
+    }
+
+    fn say(&mut self, line: &str) -> io::Result<()> {
+        let stdin = self.stdin.as_mut().ok_or_else(|| io::Error::new(io::ErrorKind::BrokenPipe, "the sidecar's stdin is closed"))?;
+        writeln!(stdin, "{line}")?;
+        stdin.flush()
     }
 
     /// `Some` once the sidecar has exited on its own (a crash, or something else stopped it). Never blocks.

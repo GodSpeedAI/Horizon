@@ -4,6 +4,7 @@
  * A paired session cookie and the absence of an agent label prove nothing: script in the page has the first and can leave out
  * the second. So a hand off, a decision and an authorization ask this one function, which accepts only what script cannot make:
  *
+ * - In the desktop app, its own native dialog (desktop-confirm), whatever passkeys exist: the webview may have no WebAuthn.
  * - With a desk passkey enrolled, a WebAuthn assertion with user verification. Its challenge is server-issued, works once,
  *   expires and is bound to the operation and its parameters: a proof for one cannot confirm another.
  * - Otherwise, the code shown on the Horizon terminal (pending-confirmations). Never nothing.
@@ -48,6 +49,8 @@ export interface PersonProofPorts {
   readonly now: () => Date;
   /** The terminal confirmation: null once the person typed the code, else what to answer while it waits. */
   readonly terminal: (ask: PersonAsk) => Promise<Response | null>;
+  /** True when the desktop shell can show its dialog, which `terminal` then uses. */
+  readonly native: () => boolean;
 }
 
 const challengeOf = (pendingId: string, digest: string): Uint8Array =>
@@ -71,6 +74,7 @@ export function personProof(ports: PersonProofPorts): RequirePerson {
 
   return async (request, ask) => {
     const host = request.headers.get("host") ?? "";
+    if (ports.native()) return ports.terminal(ask);
     const held = await passkeys();
     // A desk passkey works only at localhost, and a browser sets Host itself. Elsewhere the terminal is asked.
     if (held.length === 0 || !host.startsWith("localhost:")) return ports.terminal(ask);

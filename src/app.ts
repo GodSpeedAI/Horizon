@@ -162,7 +162,7 @@ import { buildExport, chooseStandIns, writeExport } from "./exports/export.ts";
 import { resourcePath } from "./runtime/resource-root.ts";
 import { AppFrameStore, frameResponse } from "./ui/apps/frame.ts";
 import { clearedSessionCookie, createDeskPairing, NOT_PAIRED_WORDS, PAIR_FIRST_WORDS, PairingNeedsTerminal, printPairingCode } from "./desk/pairing.ts";
-import { abandon as abandonPending, applyConfirmed, confirm as confirmWaiting, gate as confirmationGate, openAwaitingProof, stateOf as pendingStateOf, type CodeOutput, type ConsumeResult } from "./capabilities/pending-confirmations.ts";
+import { abandon as abandonPending, applyConfirmed, confirm as confirmWaiting, gate as confirmationGate, openAwaitingProof, stateOf as pendingStateOf, type CodeOutput, type ConsumeResult, type GateInput } from "./capabilities/pending-confirmations.ts";
 import {
   addDeviceDecideRequest,
   DEVICE_DECIDE_TARGETS,
@@ -172,6 +172,7 @@ import {
 } from "./capabilities/remote-decide-records.ts";
 import { AUTHORITY_DECISION_INTERFACE, interfacePublicationStatus } from "./contracts/identity/interface-status.ts";
 import { pairingLine, SERVICE_TERMINAL_WORDS, terminalOutput } from "./desk/pairing.ts";
+import { desktopConfirm, type DesktopConfirm } from "./desk/desktop-confirm.ts";
 import { DESK_PASSKEY_LABEL, personProof, type PersonAsk } from "./desk/person-proof.ts";
 import { openOperatorTerminal, terminalText, type OperatorTerminal } from "./desk/operator-terminal.ts";
 import { DEFAULT_AGENT_KEY_ID, DEFAULT_AGENT_NAME, ownerOfKey, readRegistry } from "./desk/agent-keys.ts";
@@ -413,6 +414,8 @@ export interface HorizonApplication {
   startServer(port?: number, options?: StartServerOptions): HttpServer;
   /** Codes shown on the terminal Horizon was started in are typed there, one on a line. */
   confirmHere(lines: { on(event: "line", heard: (line: string) => void): unknown; on(event: "close", heard: () => void): unknown }, show: (words: string) => void): void;
+  /** `serve --desktop`: confirmations go to the shell's dialog once it says hello. `write` is the server's stdout. */
+  openDesktopConfirm(write: (line: string) => void): DesktopConfirm;
   /** For a Horizon that runs as a service: opens the socket a terminal attaches to (`horizon-terminal`), so codes have somewhere to go. */
   openOperatorTerminal(path: string): Promise<void>;
   /** Resolves when the saved records are migrated. Until then every change is refused with words saying so (design v3, step 4). */
@@ -2542,21 +2545,35 @@ export async function createApplication(
   let ownTerminal = false;
   /** The operations whose codes are on the attached terminal's screen and may still wait. Empty once it leaves. */
   const shownOnTerminal = new Set<string>();
-  /** Where a confirmation code goes: the attached terminal when there is one, otherwise the terminal Horizon was started on. */
+  /** The desktop shell's dialog, once `serve --desktop` has a shell that said hello. Then it is the only way to confirm. */
+  let desktop: DesktopConfirm | null = null;
+  const desktopAttached = (): boolean => desktop?.attached() === true;
+  /** Where a confirmation code goes: the desktop dialog, else the attached terminal, otherwise the terminal Horizon was started on. */
   const confirmationTerminal = (): CodeOutput => {
+    const shell = desktop;
+    if (shell?.attached() === true) {
+      // The code never leaves this process: the shell answers yes or no, and yes types it here.
+      const ask = (pendingId: string, code: string, input: GateInput): boolean =>
+        shell.ask(pendingId, input.what ?? `${input.operationId} ${JSON.stringify(input.params)}`, (approved) =>
+          approved
+            ? confirmWaiting(runtime.runtime.store, { tenant: input.tenant, pendingId, typedCode: code, now: clock(), reason: "confirmed in the desktop dialog" })
+            : abandonPending(runtime.runtime.store, pendingId, clock(), "cancelled in the desktop dialog"),
+        );
+      return { terminal: () => false, ask, readable: shell.open };
+    }
     const attached = operatorTerminal;
     if (attached === null && ownTerminal) return { ...terminalOutput(), instruction: () => "Type the code here to confirm", shown: (id) => void shownOnTerminal.add(id), readable: (id) => shownOnTerminal.has(id) };
     if (attached === null || !attached.attached()) return terminalOutput();
     return { terminal: attached.terminal, instruction: () => "Type the code here to confirm", shown: (id) => void shownOnTerminal.add(id), readable: (id) => shownOnTerminal.has(id) };
   };
-  const confirmationPlace = (): ConfirmationPlace => (operatorTerminal === null ? (ownTerminal ? "attached" : "unread") : operatorTerminal.attached() ? "attached" : "service");
+  const confirmationPlace = (): ConfirmationPlace => (desktopAttached() ? "shell" : operatorTerminal === null ? (ownTerminal ? "attached" : "unread") : operatorTerminal.attached() ? "attached" : "service");
   /** The code on the terminal: null once it was typed for exactly this operation, else what to answer while it waits. */
   const terminalProof = async (ask: PersonAsk): Promise<Response | null> => {
-    const waiting = await confirmationGate(runtime.runtime.store, { tenant: caller.tenant, operator: caller.actor.id, operationId: ask.operationId, params: ask.params, what: ask.what, now: clock() }, confirmationTerminal());
+    const waiting = await confirmationGate(runtime.runtime.store, { tenant: caller.tenant, operator: caller.actor.id, operationId: ask.operationId, params: ask.params, what: desktopAttached() ? ask.what : terminalText(ask.what, 500), now: clock() }, confirmationTerminal());
     return waiting.ok ? null : awaitingDeskConfirmation(waiting, confirmationPlace());
   };
   /** The one place the desk asks whether the person, and not script in the page, is doing this (desk/person-proof.ts). */
-  const requirePerson = personProof({ store: runtime.runtime.store, tenant: caller.tenant, operator: caller.actor.id, identity, identityTenant, desktopOperator: mappedActors.desktopOperator, now: () => clock(), terminal: terminalProof });
+  const requirePerson = personProof({ store: runtime.runtime.store, tenant: caller.tenant, operator: caller.actor.id, identity, identityTenant, desktopOperator: mappedActors.desktopOperator, now: () => clock(), terminal: terminalProof, native: desktopAttached });
   /** A code typed on the attached terminal confirms the one waiting operation it belongs to. */
   async function confirmTyped(code: string): Promise<string> {
     for (const pendingId of shownOnTerminal) {
@@ -3015,12 +3032,10 @@ export async function createApplication(
     const unproved = await requirePerson(request, {
       operationId: operation,
       params: { card_id: card.id, choice: option === null ? choice : `option:${option}`, preview_code: previewCode, shown: card.preview.records, records: sentRecords, reason, because: body.because ?? null },
-      what: terminalText(
+      what:
         operation === "case.task.complete" && step !== null
           ? `mark done: "${card.title}" (step ${step[2]} of case ${step[1]}) with the reason "${reason}"`
           : `${option === null ? choice : (card.organization?.choices.find((c) => c.id === option)?.label ?? option)}: "${card.title}" (${card.id})`,
-        500,
-      ),
     });
     if (unproved !== null) return unproved;
 
@@ -3960,7 +3975,7 @@ export async function createApplication(
     if (!sameSet(previewed, waiting.map((w) => w.plan_item_id))) return Response.json({ ok: false, message: "The case changed after you looked. Look again, then start." }, { status: 409, headers });
     // The id names this set of waiting steps: a later, different set is a different request.
     const digest = createHash("sha256").update(waiting.map((w) => w.plan_item_id).sort().join("\n")).digest("hex").slice(0, 12);
-    const unproved = await requirePerson(request, { operationId: "run.start", params: { case_id: caseId, also_starts: [...previewed].sort() }, what: terminalText(`start the ${waiting.length} waiting steps of case ${caseId}`) });
+    const unproved = await requirePerson(request, { operationId: "run.start", params: { case_id: caseId, also_starts: [...previewed].sort() }, what: `start the ${waiting.length} waiting steps of case ${caseId}` });
     if (unproved !== null) return unproved;
     const result = await startCase(caseId, `advance:start:${caseId}:${digest}`);
     keeperCaseCache = null;
@@ -4107,7 +4122,7 @@ export async function createApplication(
     const unproved = await requirePerson(request, {
       operationId: "handoff.send",
       params: { again: shown.again.kind, case_id: step.caseId, step_id: step.planItemId, preview_id: previewId, text: textDigest(sent.text) },
-      what: terminalText(`${shown.again.kind === "resend" ? "send again" : "try again"}: "${sent.text}" (step ${step.planItemId} of case ${step.caseId})`, 500),
+      what: `${shown.again.kind === "resend" ? "send again" : "try again"}: "${sent.text}" (step ${step.planItemId} of case ${step.caseId})`,
     });
     if (unproved !== null) return unproved;
     // Pressed again after being acted on: the same request goes out, and Workbench answers it with what it did the first time.
@@ -4344,7 +4359,7 @@ export async function createApplication(
           draft_id: draftId, case_id: target.case_id, text, review: reviewAsked ? reviewStepId : null, plan_precondition: pre as Record<string, unknown>,
           also_starts: alsoStarts.map((st) => st.step_id).sort(), assign: wantsAgent, preview_id: typeof body.preview_id === "string" ? body.preview_id : null,
         },
-        what: terminalText(`send to case "${caseTitleNow}"${wantsAgent ? " and give it to an agent" : ""}${alsoStarts.length === 0 ? "" : ` (also starts ${alsoStarts.length} waiting)`}: "${text}"`, 500),
+        what: `send to case "${caseTitleNow}"${wantsAgent ? " and give it to an agent" : ""}${alsoStarts.length === 0 ? "" : ` (also starts ${alsoStarts.length} waiting)`}: "${text}"`,
       });
       if (unproved !== null) return unproved;
     }
@@ -4629,7 +4644,7 @@ export async function createApplication(
     const waiting = await terminalProof({
       operationId: "operator.passkey.enroll",
       params: { credential_id: registration.credentialId, public_key: registration.publicKey },
-      what: `add a NEW passkey that can approve and send as you (id ${registration.credentialId.slice(0, 12)}). Type the code only if you are enrolling one now`,
+      what: `add a NEW passkey that can approve and send as you (id ${registration.credentialId.slice(0, 12)}). Allow this only if you are enrolling one now`,
     });
     if (waiting !== null) return waiting;
     deskRegistrations.delete(ticket);
@@ -4747,7 +4762,7 @@ export async function createApplication(
     compiler: organizationCompiler,
     // What an organization declares about itself is a person's to approve, so it waits for the code on the terminal.
     confirm: async (operationId, params) => {
-      const ask: PersonAsk = { operationId, params, what: terminalText(`${operationId.replace("horizon.organization.", "organization: ")} ${JSON.stringify(params)}`, 500) };
+      const ask: PersonAsk = { operationId, params, what: `${operationId.replace("horizon.organization.", "organization: ")} ${JSON.stringify(params)}` };
       const unproved = await (request === undefined ? terminalProof(ask) : requirePerson(request, ask));
       if (unproved !== null) throw new NeedsPerson(unproved);
       return null;
@@ -5243,7 +5258,7 @@ export async function createApplication(
             // Sending private items to a model is the person's to authorize, for exactly what the preview listed.
             const asked = (await request.clone().json().catch(() => null)) as Record<string, unknown> | null;
             if (asked !== null && typeof asked === "object") {
-              const unproved = await requirePerson(request, { operationId: "disclosure.send", params: asked, what: terminalText(`send the previewed items to the model ${String(asked.model)} (${String(asked.provider_id)}), question: "${String(asked.question ?? "")}"`, 500) });
+              const unproved = await requirePerson(request, { operationId: "disclosure.send", params: asked, what: `send the previewed items to the model ${String(asked.model)} (${String(asked.provider_id)}), question: "${String(asked.question ?? "")}"` });
               if (unproved !== null) return unproved;
             }
             return deskJson(request, async (body) => {
@@ -5618,6 +5633,7 @@ export async function createApplication(
       }
       return server;
     },
+    openDesktopConfirm: (write) => (desktop ??= desktopConfirm(write)),
     openOperatorTerminal: async (path) => {
       operatorTerminal = await openOperatorTerminal(path, {
         attached: (show) => {
@@ -5661,8 +5677,13 @@ function remoteRailOf(status: RemoteStatus): { readonly state: string; readonly 
 const NOT_FROM_DESK_WORDS = "This cannot be decided from the desk yet. You can hold it.";
 
 /** Where a person confirms: on the terminal Horizon reads (its own or an attached one), on one they still have to attach, or nowhere yet. */
-type ConfirmationPlace = "unread" | "attached" | "service";
+type ConfirmationPlace = "unread" | "attached" | "service" | "shell";
 function confirmationWords(pending: string | null, place: ConfirmationPlace): string {
+  if (place === "shell") {
+    return pending === null
+      ? "Horizon is already asking you to confirm something else. Answer that window first, then press the button again. Nothing was changed."
+      : "Horizon opened a confirmation window. Choose Confirm there, then press the button again. Nothing was changed yet.";
+  }
   if (pending === null) {
     return place === "service"
       ? "Horizon has no terminal to confirm on, so nothing was changed. Run horizon-terminal on the machine Horizon runs on, then try again."

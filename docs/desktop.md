@@ -56,8 +56,22 @@ With `--desktop` the server:
 Every route except `/health` and the desk's static bundle refuses a request without that session. Host, Origin and Sec-Fetch-Site are
 still checked. The webview gets no Tauri IPC permissions for the loopback page.
 
-Limit: reserved operations that ask for confirmation "on the Horizon terminal" have no terminal in desktop mode and
-are refused with their usual words. A settings UI is out of scope.
+### Confirmations
+
+There is no terminal in desktop mode, so operations that need the person (send, accept, reject, passkey enrolment and the other
+reserved changes) are confirmed in a native dialog over the same two pipes (`src/desk/desktop-confirm.ts`,
+`src-tauri/src/confirm.rs`):
+
+1. the shell says `horizon-desktop-hello {"nonce":"..."}` on stdin. Without this there is nobody to answer and the operation is refused;
+2. the server announces `horizon-desktop-confirm {"nonce","id","text"}` on stdout;
+3. the shell shows the dialog from Rust and answers `horizon-desktop-answer {"id","approve"}` on stdin. The person then presses
+   the button on the desk again.
+
+No route and no webview command can answer, so script in the page cannot. Cancel is the default and Escape cancels. One
+question is open at a time. The dialog is used even when a desk passkey is enrolled. Text longer than 4000 characters is cut,
+and the dialog says so.
+
+A settings UI is out of scope.
 
 ## Configuring integrations
 

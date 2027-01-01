@@ -3,13 +3,15 @@
 //! Bun sidecar's; nothing about Horizon lives here.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod confirm;
+
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use horizon_supervisor::{Sidecar, SidecarSpec};
+use horizon_supervisor::{Confirmations, Sidecar, SidecarSpec};
 use tauri::webview::PageLoadEvent;
 use tauri::{Manager, RunEvent, WebviewWindow};
 
@@ -71,7 +73,9 @@ fn boot(app: tauri::AppHandle, shared: Shared, handoff: Handoff) {
         Err(message) => return show_error(&window, &message),
     };
     match Sidecar::start(&spec) {
-        Ok(sidecar) => {
+        Ok(mut sidecar) => {
+            // Before the page loads: from here on the server asks this shell, and nothing else can answer.
+            answer_confirmations(&app, &window, &shared, sidecar.take_confirmations());
             let desk = sidecar.desk_url();
             *handoff.lock().unwrap_or_else(|e| e.into_inner()) = Some((desk.clone(), sidecar.pairing_code().to_string()));
             *shared.lock().unwrap_or_else(|e| e.into_inner()) = Some(sidecar);
@@ -87,6 +91,22 @@ fn boot(app: tauri::AppHandle, shared: Shared, handoff: Handoff) {
         }
         Err(error) => show_error(&window, &error.to_string()),
     }
+}
+
+/// One thread reads the server's questions and shows them one after another, so dialogs never stack.
+fn answer_confirmations(app: &tauri::AppHandle, window: &WebviewWindow, shared: &Shared, questions: Option<Confirmations>) {
+    let Some(questions) = questions else { return eprintln!("horizon-desktop: the server cannot be told this window can confirm") };
+    let (app, window, shared) = (app.clone(), window.clone(), Arc::clone(shared));
+    thread::spawn(move || {
+        for asked in questions {
+            let approved = confirm::ask(&app, &window, &asked.text);
+            if let Some(sidecar) = shared.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+                if let Err(error) = sidecar.answer(&asked.id, approved) {
+                    eprintln!("horizon-desktop: the answer did not reach the server: {error}");
+                }
+            }
+        }
+    });
 }
 
 /// Reports a server that stops while the window is open. The window then says so instead of going quietly dead.
