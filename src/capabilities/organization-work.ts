@@ -19,7 +19,7 @@ export interface RoleHolder { readonly role: string; readonly substrate: "person
 export interface WorkStep { readonly interaction: string; readonly role: string; readonly participant: string; readonly substrate: string; readonly status: "pending" | "waiting" | "working" | "done" | "skipped" | "failed"; readonly startedAt: string | null; readonly endedAt: string | null; readonly assignmentId: string | null; readonly output: string; readonly verdict: "holds" | "fails" | null; readonly tokens: number | null; readonly note: string; readonly answers: readonly string[]; /** The version a person is shown, which their answer names. */ readonly digest?: string | null; readonly standing?: Standing }
 export interface WorkCase { readonly caseId: string; readonly revision: number; readonly status: "running" | "waiting" | "stopped" | "done"; readonly reason: string; readonly facts: Readonly<Record<string, string | number | boolean>>; readonly text: string; readonly openedAt: string; readonly ready: boolean; readonly steps: readonly WorkStep[]; readonly standing?: Standing }
 export interface WorkingInstitution {
-  readonly institution: { readonly institutionId: string; readonly title: string; readonly status: "proposed" | "active" | "retired"; readonly worldRef: string; readonly revision: number; readonly digest: string; readonly revisions: readonly { readonly revision: number; readonly at: string; readonly by: string; readonly bindings: readonly RoleHolder[] }[] };
+  readonly institution: { readonly institutionId: string; readonly title: string; readonly status: "proposed" | "active" | "retired"; readonly worldRef: string; /** Workbench read the model itself. */ readonly modelRead?: boolean; readonly revision: number; readonly digest: string; readonly revisions: readonly { readonly revision: number; readonly at: string; readonly by: string; readonly bindings: readonly RoleHolder[] }[] };
   readonly plan: { readonly blockers: readonly string[]; readonly canActivate: boolean };
   readonly cases: readonly WorkCase[];
 }
@@ -305,6 +305,8 @@ export async function folders(access: Access & { readonly kind: "ready" }): Prom
   } catch { return []; }
 }
 
+const UNREAD = "Workbench did not read the model of this organization itself, so the two may not mean the same. Update Workbench, then propose the team again. It is not at work.";
+
 export async function changeWork(ports: OrganizationPorts, access: Access, input: unknown): Promise<Record<string, unknown>> {
   const asked = WorkInput.safeParse(input);
   if (!asked.success) throw new NoteRefused(`That could not be read (${asked.error.issues[0]?.path.join(".") || "request"}). Nothing was changed.`);
@@ -324,7 +326,7 @@ export async function changeWork(ports: OrganizationPorts, access: Access, input
   if (body.op === "propose") {
     // The model goes along, and Workbench works out for itself which one it is. It refuses a manifest that names another.
     const made = (await call(access, "institution.propose", { title: approved.title, manifest: approved.institution, model: { file: MODEL_FILE, text: approved.sea }, bindings: holders }, true)) as { readonly worldRef?: unknown; readonly modelRead?: unknown } | undefined;
-    if (made?.modelRead !== true || made.worldRef !== approved.institution.world_ref) throw new NoteRefused("Workbench did not read the model of this organization itself, so the two may not mean the same. Update Workbench, then propose the team again. It is not at work.");
+    if (made?.modelRead !== true || made.worldRef !== approved.institution.world_ref) throw new NoteRefused(UNREAD);
     return { work: await readWork(ports, access, body.id) };
   }
   // An institution made from another organization is not this desk's to touch, whatever name is sent.
@@ -437,6 +439,7 @@ export async function changeWork(ports: OrganizationPorts, access: Access, input
     }
     case "activate": {
       if (!now.current) throw new NoteRefused("The organization was changed after this was set up. Set it up again from the version you approved last.");
+      if (now.institution.modelRead !== true) throw new NoteRefused(UNREAD);
       const held = (now.institution.revisions?.at(-1)?.bindings ?? []).map((h) => `${h.role}: ${holderName(h)}`).join(", ");
       const wait = await ports.confirm("horizon.organization.activate", { organization: body.id, institution: body.institution, holders: body.digest }, `Start ${title} at work${held ? `, with ${held}` : ""}`);
       if (wait) throw new NoteRefused(wait.message);
