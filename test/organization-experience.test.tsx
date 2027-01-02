@@ -441,6 +441,17 @@ describe("TWIN-3: what did not happen is never shown as settled", () => {
       expect(html).toContain(LAST.supposed.trim().replace(/,$/, "")); expect(html).not.toContain("Settled case"); expect(html).not.toContain("went well");
     } finally { w.clean(); }
   });
+  test("what would happen if: only cases that happened are history, and a made-up team has none", async () => {
+    const day = (n: number, hour: number) => `2026-12-${20 + n}T0${hour}:00:00Z`, real = [1, 2].map((n) => ({ caseId: `r-${n}`, why: "event", at: day(n, 1), status: "settled", standing: "observed" }));
+    const tried = [1, 2, 3, 4, 5].map((n) => ({ caseId: `t-${n}`, why: "event", at: day(3, n), status: "supposed", standing: "hypothetical" })), ask = (episodes: unknown[]) => JSON.stringify(whatIf(duty({ episodes } as Partial<Duty>), { kind: "daily", perDay: 2 }, [], []));
+    expect(ask([...real, ...tried])).toBe(ask(real)); expect(ask(real)).not.toMatch(/\d+ cases? would have waited/);
+    expect(ask([...real, ...tried.map((e) => ({ ...e, status: "settled", standing: "observed" }))])).toMatch(/\d+ cases? would have waited/);
+    // Nor for the other one it is compared with.
+    const first = (episodes: unknown[]) => { const b = duty({ mandateId: "b", episodes } as Partial<Duty>), a = duty(); return JSON.stringify(whatIf(a, { kind: "first", over: "b" }, [a, b], [])); }, days = [1, 2, 3, 4].map((n) => ({ caseId: `d-${n}`, why: "event", at: day(n, 1), status: "settled", standing: "observed" }));
+    expect(first(days)).toContain("has started about"); expect(first(days.map((e) => ({ ...e, status: "supposed", standing: "hypothetical" })))).not.toContain("has started about");
+    const w = await world((ref) => ({ mandates: [duty({ worldRef: ref, episodes: settledDays(6) })] }));
+    try { expect(JSON.stringify(await changeTogether(w.ports, w.access, { op: "what_if", duty: "m-1", change: { kind: "daily", perDay: 1 } } as never))).not.toMatch(/It has started about|never started more than/); } finally { w.clean(); }
+  });
   test("each way a last case can end has its own words, and the lists take them from one place", async () => {
     expect(new Set(Object.values(LAST)).size).toBe(4);
     for (const f of await Array.fromAsync(new Bun.Glob("src/ui/**/*.tsx").scan("."))) if (!f.endsWith("/Duties.tsx")) expect(`${f}: ${/last\.status ===/.test(await Bun.file(f).text())}`).toBe(`${f}: false`);
