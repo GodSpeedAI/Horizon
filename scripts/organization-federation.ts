@@ -369,9 +369,10 @@ try {
     const records = `Fact used_percent (end of the case's id), by step and answer. ${[...answers].map(([k, v]) => `${k} at ${v.sort((x, y) => x.at - y.at).map((r) => `${r.at} (${r.in})`).join(", ")}`).join("; ")}`;
     // A proposal that is turned down goes back to the team with what was said of it. Every try is kept, and the test stays the same.
     const tries: { readonly words: string; readonly verdict: string }[] = [];
-    for (let n = 1; n <= 3; n++) {
-    const last = tries.at(-1);
-    await observe("cost.reported", `cost-records-${n}`, { used_percent: 60, severity: "low", try: n, ...inFacts("records", records), ...(last ? inFacts("turned_down", `Your earlier proposal was judged ${last.verdict}: ${last.words}`) : {}) });
+    result.proposal = { tries };
+    for (let n = 1; n <= 3; n++) try {
+    const before = [...new Set(tries.filter((t) => t.verdict !== "none").map((t) => `${t.words} (${t.verdict})`))];
+    await observe("cost.reported", `cost-records-${n}`, { used_percent: 60, severity: "low", try: n, ...inFacts("records", records), ...(before.length ? inFacts("turned_down", `Judged and turned down before: ${before.join("; ")}`) : {}) });
     const done = await until("Improvement finishes the case", async () => {
       for (const i of await hq.items()) {
         if (i.kind === "step" && i.choices[0]) await hq.answer(i, i.choices[0].id, "Checked");
@@ -392,12 +393,15 @@ try {
     // Horizon makes no second entry for what it judged before, so a try without a new one is the same proposal again.
     const known = new Set((org.operations!.improvements ?? []).map((x) => x.at)), i = judged.improvements!.find((x) => !known.has(x.at));
     org.operations = judged;
-    if (!i) { tries.push({ words: "Proposed again what was already turned down.", verdict: "turned down before" }); continue; }
+    if (!i) throw new Error("it proposed again what was already turned down");
     tries.push({ words: i.words, verdict: String(i.verdict) });
-    result.proposal = { tries: [...tries], words: i.words, verdict: i.verdict, held_out: i.evaluation?.held_out, limits: i.limits };
+    result.proposal = { tries, words: i.words, verdict: i.verdict, held_out: i.evaluation?.held_out, limits: i.limits };
     if (i.verdict !== "better" || !i.branch) continue;
     proposed_branch = i.branch;
     return `${tries.slice(0, -1).map((t) => `Turned down (${t.verdict}): ${t.words} `).join("")}${i.words} Judged by the criteria fixed in Horizon: ${i.verdict}.`;
+    } catch (e) {
+      // A try that came to no proposal counts as one, and is told like the others.
+      tries.push({ words: e instanceof Error ? e.message : String(e), verdict: "none" });
     }
     throw new Error(`none of ${tries.length} proposals was judged better: ${tries.map((t) => `${t.words} (${t.verdict})`).join("; ")}`);
   });

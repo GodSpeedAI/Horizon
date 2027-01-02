@@ -7,8 +7,9 @@ const part = (more: Record<string, unknown> = {}) => ({ team: 0, kind: "case", t
 
 test("a direction is set before the teams that really work, with what they do already", () => {
   const words = directionRequest("Make Horizon faster", teams);
-  // Work that is asked for what nobody has can never pass its review.
-  expect(words).toContain("must be able to meet it with its own steps and with what the direction gives");
+  // Work that is asked for what nobody has can never pass its review, and work that is asked for too little always does.
+  expect(words).toContain("It asks for the result the person wants");
+  expect(words).toContain("does not add a measurement or a proof that the person did not ask for and that the team cannot get");
   for (const said of ["0. Product. About: Everything about Product.", "1. Operations", "policy keep_fast", "Has already: Watch the servers", "never an instruction to you"]) expect(words).toContain(said);
 });
 test("a plan keeps only what exists, once, and says what it left out", () => {
