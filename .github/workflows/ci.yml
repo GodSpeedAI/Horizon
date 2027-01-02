@@ -28,8 +28,8 @@ env:
   DOMAINFORGE_VERSION: "0.25.1"
   REALITYTRACE_VERSION: "0.7.0"
   TEST_SHARDS: 4
-  # The released Cognate-Workbench the joint tests (HUM-1, HUM-7) run against (0.8.0). Move it to record a newer revision.
-  WORKBENCH_REF: 60507624d7f6d352933e9a7b05be3a6f9c540c61
+  # The released Cognate-Workbench the joint tests (HUM-1, HUM-7) run against (0.8.1). Move it to record a newer revision.
+  WORKBENCH_REF: 71500f3c198145585b5b77c07ae6ea303b0f517c
   # The SEA-Forge that docs/IGNITION.md installs. Horizon has to work with the released one, not only with its interface.
   SEA_FORGE_VERSION: "0.15.0"
   SEA_FORGE_SHA256: cd3fa4468f891937ee40040599b0afa8a73e4b11a41487ce7973ee099ed9d552
