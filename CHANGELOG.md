@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.11.0](https://github.com/GodSpeedAI/Horizon/compare/horizon-v0.10.0...horizon-v0.11.0) (2027-01-02)
+
+
+### Features
+
+* **remote:** SEA-Forge decides whether a phone may be enrolled ([#191](https://github.com/GodSpeedAI/Horizon/issues/191)) ([ab8255b](https://github.com/GodSpeedAI/Horizon/commit/ab8255bf184f17c31de8809007eb6935dfa3fced))
+
+
+### Bug Fixes
+
+* **desk:** keep a board's place, and say so when the organization could not be asked ([#190](https://github.com/GodSpeedAI/Horizon/issues/190)) ([a6c271b](https://github.com/GodSpeedAI/Horizon/commit/a6c271bbae805b9076dcea318b1510fcbb29f893))
+* **journeys:** give JRN-C's events the facts operations needs, and remember work that was sent back ([#186](https://github.com/GodSpeedAI/Horizon/issues/186)) ([e60fade](https://github.com/GodSpeedAI/Horizon/commit/e60fade7703f6d18e6b52cc2965f45d048d05d8d))
+* **world:** use the same DomainForge as SEA-Forge, and prove it against the released one ([#188](https://github.com/GodSpeedAI/Horizon/issues/188)) ([c05c917](https://github.com/GodSpeedAI/Horizon/commit/c05c9172aecf8258ece6eeb9bb673dfc4335e07d))
+
 ## [0.10.0](https://github.com/GodSpeedAI/Horizon/compare/horizon-v0.9.4...horizon-v0.10.0) (2027-01-01)
 
 
