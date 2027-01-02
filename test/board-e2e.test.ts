@@ -126,10 +126,21 @@ describe.skipIf(binary === null)("a case arrangement in the browser", () => {
         // Reload and restart: the same arrangement and, in this browser, the same scroll position.
         await page.locator(".board-area").evaluate((el) => { el.scrollTop = 45; });
         await Bun.sleep(100);
+        // The board is short at first, as it is when a style or a picture comes late. The place is kept until it can be gone to.
+        await page.addInitScript(() => {
+          const short = new CSSStyleSheet();
+          short.replaceSync(".board-area > * { max-height:12rem; overflow:hidden }");
+          document.adoptedStyleSheets = [short];
+          const timer = setInterval(() => {
+            if (document.querySelector("[data-board-item]") === null) return;
+            clearInterval(timer);
+            setTimeout(() => { document.adoptedStyleSheets = []; }, 400);
+          }, 20);
+        });
         await page.reload();
         await item("Alpha").waitFor({ timeout: 15_000 });
         expect(await shown(page)).toEqual(expected);
-        expect(await page.locator(".board-area").evaluate((el) => el.scrollTop)).toBe(45);
+        await page.waitForFunction(() => document.adoptedStyleSheets.length === 0 && document.querySelector(".board-area")!.scrollTop === 45, undefined, { timeout: 5_000 });
         await page.close();
         await desk.stop();
         desk = await start(root);

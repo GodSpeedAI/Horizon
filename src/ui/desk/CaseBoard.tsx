@@ -61,6 +61,8 @@ export function CaseBoard({ caseRef, io, details, onDetails, onLeave, connection
   const [linking, link] = useState<{ readonly first: string; readonly second: string | null } | null>(null);
   const [gone, setGone] = useState<string | null>(null);
   const area = useRef<HTMLDivElement>(null);
+  /** The place to go back to, until it is reached or the person moves. The board can be too short for it at first. */
+  const returning = useRef<number | null>(null);
   const focusAfter = useRef<string | null>(null);
   const dragging = useRef<{ readonly id: string; readonly x: number; readonly y: number; readonly pointer: number; moved: boolean } | null>(null);
   // What later events need to see as it is now.
@@ -127,12 +129,28 @@ export function CaseBoard({ caseRef, io, details, onDetails, onLeave, connection
     live.current.restored = true;
     const kept = lastPlace();
     if (kept !== null && kept.owner === board.owner && kept.case_ref === caseRef) {
-      if (area.current) area.current.scrollTop = kept.scroll;
+      returning.current = kept.scroll;
       select(kept.selected);
     } else keepPlace({ owner: board.owner, case_ref: caseRef, scroll: 0, selected: null });
   }, [board, caseRef]);
+  const goBack = (): void => {
+    const el = area.current;
+    if (el === null || returning.current === null) return;
+    el.scrollTop = returning.current;
+    if (Math.abs(el.scrollTop - returning.current) < 1) returning.current = null;
+  };
+  useLayoutEffect(goBack);
+  const here = board !== null;
+  useEffect(() => {
+    const el = area.current;
+    if (!here || el === null || returning.current === null) return;
+    const grown = new ResizeObserver(() => { goBack(); if (returning.current === null) grown.disconnect(); });
+    for (const one of [el, ...el.children]) grown.observe(one);
+    return () => grown.disconnect();
+  }, [here]);
+  const moved = (): void => { returning.current = null; };
   const remember = (chosen: string | null): void => {
-    if (board !== null) keepPlace({ owner: board.owner, case_ref: caseRef, scroll: area.current?.scrollTop ?? 0, selected: chosen });
+    if (board !== null) keepPlace({ owner: board.owner, case_ref: caseRef, scroll: returning.current ?? area.current?.scrollTop ?? 0, selected: chosen });
   };
   const choose = (id: string): void => {
     select(id);
@@ -368,7 +386,7 @@ export function CaseBoard({ caseRef, io, details, onDetails, onLeave, connection
           </ul>
         </section>
       ) : null}
-      <div className="board-area" ref={area} onScroll={() => remember(selected)}>
+      <div className="board-area" ref={area} onWheel={moved} onPointerDown={moved} onKeyDown={moved} onScroll={() => remember(selected)}>
         {board.waiting.length > 0 ? (
           <section className="board-waiting" aria-label="Notes on this case, not placed">
             <h2>Not placed</h2>
