@@ -7,11 +7,11 @@ import type { Access } from "../adapters/workshop.ts";
 import { whatIf, type IfAnswer } from "./organization-what-if.ts";
 import { NoteRefused } from "./notes.ts";
 import { summaries, type OrganizationPorts, type OrganizationSummary } from "./organization.ts";
-import { call, readAttention, served, type AttentionItem, type Change, type Duty, type Resource, type Standing, type WorkingInstitution } from "./organization-work.ts";
+import { asHappened, call, dutiesIn, readAttention, served, type AttentionItem, type Change, type Duty, type Resource, type Standing, type WorkingInstitution } from "./organization-work.ts";
 
 /** TWIN-3: Simulated or inferred organizational facts may never be promoted to observed or settled. */
 export function assertNotPromotedToObserved(standing: Standing, target: "observed" | "settled"): void {
-  if (standing === "hypothetical" || standing === "inferred" || standing === "unknown") {
+  if (standing === "hypothetical" || standing === "inferred") {
     throw new Error(`Cannot promote ${standing} organizational fact to ${target}.`);
   }
 }
@@ -22,7 +22,7 @@ const told = (c: Change): Change => ({ ...c, standing: served(c.standing), burde
 export type TeamState = "waiting" | "working" | "held" | "paused" | "asleep" | "idle" | "ready" | "draft" | "unknown";
 export interface DutyGlance {
   readonly id: string; readonly title: string; readonly standing: Standing; readonly status: Duty["status"]; readonly state: Duty["state"]; readonly paused: string | null; readonly pausedWhy: string | null; readonly wait: Duty["wait"]; readonly next: string | null;
-  readonly settled: number; readonly stopped: number; readonly needs: number; readonly ends: string; readonly last: { readonly case: string; readonly at: string; readonly status: "open" | "settled" | "stopped"; readonly standing: Standing } | null;
+  readonly settled: number; readonly stopped: number; readonly needs: number; readonly ends: string; readonly last: { readonly case: string; readonly at: string; readonly status: "open" | "settled" | "stopped" | "supposed"; readonly standing: Standing } | null;
 }
 export interface TeamGlance {
   /** The organization on this desk, and its running working copy in Workbench. */ readonly id: string; readonly institution: string | null; /** Every working copy that runs, the one that stands for it among them. */ readonly institutions: readonly string[]; readonly title: string; readonly about: string; readonly synthetic: boolean;
@@ -37,7 +37,8 @@ export interface OverviewView {
 }
 
 const TIES = 200, LOOK_INTO = 20;
-const glance = (d: Duty, needs: number, synthetic = false): DutyGlance => {
+const glance = (given: Duty, needs: number, synthetic = false): DutyGlance => {
+  const d = synthetic ? asHappened({ ...given, standing: "hypothetical", episodes: given.episodes.map((e) => ({ ...e, standing: "hypothetical" })) }) : given;
   const last = d.episodes.toSorted((a, b) => b.at.localeCompare(a.at))[0];
   const lastStanding: Standing | null = last ? (synthetic ? "hypothetical" : served(last.standing ?? d.standing)) : null;
   const dutyStanding: Standing = synthetic || d.standing === "hypothetical"
@@ -80,7 +81,7 @@ export async function readOverview(ports: OrganizationPorts, access: Access): Pr
   let rows: readonly Row[], duties: readonly Duty[], resources: readonly Resource[], items: readonly AttentionItem[], changes: readonly Change[] | null;
   try {
     const [listed, standing, attention, asked] = await Promise.all([
-      call<{ institutions: readonly Row[] }>(access, "institution.list", {}, false), call<{ mandates: readonly Duty[]; resources: readonly Resource[] }>(access, "mandate.list", {}, false),
+      call<{ institutions: readonly Row[] }>(access, "institution.list", {}, false), dutiesIn(access),
       readAttention(ports, () => access), call<{ changes: readonly Change[] }>(access, "change.list", {}, false),
     ]);
     if (attention.unasked) return lost(attention.unasked);
@@ -101,11 +102,9 @@ export async function readOverview(ports: OrganizationPorts, access: Access): Pr
     if (state === "idle") for (const c of copies) if ((c.cases ?? 0) > 0) quiet.push({ at, institution: c.institutionId });
     const teamStanding: Standing = o.synthetic || copies.some((c) => c.standing === "hypothetical")
       ? "hypothetical"
-      : copies.some((c) => c.standing === "inferred")
+      : copies.some((c) => served(c.standing) === "inferred")
         ? "inferred"
-        : copies.some((c) => served(c.standing) === "unknown")
-          ? "unknown"
-          : copies.some((c) => c.standing === "declared")
+        : copies.some((c) => c.standing === "declared")
           ? "declared"
           : "observed";
     return { id: o.id, institution: row.institutionId, institutions: copies.map((c) => c.institutionId), title: o.title, about: o.about, synthetic: o.synthetic, standing: teamStanding, state, needs: needs.length, cases,
@@ -134,7 +133,7 @@ const Ask = z.object({ op: z.literal("what_if"), duty: ref, change: z.discrimina
 export async function askWhatIf(ports: OrganizationPorts, access: Access, input: unknown): Promise<{ readonly if: IfAnswer }> {
   const asked = Ask.safeParse(input);
   if (!asked.success) throw new NoteRefused("Choose what you want to try.");
-  const worlds = new Set((await summaries(ports)).flatMap((o) => o.worlds)), { mandates, resources } = await call<{ mandates: readonly Duty[]; resources: readonly Resource[] }>(access, "mandate.list", {}, false);
+  const worlds = new Set((await summaries(ports)).flatMap((o) => o.worlds)), { mandates, resources } = await dutiesIn(access);
   const mine = mandates.filter((d) => worlds.has(d.worldRef)), d = mine.find((x) => x.mandateId === asked.data.duty && (x.status === "active" || x.status === "paused"));
   const found = d ? whatIf(d, asked.data.change, mine, resources) : null;
   if (!found) throw new NoteRefused("There is no such standing responsibility at work here.");
@@ -146,7 +145,7 @@ const SAID: Readonly<Record<string, string>> = { holds: "It holds up", fails: "I
 /** The latest answers people gave, with what they knew then. Taken from the cases themselves, so it is never retold. */
 export async function decisionsMade(ports: OrganizationPorts, access: Access): Promise<{ readonly decisions: readonly DecisionMade[]; readonly looked: number; readonly teams: number }> {
   const byWorld = new Map((await summaries(ports)).flatMap((o) => o.worlds.map((w) => [w, o] as const)));
-  const [{ institutions }, { mandates }] = await Promise.all([call<{ institutions: readonly Row[] }>(access, "institution.list", {}, false), call<{ mandates: readonly Duty[] }>(access, "mandate.list", {}, false)]);
+  const [{ institutions }, { mandates }] = await Promise.all([call<{ institutions: readonly Row[] }>(access, "institution.list", {}, false), dutiesIn(access)]);
   const latest = new Map<string, string>();
   for (const d of mandates) for (const e of d.episodes) if (e.at > (latest.get(d.institutionId) ?? "")) latest.set(d.institutionId, e.at);
   const mine = institutions.filter((i) => byWorld.has(i.worldRef) && (i.cases ?? 1) > 0), look = mine.toSorted((a, b) => (latest.get(b.institutionId) ?? "").localeCompare(latest.get(a.institutionId) ?? "")).slice(0, LOOK_INTO);

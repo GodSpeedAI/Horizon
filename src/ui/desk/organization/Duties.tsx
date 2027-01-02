@@ -30,7 +30,7 @@ export function healthOf(d: Duty, owed = 0): { readonly tone: Tone; readonly wor
 const endedHere = new Map<string, readonly Duty[]>();
 const lastWords = (d: Duty): string => {
   const last = d.episodes.toSorted((a, b) => b.at.localeCompare(a.at))[0];
-  return !last ? "It has not started a case yet" : `Last case ${last.status === "open" ? "began" : last.status === "settled" ? "went well, begun" : "stopped, begun"} ${when(last.at)}`;
+  return !last ? "It has not started a case yet" : last.status === "supposed" ? "Last case: not one that happened" : `Last case ${last.status === "open" ? "began" : last.status === "settled" ? "went well, begun" : "stopped, begun"} ${when(last.at)}`;
 };
 
 export function Duties({ organization = "", work, open, model, busy, send, start, title = "" }: { readonly organization?: string; readonly work: WorkView; readonly open: WorkingInstitution; readonly model: Model; readonly busy: boolean; readonly send: Send; readonly start?: Start; readonly title?: string }): ReactNode {
@@ -74,7 +74,7 @@ function One({ folderName, d, was, siblings, team, owner, teamName, busy, change
           ["Results", `${d.settled} settled, ${d.stopped} stopped${d.waiting ? `, ${d.waiting} waiting to start` : ""}`],
           ["AI allowance", <>{shareUsed(d.used, d.allowed)} <small>({d.used} of {d.allowed} allowed tokens)</small></>],
         ]} />
-        {d.episodes.length > 0 && <ul className="org-told">{d.episodes.toSorted((a, b) => b.at.localeCompare(a.at)).slice(0, 5).map((e) => <li key={e.caseId}><button type="button" className="org-cite" onClick={() => goTo({ duty: d.mandateId, case: e.caseId })}>{e.status === "open" ? "Open case" : e.status === "settled" ? "Settled case" : "Stopped case"}</button> {when(e.at)}: {whyWords(e.why)}</li>)}</ul>}
+        {d.episodes.length > 0 && <ul className="org-told">{d.episodes.toSorted((a, b) => b.at.localeCompare(a.at)).slice(0, 5).map((e) => <li key={e.caseId}><button type="button" className="org-cite" onClick={() => goTo({ duty: d.mandateId, case: e.caseId })}>{e.status === "open" ? "Open case" : e.status === "settled" ? "Settled case" : e.status === "supposed" ? "Not a case that happened" : "Stopped case"}</button> {when(e.at)}: {whyWords(e.why)}</li>)}</ul>}
         {d.status === "proposed" && overlaps.length > 0 && <><ul className="org-told">{overlaps.map((o) => <li key={o.mandateId} data-blocks="true">{o.institution} already looks after this ({o.title}). {readable(o.same)}.</li>)}</ul>{!was && <label className="org-check"><input type="checkbox" checked={alongside} onChange={(e) => setAlongside(e.target.checked)} /> Both should look after it</label>}</>}
         {asking === "end" ? <div className="org-sure" role="group" aria-label="End it for good?"><p>{d.status === "proposed" ? "Drop this proposal?" : "End it for good? It starts no more cases and cannot go on again. You could set up the same one anew."}</p><p className="org-actions"><button type="button" autoFocus disabled={busy} onClick={() => ask(null)}>Keep it</button><button type="button" className="danger" disabled={busy} onClick={() => act({ op: "manage_duty", action: "end" }, d.status === "proposed" ? "Dropped. Nothing was started." : "Ended. It starts nothing more. If that was a mistake, set it up again from “ended just now”, while this page is open.")}>{d.status === "proposed" ? "Drop it" : "End it for good"}</button></p></div>
           : <p className="org-actions">

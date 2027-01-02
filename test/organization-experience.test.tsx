@@ -13,7 +13,7 @@ import type { Access } from "../src/adapters/workshop.ts";
 import { changeTogether } from "../src/capabilities/organization-direction.ts";
 import { askWhatIf, decisionsMade, readOverview, tiesOf, type OverviewView } from "../src/capabilities/organization-overview.ts";
 import { whatIf } from "../src/capabilities/organization-what-if.ts";
-import { answerMatter, changeWork, readAttention, type AttentionItem, type Change, type Duty } from "../src/capabilities/organization-work.ts";
+import { answerMatter, asHappened, changeWork, dutiesIn, readAttention, served, type AttentionItem, type Change, type Duty } from "../src/capabilities/organization-work.ts";
 import { changeOrganization, type OrganizationPorts } from "../src/capabilities/organization.ts";
 import type { EventMap, Institution, Interaction } from "../src/domain/organization/manifest.ts";
 import { START, deskReducer, stillThePreview, type UiState } from "../src/ui/desk/attention.ts";
@@ -406,5 +406,35 @@ describe("critic UX blockers (#316)", () => {
     );
     expect(html).toContain("Confirm: Done");
     expect(html).not.toContain("Answer: Done");
+  });
+});
+
+describe("TWIN-3: what did not happen is never shown as settled", () => {
+  const at = "2026-12-23T09:00:00Z", listed = (standing: string, known?: string) => ({ mandateId: "m-1", institutionId: "i-1", institution: "Store", standing, settled: 3, stopped: 1, episodes: [
+    { caseId: "c-real", why: "event", at, status: "settled", standing: "observed" },
+    { caseId: "c-other", why: "event", at: "2026-12-24T09:00:00Z", status: "settled", ...(known ? { standing: known } : {}) },
+  ] }) as unknown as Duty;
+  const through = async (d: Duty) => (await dutiesIn({ kind: "ready", client: { invoke: async () => ({ mandates: [d], resources: [] }) } } as never)).mandates[0]!;
+  for (const known of ["inferred", "hypothetical", "something new"]) test(`${known}: neither its case nor the count says settled`, async () => {
+    const d = await through(listed("declared", known));
+    expect([d.settled, d.stopped, d.episodes.map((e) => e.status)]).toEqual([2, 1, ["settled", "supposed"]]);
+    expect(served(d.episodes[1]!.standing)).toBe(known === "hypothetical" ? "hypothetical" : "inferred");
+  });
+  test("a duty that is only tried out has settled nothing, and one that happened stays as it is", async () => {
+    const tried = await through(listed("hypothetical"));
+    expect([tried.settled, tried.stopped, tried.episodes.map((e) => e.status)]).toEqual([0, 0, ["settled", "supposed"]]);
+    const real = listed("declared", "observed");
+    expect(await through(real)).toEqual(real);
+  });
+  test("its page says so in words", () => {
+    const html = duties([asHappened(duty({ settled: 1, episodes: [{ caseId: "c-1", why: "event", at, status: "settled", standing: "hypothetical" }] }))]);
+    expect(html).toContain("Not a case that happened");
+    expect(html).not.toContain("Settled case");
+    expect(html).toContain("0 settled");
+  });
+  test("standing responsibilities are read from Workbench in one place, which sees to this", async () => {
+    const readers: string[] = [];
+    for (const f of await Array.fromAsync(new Bun.Glob("src/**/*.{ts,tsx}").scan("."))) for (const line of (await Bun.file(f).text()).split("\n")) if (line.includes('"mandate.list"')) readers.push(f);
+    expect(readers).toEqual(["src/capabilities/organization-work.ts"]);
   });
 });
