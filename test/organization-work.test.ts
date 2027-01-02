@@ -28,12 +28,14 @@ const compiled = (sea: string, namespace: string): { institution: Institution; e
 type Asked = { capability: string; input: Record<string, unknown> };
 function workbench(answer: (a: Asked) => unknown): { access: Access; asked: Asked[] } {
   const asked: Asked[] = [];
-  const client = { invoke: async (capability: string, input: unknown) => { const a = { capability, input: input as Record<string, unknown> }; asked.push(a); return answer(a); } };
+  const client = { invoke: async (capability: string, input: unknown) => { const a = { capability, input: input as Record<string, unknown> }; asked.push(a); const said = await answer(a);
+    // Workbench names the model it was given and read, unless a test has it say something else.
+    return capability === "institution.propose" ? { worldRef: (a.input.manifest as Institution).world_ref, modelRead: a.input.model !== undefined, ...(said as object) } : said; } };
   return { asked, access: { kind: "ready", client } as unknown as Access };
 }
 const wrote = (asked: readonly Asked[]) => asked.map((a) => a.capability).filter((c) => c !== "institution.list" && c !== "institution.read" && c !== "mandate.list" && c !== "cell.list");
 const working = (institutionId: string, worldRef: string) => ({
-  institution: { institutionId, title: "Institute", status: "active", worldRef, revision: 1, digest: "d1", revisions: [] }, plan: { blockers: [], canActivate: true }, manifest: { large: true },
+  institution: { institutionId, title: "Institute", status: "active", worldRef, modelRead: true, revision: 1, digest: "d1", revisions: [] }, plan: { blockers: [], canActivate: true }, manifest: { large: true },
   cases: [{ caseId: "case-1", revision: 1, status: "done", reason: "", facts: { question: "a, \"b\"" }, text: "t", openedAt: "2026-12-26T10:00:00Z", ready: false, steps: [
     { interaction: "draft-finding", role: "Analyst", participant: "Ada", substrate: "expert", status: "done", startedAt: null, endedAt: "2026-12-26T10:05:00Z", assignmentId: "as-1", output: "o", verdict: null, tokens: 5, note: "", answers: [] },
     { interaction: "review-finding", role: "Skeptic", participant: "Bo", substrate: "expert", status: "done", startedAt: null, endedAt: "2026-12-26T10:09:00Z", assignmentId: "as-2", output: "o", verdict: "holds", tokens: 5, note: "", answers: [] },
@@ -61,11 +63,25 @@ describe("an approved organization at work", () => {
       const w = workbench((a) => (a.capability === "institution.list" ? { institutions: [{ institutionId: "i-1", worldRef: mine }, { institutionId: "i-2", worldRef: theirs }] } : a.capability === "institution.read" ? working("i-1", mine) : {}));
       const said = (await changeWork(s.ports, w.access, { op: "propose", id: o.id, bindings: [holder("Analyst", "Ada")] })) as { work: Awaited<ReturnType<typeof readWork>> };
       expect((w.asked[0]!.input.manifest as Institution).world_ref).toBe(mine);
+      // TWIN-1: the very text that was approved goes along, and DomainForge reads it as the model the manifest names.
+      expect(w.asked[0]!.input.model).toEqual({ file: "organization.sea", text: o.approved!.sea });
+      for (const said of [{ worldRef: theirs }, { modelRead: false }, { modelRead: undefined }]) // the last is a Workbench that does not know about models
+        await expect(changeWork(s.ports, workbench((a) => (a.capability === "institution.propose" ? said : {})).access, { op: "propose", id: o.id, bindings: [holder("Analyst", "Ada")] })).rejects.toThrow("did not read the model");
       expect(said.work.institutions.map((i) => i.institution.institutionId)).toEqual(["i-1"]);
       expect(w.asked.filter((a) => a.capability === "institution.read").map((a) => a.input.institutionId)).toEqual(["i-1"]);
       for (const body of [{ op: "retire" }, { op: "activate", digest: "d1" }, { op: "open", text: "x", facts: {}, done_when: [] }, { op: "decide", case: "c", step: "draft-finding", decision: "done", note: "", digest: "d1" }])
         await expect(changeWork(s.ports, w.access, { id: o.id, institution: "i-2", ...body })).rejects.toThrow(/no such working copy/);
       expect(wrote(w.asked)).toEqual(["institution.propose"]);
+    } finally { s.clean(); }
+  });
+
+  test("TWIN-1: a team whose model Workbench did not read is not started", async () => {
+    const s = await setup();
+    try {
+      const o = await s.make("Institute", "institute"), mine = o.approved!.institution.world_ref, team = working("i-1", mine);
+      const w = workbench((a) => (a.capability === "institution.list" ? { institutions: [{ institutionId: "i-1", worldRef: mine }] } : a.capability === "institution.read" ? { ...team, institution: { ...team.institution, modelRead: undefined } } : {}));
+      await expect(changeWork(s.ports, w.access, { op: "activate", id: o.id, institution: "i-1", digest: "d1" })).rejects.toThrow("did not read the model");
+      expect(wrote(w.asked)).toEqual([]);
     } finally { s.clean(); }
   });
 

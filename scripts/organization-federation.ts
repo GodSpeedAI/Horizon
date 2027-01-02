@@ -62,15 +62,20 @@ for (const s of held) s.stop(true);
 
 /** Every model call, seen on its way: who asked, and how long the answer took. */
 const refusals = new Set<string>();
-const calls: { at: number; ms: number; coordinating: boolean; ok: boolean }[] = [];
+/** Written down when it is asked. `pending` until its answer is here, so that a slow one is never missed. */
+const calls: { at: number; ms: number; coordinating: boolean; ok: boolean; pending: boolean }[] = [];
 const counter = MODEL ? Bun.serve({ port: 0, hostname: "127.0.0.1", idleTimeout: 255, async fetch(request) {
   const url = new URL(request.url), body = request.method === "POST" ? await request.text() : undefined, at = Date.now();
+  const call = { at, ms: 0, coordinating: body?.includes('"team_delegate"') ?? false, ok: false, pending: true };
+  if (body) calls.push(call);
+  try {
   const answer = await fetch(`${MODEL}${url.pathname.replace(/^\/v1/, "")}`, { method: request.method, headers: { "content-type": "application/json" }, ...(body ? { body } : {}) });
   const said = await answer.arrayBuffer();
   // What a tool refused an Expert is seen by nobody else once the run is over.
   try { for (const m of (JSON.parse(body || "{}") as { messages?: { role: string; content?: unknown }[] }).messages ?? []) if (m.role === "tool" && /^Error/.test(String(m.content))) refusals.add(String(m.content).slice(0, 400)); } catch { /* not a conversation */ }
-  if (body) calls.push({ at, ms: Date.now() - at, coordinating: body.includes('"team_delegate"'), ok: answer.ok });
+  call.ok = answer.ok;
   return new Response(said, { status: answer.status, headers: { "content-type": answer.headers.get("content-type") ?? "application/json" } });
+  } finally { call.ms = Date.now() - at; call.pending = false; }
 } }) : null;
 
 /** What a machine's SEA-Forge allows. Work with another machine, and sending to the model, are each allowed by name. */
@@ -115,7 +120,8 @@ class Cell {
   }
   /** SEA-Forge reads this for every question. */
   allow(resources: readonly string[]): void {
-    const model = counter ? [`context.send:workspace:127.0.0.1:${counter.port}`] : [];
+    // An address on this computer only passes the text on, so the provider that gets it is named as well.
+    const model = counter ? [`context.send:workspace:127.0.0.1:${counter.port}${MODEL_ID?.includes("/") ? `/${MODEL_ID.slice(0, MODEL_ID.indexOf("/"))}` : ""}`] : [];
     writeFileSync(join(root, this.name, "sf/policy.yaml"), policy([...model, ...resources]));
   }
   async stop(): Promise<void> { await this.kill(); this.authority?.kill(); await this.authority?.exited; }
@@ -254,12 +260,12 @@ try {
   hq.allow([`cell:${far.cellId}`]); lab.allow([`cell:${mine.cellId}/institution:${proposed.institutionId}`]);
   tell("Joined on Horizon's screen with a code from the other machine. Each machine's SEA-Forge then allowed that one other machine by name: asking it at headquarters, taking on work for that one team at the lab.");
 
-  // With a model, F reads its cost with a fixed program first. Asked to Operations, Sam would verify the reading there and
+  // With a model, Improvement reads its cost with a fixed program first. Asked to Operations, Sam would verify the reading there and
   // could then not release what rests on it: Workbench keeps whoever did part of the work from settling it. The role goes
   // back to Operations when the change is adopted, before C.
-  await put("improvement", { OperationsPartner: MODEL && !LATE ? facts(OPERATIONS_NEEDS.join(", ")) : { substrate: "institution", participant: running.operations!, instructions: "" }, ImprovementAnalyst: MODEL ? expert("Iris", "Answer in at most six short sentences. You answer for the cost of running. Look at the organization before you answer. When the same trouble keeps coming back in your team's cases, propose a change with your answer and cite those cases. When your work and another team's standing duty get in each other's way, report that conflict with your answer. When the records you are given show that a check a person makes was never refused for one kind of case, end your answer with one line on its own, exactly: Proposal: ask <step> only when <one comparison on one fact>.") : facts("severity"), ImprovementReviewer: MODEL ? expert("Jonas") : { substrate: "program", participant: "facts.compare", instructions: "used_percent >= 0" }, Founder: person() });
+  await put("improvement", { OperationsPartner: MODEL ? facts(OPERATIONS_NEEDS.join(", ")) : { substrate: "institution", participant: running.operations!, instructions: "" }, ImprovementAnalyst: MODEL ? expert("Iris", "Answer in at most six short sentences. You answer for the cost of running. Look at the organization before you answer. When the same trouble keeps coming back in your team's cases, propose a change with your answer and cite those cases. When your work and another team's standing duty get in each other's way, report that conflict with your answer. When the records you are given show that a check a person makes was never refused for one kind of case, end your answer with one line on its own, exactly: Proposal: ask <step> only when <one comparison on one fact>.") : facts("severity"), ImprovementReviewer: MODEL ? expert("Jonas") : { substrate: "program", participant: "facts.compare", instructions: "used_percent >= 0" }, Founder: person() });
   await put("product", { ResearchPartner: { substrate: "institution", participant: host, instructions: "" }, ProductEngineer: MODEL ? expert("Pia") : facts("topic"), ProductReviewer: MODEL ? expert("Rolf") : { substrate: "program", participant: "facts.compare", instructions: "size >= 0" }, ProductSteward: person() });
-  tell(`Operations measures with fixed checks and Sam verifies. ${MODEL && !LATE ? "Improvement reads its cost with a fixed check until the first change is adopted, then gives that step to Operations." : "Improvement gives its first step to Operations, on the same machine."} Product gives its first step to the research lab, on the other one.`);
+  tell(`Operations measures with fixed checks and Sam verifies. ${MODEL ? "Improvement reads its cost with a fixed check until the first change is adopted, then gives that step to Operations." : "Improvement gives its first step to Operations, on the same machine."} Product gives its first step to the research lab, on the other one.`);
 
   part("Standing responsibilities");
   const duty = async (name: string, title: string, serves: Any, owner: string, direction: string, watches: Any[], done_when: string[], limits: Any, claims: Any[] = [], may_look = false, alongside = false): Promise<string> => {
@@ -315,6 +321,45 @@ try {
     return { asked, went_on, ms: Date.now() - t0 };
   };
   const first = await settleAll(40, "made-up");
+  // The part above has fixed checks at work. Here the same cycle has Experts in it, twice, with a minute between in which nobody may be asked anything.
+  if (MODEL) await journey("JRN-B", "JRN-B. A responsibility wakes, Experts do the work, Sam settles it, and it sleeps until the next event", async () => {
+    const mine = async () => (await workOf(org.improvement!.id)).duties!.find((d) => d.institutionId === running.improvement && d.status === "active")!;
+    const round = async (n: number): Promise<{ readonly caseId: string; readonly calls: number }> => {
+      const from = calls.length;
+      await observe("cost.reported", `cost-b${n}`, { used_percent: 40 + n, severity: "low", round: `b${n}` });
+      // A case that stopped is not left behind: it would take the only place this duty has from the parts that follow.
+      const clear = async (): Promise<void> => {
+        const left = (await improvementCases()).find((x) => x.facts.round === `b${n}`);
+        const item = left && (await hq.items()).find((i) => i.caseId === left.caseId && i.choices.some((c) => c.id === "close"));
+        if (item) await hq.answer(item, "close");
+      };
+      const done = await until(`round ${n} is settled`, async () => {
+        for (const i of (await hq.items()).filter((x) => x.institutionId === running.improvement)) {
+          if (i.kind === "step" && i.choices[0]) await hq.answer(i, i.choices[0].id, "Checked");
+          else if (i.kind === "paused") await hq.answer(i, "resume");
+        }
+        const c = (await improvementCases()).find((x) => x.facts.round === `b${n}`);
+        return c?.status === "done" || c?.status === "stopped" ? c : null;
+      }, 1_800_000, 2000).catch(async (e: unknown) => { await clear().catch(() => undefined); throw e; });
+      if (done.status !== "done") { await clear(); throw new Error(`round ${n} stopped: ${done.reason}`); }
+      const worked = done.steps.filter((x) => x.substrate === "expert" && x.status === "done"), settled = done.steps.filter((x) => x.substrate === "person" && x.status === "done");
+      must(worked.length > 0 && settled.length > 0, `round ${n} had no Expert at work, or nobody else who settled it`);
+      must(calls.slice(from).some((c) => c.ok), `no model answered in round ${n}`);
+      return { caseId: done.caseId, calls: calls.slice(from).filter((c) => c.ok).length };
+    };
+    const first = await round(1);
+    await until("it sleeps", async () => (await mine()).state === "dormant");
+    await until("every model call has its answer", async () => calls.every((c) => !c.pending), 300_000);
+    const quiet = calls.length, since = Date.now();
+    await Bun.sleep(60_000);
+    const during = calls.length - quiet, asleep = Math.round((Date.now() - since) / 1000);
+    must(during === 0, `${during} model calls were made while it slept`);
+    must((await mine()).state === "dormant", "it woke without an event");
+    const second = await round(2);
+    result.persistent = { first, asleep_seconds: asleep, calls_while_asleep: during, second };
+    return `The first event took ${first.calls} model calls and Sam settled it. Then it slept: ${during} model calls in ${asleep} seconds. The second event opened another case, which took ${second.calls} model calls and was settled too.`;
+  });
+
   // JRN-F: a model-backed team is given the records, not the answer; what it proposes is judged by the fixed test.
   let proposed_branch: string | null = null;
   if (MODEL && !LATE) await journey("JRN-F", "JRN-F. A team proposes a change from the records, and the fixed test judges it", async () => {
