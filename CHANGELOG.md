@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.11.1](https://github.com/GodSpeedAI/Horizon/compare/horizon-v0.11.0...horizon-v0.11.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **organization:** "what would happen if" counts only cases that happened ([#196](https://github.com/GodSpeedAI/Horizon/issues/196)) ([c8c246f](https://github.com/GodSpeedAI/Horizon/commit/c8c246f19698471ec32515d42e722672553fd931))
+* **organization:** never show a case that did not happen as settled ([#193](https://github.com/GodSpeedAI/Horizon/issues/193)) ([c5992d4](https://github.com/GodSpeedAI/Horizon/commit/c5992d4d956cb4d1a84944d2e335a655bd5c42b0))
+* **organization:** send the approved model along, and check that Workbench names the same one ([#197](https://github.com/GodSpeedAI/Horizon/issues/197)) ([bae6dfe](https://github.com/GodSpeedAI/Horizon/commit/bae6dfe50b496aa7541dde2a825c7b16519d7c07))
+
 ## [0.11.0](https://github.com/GodSpeedAI/Horizon/compare/horizon-v0.10.0...horizon-v0.11.0) (2027-01-02)
 
 
