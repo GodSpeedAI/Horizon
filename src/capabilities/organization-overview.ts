@@ -133,7 +133,8 @@ const Ask = z.object({ op: z.literal("what_if"), duty: ref, change: z.discrimina
 export async function askWhatIf(ports: OrganizationPorts, access: Access, input: unknown): Promise<{ readonly if: IfAnswer }> {
   const asked = Ask.safeParse(input);
   if (!asked.success) throw new NoteRefused("Choose what you want to try.");
-  const worlds = new Set((await summaries(ports)).flatMap((o) => o.worlds)), { mandates, resources } = await dutiesIn(access);
+  const made = await summaries(ports), worlds = new Set(made.flatMap((o) => o.worlds)), examples = new Set(made.filter((o) => o.synthetic).flatMap((o) => o.worlds)), { mandates: listed, resources } = await dutiesIn(access);
+  const mandates = listed.map((m) => (examples.has(m.worldRef) ? madeUp(m) : m));
   const mine = mandates.filter((d) => worlds.has(d.worldRef)), d = mine.find((x) => x.mandateId === asked.data.duty && (x.status === "active" || x.status === "paused"));
   const found = d ? whatIf(d, asked.data.change, mine, resources) : null;
   if (!found) throw new NoteRefused("There is no such standing responsibility at work here.");

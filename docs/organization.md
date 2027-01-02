@@ -57,6 +57,14 @@ If the other machine cannot be reached, the step stays open and says so. It neve
 
 `bun run organization:federation <Workbench checkout> --out <folder>` shows all of this with GodSpeed AI's four teams from `examples/organizations/godspeed-ai`, two Workbenches and a real browser. It stops both Workbenches in the middle of the work. Add `--model <address> --model-id <name>` to have AI experts do the work; without it, fixed checks stand in and the report says so.
 
+It needs Linux with Chromium, the `script` command and DomainForge, and stops with a message that names what is missing. Set these first:
+
+| Setting | What it names |
+|---|---|
+| `SEA_FORGE_SERVER_BIN` | The `sea-forge-server` program of a SEA-Forge release |
+| `REALITYTRACE_BIN` | The `realitytrace` program of a RealityTrace release |
+| `COGNATE_BWRAP_TEST_ATTESTATION` | The file in which a person confirmed that programs can be contained on this computer. Workbench's `docs/bubblewrap-fixture-provenance.md` says what goes into it |
+
 ## See one organization's whole life
 
 The Millbrook plant in `examples/organizations/plant` is the reference organization. One command takes it from its procedures to what its people did, with a real Horizon, Workbench, DomainForge and browser, and throwaway data:
