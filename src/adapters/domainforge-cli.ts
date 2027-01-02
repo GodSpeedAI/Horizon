@@ -23,12 +23,15 @@ export function resolveDomainforgeBin(env: NodeJS.ProcessEnv = process.env): str
   return chosen.includes("/") || chosen.includes("\\") ? resolve(chosen) : chosen;
 }
 
+/** The name a model is read under. It is part of what the model's digest is made of, so Workbench has to be told it. */
+export const MODEL_FILE = "organization.sea";
+
 export function domainforgeCompiler(binary = resolveDomainforgeBin(), timeoutMs = 30_000): OrganizationCompiler {
   return {
     compile: async (sea, worldName) => {
       const dir = await mkdtemp(join(tmpdir(), "horizon-organization-"));
       try {
-        const model = join(dir, "organization.sea"), out = join(dir, "out"), limits = { cwd: dir, env: { PATH: process.env.PATH, HOME: dir }, timeoutMs, maxBytes: 4_000_000 };
+        const model = join(dir, MODEL_FILE), out = join(dir, "out"), limits = { cwd: dir, env: { PATH: process.env.PATH, HOME: dir }, timeoutMs, maxBytes: 4_000_000 };
         await writeFile(model, sea);
         const checked = await runChild([binary, "validate", model], limits);
         if (checked.timedOut) return { state: "unavailable", message: SLOW };

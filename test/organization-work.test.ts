@@ -28,7 +28,9 @@ const compiled = (sea: string, namespace: string): { institution: Institution; e
 type Asked = { capability: string; input: Record<string, unknown> };
 function workbench(answer: (a: Asked) => unknown): { access: Access; asked: Asked[] } {
   const asked: Asked[] = [];
-  const client = { invoke: async (capability: string, input: unknown) => { const a = { capability, input: input as Record<string, unknown> }; asked.push(a); return answer(a); } };
+  const client = { invoke: async (capability: string, input: unknown) => { const a = { capability, input: input as Record<string, unknown> }; asked.push(a); const said = await answer(a);
+    // Workbench names the model it was given, unless a test has it say something else.
+    return capability === "institution.propose" ? { worldRef: (a.input.manifest as Institution).world_ref, ...(said as object) } : said; } };
   return { asked, access: { kind: "ready", client } as unknown as Access };
 }
 const wrote = (asked: readonly Asked[]) => asked.map((a) => a.capability).filter((c) => c !== "institution.list" && c !== "institution.read" && c !== "mandate.list" && c !== "cell.list");
@@ -61,6 +63,10 @@ describe("an approved organization at work", () => {
       const w = workbench((a) => (a.capability === "institution.list" ? { institutions: [{ institutionId: "i-1", worldRef: mine }, { institutionId: "i-2", worldRef: theirs }] } : a.capability === "institution.read" ? working("i-1", mine) : {}));
       const said = (await changeWork(s.ports, w.access, { op: "propose", id: o.id, bindings: [holder("Analyst", "Ada")] })) as { work: Awaited<ReturnType<typeof readWork>> };
       expect((w.asked[0]!.input.manifest as Institution).world_ref).toBe(mine);
+      // TWIN-1: the very text that was approved goes along, and DomainForge reads it as the model the manifest names.
+      expect(w.asked[0]!.input.model).toEqual({ file: "organization.sea", text: o.approved!.sea });
+      const other_ = workbench((a) => (a.capability === "institution.propose" ? { worldRef: theirs } : {}));
+      await expect(changeWork(s.ports, other_.access, { op: "propose", id: o.id, bindings: [holder("Analyst", "Ada")] })).rejects.toThrow("do not mean the same model");
       expect(said.work.institutions.map((i) => i.institution.institutionId)).toEqual(["i-1"]);
       expect(w.asked.filter((a) => a.capability === "institution.read").map((a) => a.input.institutionId)).toEqual(["i-1"]);
       for (const body of [{ op: "retire" }, { op: "activate", digest: "d1" }, { op: "open", text: "x", facts: {}, done_when: [] }, { op: "decide", case: "c", step: "draft-finding", decision: "done", note: "", digest: "d1" }])
