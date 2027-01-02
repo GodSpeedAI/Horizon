@@ -329,7 +329,7 @@ try {
         }
         const c = (await improvementCases()).find((x) => x.facts.round === `b${n}`);
         return c?.status === "done" || c?.status === "stopped" ? c : null;
-      }, 900_000, 2000);
+      }, 1_800_000, 2000);
       must(done.status === "done", `round ${n} stopped: ${done.reason}`);
       const worked = done.steps.filter((x) => x.substrate === "expert" && x.status === "done"), settled = done.steps.filter((x) => x.substrate === "person" && x.status === "done");
       must(worked.length > 0 && settled.length > 0, `round ${n} had no Expert at work, or nobody else who settled it`);
