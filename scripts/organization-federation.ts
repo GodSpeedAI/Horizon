@@ -367,13 +367,17 @@ try {
     const answers = new Map<string, { readonly at: number; readonly in: string }[]>();
     for (const c of await operationsCases()) for (const s of c.steps) if (s.substrate === "person") { const k = `${s.interaction} ${s.verdict ?? s.status}`; answers.set(k, [...(answers.get(k) ?? []), { at: Number(c.facts.used_percent), in: c.caseId.slice(-6) }]); }
     const records = `Fact used_percent (end of the case's id), by step and answer. ${[...answers].map(([k, v]) => `${k} at ${v.sort((x, y) => x.at - y.at).map((r) => `${r.at} (${r.in})`).join(", ")}`).join("; ")}`;
-    await observe("cost.reported", "cost-records", { used_percent: 60, severity: "low", ...inFacts("records", records) });
+    // A proposal that is turned down goes back to the team with what was said of it. Every try is kept, and the test stays the same.
+    const tries: { readonly words: string; readonly verdict: string }[] = [];
+    for (let n = 1; n <= 3; n++) {
+    const last = tries.at(-1);
+    await observe("cost.reported", `cost-records-${n}`, { used_percent: 60, severity: "low", try: n, ...inFacts("records", records), ...(last ? inFacts("turned_down", `Your earlier proposal was judged ${last.verdict}: ${last.words}`) : {}) });
     const done = await until("Improvement finishes the case", async () => {
       for (const i of await hq.items()) {
         if (i.kind === "step" && i.choices[0]) await hq.answer(i, i.choices[0].id, "Checked");
         else if (i.kind === "paused") await hq.answer(i, "resume");
       }
-      const mine = caseTold(await improvementCases(), "records");
+      const mine = caseTold((await improvementCases()).filter((c) => Number(c.facts.try) === n), "records");
       // A case that stopped will not finish by itself, so the journey has failed now and says why.
       if (mine?.status === "stopped") return mine;
       return mine?.status === "done" ? mine : null;
@@ -387,10 +391,13 @@ try {
     const judged = (await taken(post("/work", { op: "improve", id: org.operations!.id, institution: running.operations, expected_rev: org.operations!.rev, from: { institution: running.improvement, case: done.caseId } }), "judge the proposal")).organization!;
     org.operations = judged;
     const i = judged.improvements!.at(-1)!;
-    result.proposal = { words: i.words, verdict: i.verdict, held_out: i.evaluation?.held_out, limits: i.limits };
-    must(i.verdict === "better" && i.branch, `the proposed change was judged ${i.verdict}: ${i.words}`);
+    tries.push({ words: i.words, verdict: String(i.verdict) });
+    result.proposal = { tries: [...tries], words: i.words, verdict: i.verdict, held_out: i.evaluation?.held_out, limits: i.limits };
+    if (i.verdict !== "better" || !i.branch) continue;
     proposed_branch = i.branch;
-    return `${i.words} Judged by the criteria fixed in Horizon: ${i.verdict}.`;
+    return `${tries.slice(0, -1).map((t) => `Turned down (${t.verdict}): ${t.words} `).join("")}${i.words} Judged by the criteria fixed in Horizon: ${i.verdict}.`;
+    }
+    throw new Error(`none of ${tries.length} proposals was judged better: ${tries.map((t) => `${t.words} (${t.verdict})`).join("; ")}`);
   });
   let ops = org.operations!;
   ops = org.operations = (await taken(post("/work", { op: "improve", id: ops.id, institution: running.operations, expected_rev: ops.rev }), "improve")).organization!;
