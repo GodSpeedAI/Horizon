@@ -315,6 +315,39 @@ try {
     return { asked, went_on, ms: Date.now() - t0 };
   };
   const first = await settleAll(40, "made-up");
+  // The part above has fixed checks at work. Here the same cycle has Experts in it, twice, with a minute between in which nobody may be asked anything.
+  if (MODEL) await journey("JRN-B", "JRN-B. A responsibility wakes, Experts do the work, Sam settles it, and it sleeps until the next event", async () => {
+    const mine = async () => (await workOf(org.improvement!.id)).duties!.find((d) => d.institutionId === running.improvement && d.status === "active")!;
+    const round = async (n: number): Promise<{ readonly caseId: string; readonly calls: number }> => {
+      const from = calls.length;
+      await observe("cost.reported", `cost-b${n}`, { used_percent: 40 + n, severity: "low", round: `b${n}` });
+      const done = await until(`round ${n} is settled`, async () => {
+        for (const i of await hq.items()) {
+          if (i.kind === "step" && i.choices[0]) await hq.answer(i, i.choices[0].id, "Checked");
+          else if (i.kind === "paused") await hq.answer(i, "resume");
+        }
+        const c = (await improvementCases()).find((x) => x.facts.round === `b${n}`);
+        return c?.status === "done" || c?.status === "stopped" ? c : null;
+      }, 900_000, 2000);
+      must(done.status === "done", `round ${n} stopped: ${done.reason}`);
+      const worked = done.steps.filter((x) => x.substrate === "expert" && x.status === "done"), settled = done.steps.filter((x) => x.substrate === "person" && x.status === "done");
+      must(worked.length > 0 && settled.length > 0, `round ${n} had no Expert at work, or nobody else who settled it`);
+      must(calls.slice(from).some((c) => c.ok), `no model answered in round ${n}`);
+      return { caseId: done.caseId, calls: calls.slice(from).filter((c) => c.ok).length };
+    };
+    const first = await round(1);
+    await until("it sleeps", async () => (await mine()).state === "dormant");
+    const quiet = calls.length, since = Date.now();
+    await Bun.sleep(60_000);
+    const during = calls.length - quiet, asleep = Math.round((Date.now() - since) / 1000);
+    must(during === 0, `${during} model calls were made while it slept`);
+    must((await mine()).state === "dormant", "it woke without an event");
+    const second = await round(2);
+    must(first.caseId !== second.caseId, "the second event did not open a case of its own");
+    result.persistent = { first, asleep_seconds: asleep, calls_while_asleep: during, second };
+    return `The first event took ${first.calls} model calls and Sam settled it. Then it slept: ${during} model calls in ${asleep} seconds. The second event opened another case, which took ${second.calls} model calls and was settled too.`;
+  });
+
   // JRN-F: a model-backed team is given the records, not the answer; what it proposes is judged by the fixed test.
   let proposed_branch: string | null = null;
   if (MODEL && !LATE) await journey("JRN-F", "JRN-F. A team proposes a change from the records, and the fixed test judges it", async () => {
