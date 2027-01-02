@@ -57,7 +57,7 @@ If the other machine cannot be reached, the step stays open and says so. It neve
 
 `bun run organization:federation <Workbench checkout> --out <folder>` shows all of this with GodSpeed AI's four teams from `examples/organizations/godspeed-ai`, two Workbenches and a real browser. It stops both Workbenches in the middle of the work. Add `--model <address> --model-id <name>` to have AI experts do the work; without it, fixed checks stand in and the report says so.
 
-It needs Linux with Chromium, the `script` command and DomainForge, and stops with a message that names what is missing. Set these first:
+It is made for Linux, and needs Chromium, the `script` command and DomainForge. Set these first, or it stops at once:
 
 | Setting | What it names |
 |---|---|

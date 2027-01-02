@@ -51,9 +51,9 @@ function dependants(d: Duty, all: readonly Duty[]): { readonly waits: readonly D
   };
 }
 
-export function whatIf(given: Duty, change: IfChange, all: readonly Duty[], resources: readonly Resource[]): IfAnswer | null {
+export function whatIf(given: Duty, change: IfChange, listed: readonly Duty[], resources: readonly Resource[]): IfAnswer | null {
   // What was only tried out or worked out is no history: nothing below gets to see it.
-  const d: Duty = { ...given, episodes: given.episodes.filter((e) => e.status !== "supposed") };
+  const happened = (x: Duty): Duty => ({ ...x, episodes: x.episodes.filter((e) => e.status !== "supposed") }), d = happened(given), all = listed.map(happened);
   const lines: IfLine[] = [], unknown: string[] = [], p = pace(d), { waits, counts, shares } = dependants(d, all), open = d.episodes.filter((e) => e.status === "open").length;
   const add = (basis: IfLine["basis"], words: string, team?: string): void => void lines.push({ basis, words, ...(team === undefined ? {} : { team }) });
   if (change.kind === "pause" || change.kind === "end") {
@@ -96,7 +96,8 @@ export function whatIf(given: Duty, change: IfChange, all: readonly Duty[], reso
     else unknown.push(`How much “${other.terms.title}” would be held up: it has not run long enough to tell.`);
   }
   if (d.used > 0 && d.episodes.length > 0 && change.kind === "daily") {
-    const each = d.used / d.episodes.length, left = Math.max(0, d.allowed - d.used), rate = Math.min(change.perDay, p?.perDay ?? change.perDay);
+    // What a case costs goes by every case that was worked on: what was tried out has used up some of it, too.
+    const each = d.used / given.episodes.length, left = Math.max(0, d.allowed - d.used), rate = Math.min(change.perDay, p?.perDay ?? change.perDay);
     if (rate > 0) add("guess", `At what a case has used so far, its AI allowance would last ${plural(Math.max(1, Math.round(left / each / rate)), "more day", "more days")}.`);
   }
   if (d.terms.effects === undefined) unknown.push("What else it changes for others: that was not written down when it was set up.");
