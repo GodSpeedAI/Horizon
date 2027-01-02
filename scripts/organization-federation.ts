@@ -278,7 +278,7 @@ try {
   const heard = (type: string) => [{ kind: "event", source: "this-computer", type, when: null }, { kind: "calendar", recurrence: { kind: "daily", time: "04:00", timezone: "UTC" } }];
   const measureOf = (name: string): Any => { const m = org[name]!.approved!.institution.measures?.[0]; return m ? { kind: "measure", name: m.name } : { kind: "step", name: org[name]!.approved!.institution.interactions[0]!.id }; };
   const watching = await duty("operations", "Keep the disk from filling up", measureOf("operations"), "Founder", "Look at every reported measurement and close it, or bring it to a person.", heard("disk.measured"), ["The measured share is written down", "Somebody checked it"], { open: 5, perDay: 200, tokens: 1_000_000 });
-  await duty("improvement", "Keep the cost of running down", measureOf("improvement"), "Founder", "When a cost is reported, propose the smallest simplification that would lower it.", heard("cost.reported"), ["One simplification is written down with what it could let through"], { open: 1, perDay: 12, tokens: 4_000_000 }, [], true);
+  await duty("improvement", "Keep the cost of running down", measureOf("improvement"), "Founder", "When a cost is reported, propose the smallest simplification that would lower it.", heard("cost.reported"), ["One simplification is written down with what it could let through"], { open: 1, perDay: 20, tokens: 4_000_000 }, [], true);
   const same = (await taken(post("/work", { op: "duty", id: org.operations!.id, institution: running.operations, terms: { title: "Watch the disk as well", direction: "Same", serves: measureOf("operations"), owner: "Founder", watches: heard("disk.measured"), done_when: ["Seen"], limits: { open: 1, perDay: 1, tokens: 1000 }, claims: [], priority: 5, ends: new Date(Date.now() + 86_400_000).toISOString(), workspace: hq.folder, start_now: false } }), "a second")).work!.duties!.find((d) => d.terms.title === "Watch the disk as well")!;
   must(same.overlaps.length > 0, "a duty for the same purpose was not noticed");
   await taken(post("/work", { op: "manage_duty", id: org.operations!.id, institution: running.operations, duty: same.mandateId, action: "end" }), "end the second");
@@ -389,8 +389,10 @@ try {
       throw new Error(`the team's case stopped before it was finished: ${done.reason}`);
     }
     const judged = (await taken(post("/work", { op: "improve", id: org.operations!.id, institution: running.operations, expected_rev: org.operations!.rev, from: { institution: running.improvement, case: done.caseId } }), "judge the proposal")).organization!;
+    // Horizon makes no second entry for what it judged before, so a try without a new one is the same proposal again.
+    const known = new Set((org.operations!.improvements ?? []).map((x) => x.at)), i = judged.improvements!.find((x) => !known.has(x.at));
     org.operations = judged;
-    const i = judged.improvements!.at(-1)!;
+    if (!i) { tries.push({ words: "Proposed again what was already turned down.", verdict: "turned down before" }); continue; }
     tries.push({ words: i.words, verdict: String(i.verdict) });
     result.proposal = { tries: [...tries], words: i.words, verdict: i.verdict, held_out: i.evaluation?.held_out, limits: i.limits };
     if (i.verdict !== "better" || !i.branch) continue;
