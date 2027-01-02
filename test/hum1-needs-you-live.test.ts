@@ -207,16 +207,15 @@ describe.skipIf(!runLive)("HUM-1: all eight M1 section 9 kinds generated, shown 
       await turn();
       await resolveAndVerify("change", (i) => i.kind === "change" && (i as any).proposed?.kind === "duty.revise", "decline");
 
+      // It has no gate of its own: the program that settles the work here may not have settled a part of it there.
       const helperInst = await startInst("HelperShop", {
         schema_version: "domainforge-institution/v1", namespace: "hshop", world_ref: "world:hshop@sha256:1",
-        roles: [{ name: "Clerk" }, { name: "Gate" }, { name: "Manager" }], gaps: [], policies: [{ name: "p" }],
+        roles: [{ name: "Clerk" }, { name: "Manager" }], gaps: [], policies: [{ name: "p" }],
         interactions: [
           { id: "look", semantic_ref: "t::look", performed_by: "Clerk", kind: "work", after: [], reviews: null, when: null, requires_person: false, evidence: null, resource: "Clean floor" },
-          { id: "settle", semantic_ref: "t::settle", performed_by: "Gate", kind: "settlement", after: ["look"], reviews: null, when: null, requires_person: false, evidence: "checked" },
         ],
       }, [
         { role: "Clerk", substrate: "program", participant: "facts.present", instructions: "shelf" },
-        { role: "Gate", substrate: "program", participant: "facts.compare", instructions: "stock >= 0" },
         { role: "Manager", substrate: "person", participant: "Mara", actorId: "operator" },
       ]);
       const needInst = await startInst("NeedShop", {

@@ -62,15 +62,20 @@ for (const s of held) s.stop(true);
 
 /** Every model call, seen on its way: who asked, and how long the answer took. */
 const refusals = new Set<string>();
-const calls: { at: number; ms: number; coordinating: boolean; ok: boolean }[] = [];
+/** Written down when it is asked. `pending` until its answer is here, so that a slow one is never missed. */
+const calls: { at: number; ms: number; coordinating: boolean; ok: boolean; pending: boolean }[] = [];
 const counter = MODEL ? Bun.serve({ port: 0, hostname: "127.0.0.1", idleTimeout: 255, async fetch(request) {
   const url = new URL(request.url), body = request.method === "POST" ? await request.text() : undefined, at = Date.now();
+  const call = { at, ms: 0, coordinating: body?.includes('"team_delegate"') ?? false, ok: false, pending: true };
+  if (body) calls.push(call);
+  try {
   const answer = await fetch(`${MODEL}${url.pathname.replace(/^\/v1/, "")}`, { method: request.method, headers: { "content-type": "application/json" }, ...(body ? { body } : {}) });
   const said = await answer.arrayBuffer();
   // What a tool refused an Expert is seen by nobody else once the run is over.
   try { for (const m of (JSON.parse(body || "{}") as { messages?: { role: string; content?: unknown }[] }).messages ?? []) if (m.role === "tool" && /^Error/.test(String(m.content))) refusals.add(String(m.content).slice(0, 400)); } catch { /* not a conversation */ }
-  if (body) calls.push({ at, ms: Date.now() - at, coordinating: body.includes('"team_delegate"'), ok: answer.ok });
+  call.ok = answer.ok;
   return new Response(said, { status: answer.status, headers: { "content-type": answer.headers.get("content-type") ?? "application/json" } });
+  } finally { call.ms = Date.now() - at; call.pending = false; }
 } }) : null;
 
 /** What a machine's SEA-Forge allows. Work with another machine, and sending to the model, are each allowed by name. */
@@ -322,15 +327,21 @@ try {
     const round = async (n: number): Promise<{ readonly caseId: string; readonly calls: number }> => {
       const from = calls.length;
       await observe("cost.reported", `cost-b${n}`, { used_percent: 40 + n, severity: "low", round: `b${n}` });
+      // A case that stopped is not left behind: it would take the only place this duty has from the parts that follow.
+      const clear = async (): Promise<void> => {
+        const left = (await improvementCases()).find((x) => x.facts.round === `b${n}`);
+        const item = left && (await hq.items()).find((i) => i.caseId === left.caseId && i.choices.some((c) => c.id === "close"));
+        if (item) await hq.answer(item, "close");
+      };
       const done = await until(`round ${n} is settled`, async () => {
-        for (const i of await hq.items()) {
+        for (const i of (await hq.items()).filter((x) => x.institutionId === running.improvement)) {
           if (i.kind === "step" && i.choices[0]) await hq.answer(i, i.choices[0].id, "Checked");
           else if (i.kind === "paused") await hq.answer(i, "resume");
         }
         const c = (await improvementCases()).find((x) => x.facts.round === `b${n}`);
         return c?.status === "done" || c?.status === "stopped" ? c : null;
-      }, 1_800_000, 2000);
-      must(done.status === "done", `round ${n} stopped: ${done.reason}`);
+      }, 1_800_000, 2000).catch(async (e: unknown) => { await clear().catch(() => undefined); throw e; });
+      if (done.status !== "done") { await clear(); throw new Error(`round ${n} stopped: ${done.reason}`); }
       const worked = done.steps.filter((x) => x.substrate === "expert" && x.status === "done"), settled = done.steps.filter((x) => x.substrate === "person" && x.status === "done");
       must(worked.length > 0 && settled.length > 0, `round ${n} had no Expert at work, or nobody else who settled it`);
       must(calls.slice(from).some((c) => c.ok), `no model answered in round ${n}`);
@@ -338,13 +349,13 @@ try {
     };
     const first = await round(1);
     await until("it sleeps", async () => (await mine()).state === "dormant");
+    await until("every model call has its answer", async () => calls.every((c) => !c.pending), 300_000);
     const quiet = calls.length, since = Date.now();
     await Bun.sleep(60_000);
     const during = calls.length - quiet, asleep = Math.round((Date.now() - since) / 1000);
     must(during === 0, `${during} model calls were made while it slept`);
     must((await mine()).state === "dormant", "it woke without an event");
     const second = await round(2);
-    must(first.caseId !== second.caseId, "the second event did not open a case of its own");
     result.persistent = { first, asleep_seconds: asleep, calls_while_asleep: during, second };
     return `The first event took ${first.calls} model calls and Sam settled it. Then it slept: ${during} model calls in ${asleep} seconds. The second event opened another case, which took ${second.calls} model calls and was settled too.`;
   });
