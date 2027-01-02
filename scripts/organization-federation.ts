@@ -23,7 +23,7 @@ import { resolveDomainforgeBin } from "../src/adapters/domainforge-cli.ts";
 import { horizonDocument, writeConfig } from "../test/support/config.ts";
 import { binary } from "../test/support/desk-browser.ts";
 import { buildDesk } from "./build-desk.ts";
-import { JOURNEY_C, caseTold, inFacts, measuredChange, raisedByTheOther, everWorked, OPERATIONS_NEEDS, stillMissing } from "./organization-journeys.ts";
+import { JOURNEY_C, caseTold, inFacts, measuredChange, oneDecision, everWorked, OPERATIONS_NEEDS, stillMissing, type Matter } from "./organization-journeys.ts";
 
 const option = (name: string): string | undefined => { const n = process.argv.indexOf(`--${name}`); return n < 0 ? undefined : process.argv[n + 1]; };
 const [checkout] = process.argv.slice(2);
@@ -522,20 +522,43 @@ try {
       const { product, improvement } = JOURNEY_C;
       const standing = (name: "product" | "improvement", owner: string, serves: Any) =>
         duty(name, JOURNEY_C[name].title, serves, owner, JOURNEY_C[name].direction, heard(JOURNEY_C[name].event), ["What was found is written down", "What else it touches is said"], { open: 1, perDay: 6, tokens: 4_000_000 }, [], true, true); // each team already has a duty for the same measure; Sam says both should go on
-      const everything = async (): Promise<{ id: string; by?: { institution?: string }; institutionId?: string }[]> => [...(((await hq.go("change.list")) as Any).changes ?? []), ...(await hq.items()).filter((i) => i.kind === "conflict")];
-      const before = (await everything()).map((r) => r.id);
+      const openMatters = async () => ((await hq.go("organization.overview", {})) as { conflicts: Matter[] }).conflicts;
+      const before = [...(await hq.items()).map((i) => i.id), ...(await openMatters()).map((m) => m.id)];
       const started: [string, string][] = [];
       try {
         started.push(["product", await standing("product", "ProductSteward", measureOf("product"))]);
         // Improvement already looks after its measure, so this one serves a step of its own.
         started.push(["improvement", await standing("improvement", "Founder", { kind: "step", name: org.improvement!.approved!.institution.interactions[0]!.id })]);
         // Improvement asks operations to look first, and operations does not look without what was measured.
-        await observe(product.event, "slow-1", { ...product.measured, note: product.note });
-        await observe(improvement.event, "grew-1", { ...improvement.measured, note: improvement.note });
-        const teams = { product: { id: running.product!, title: org.product!.title }, improvement: { id: running.improvement!, title: org.improvement!.title } };
-        const found = await until("one team raises the other's matter", async () => raisedByTheOther(await everything(), before, teams), 1_800_000, 5000);
-        result.found_together = found;
-        return `Raised without being told: ${JSON.stringify(found).slice(0, 600)}`;
+        // Each hears of the other's matter with its next piece of work, as in any week: what is measured is measured again, and Sam
+        // releases what is finished. Neither is told anything new.
+        let rounds = 0;
+        const found = await until("the two teams bring Sam one decision", async () => {
+          const items = await hq.items(), work = { product: await workOf(org.product!.id), improvement: await workOf(org.improvement!.id) };
+          const dutiesOf = (n: "product" | "improvement") => (work[n].duties ?? []).filter((d) => d.institutionId === running[n] && d.status === "active");
+          const side = (n: "product" | "improvement") => ({ team: running[n]!, duties: dutiesOf(n).map((d) => d.mandateId) });
+          let decision: AttentionItem | undefined;
+          try { decision = oneDecision(items, before, [side("product"), side("improvement")], await openMatters()); } catch (several) { return several as Error; }
+          for (const i of items) {
+            if (before.includes(i.id) || ![running.product, running.improvement].includes(i.institutionId)) continue;
+            const say = i.kind === "stopped" ? "close" : i.kind === "paused" ? "resume" : i.kind === "step" ? ["done", "holds"].find((c) => i.choices.some((x) => x.id === c)) : undefined;
+            if (say) await hq.answer(i, say, "Read and released");
+          }
+          const idle = (["product", "improvement"] as const).every((n) => dutiesOf(n).find((d) => d.terms.title === JOURNEY_C[n].title)?.state === "dormant");
+          // Work still under way could bring a second question, so the answer is read when both are at rest.
+          if (idle && decision) return decision;
+          if (idle && rounds < 5) {
+            rounds++;
+            await observe(product.event, `slow-${rounds}`, { ...product.measured, note: product.note });
+            await observe(improvement.event, `grew-${rounds}`, { ...improvement.measured, note: improvement.note });
+          }
+          return null;
+        }, 3_000_000, 5000);
+        if (found instanceof Error) throw found;
+        // Whatever one team brought up by itself is no part of the decision, and is shown to whoever reads the record.
+        const matters = (await openMatters()).filter((m) => !before.includes(m.id));
+        result.found_together = { rounds, decision: found, matters };
+        return `After ${rounds} rounds of work, and without being told, they brought Sam one decision: ${found.asks} ${found.because.slice(0, 500)}`;
       } finally {
         // Ended, so that the four responsibilities of G are not refused as looking after the same thing.
         for (const [name, id] of started) await taken(post("/work", { op: "manage_duty", id: org[name]!.id, institution: running[name], duty: id, action: "end" }), `end ${name}`);

@@ -1,6 +1,6 @@
 /** The pass conditions of the live journeys in scripts/organization-federation.ts. These test the judges, never a model. */
 import { describe, expect, test } from "bun:test";
-import { JOURNEY_C, OPERATIONS_NEEDS, caseTold, everWorked, inFacts, measuredChange, raisedByTheOther, stillMissing, type TeamAtWork } from "../scripts/organization-journeys.ts";
+import { JOURNEY_C, OPERATIONS_NEEDS, caseTold, everWorked, inFacts, measuredChange, oneDecision, stillMissing, type TeamAtWork } from "../scripts/organization-journeys.ts";
 
 const drawn = (branch: string, verdict: "better" | "not better") => ({ branch, verdict });
 
@@ -55,23 +55,30 @@ describe("JRN-C: a dependency nobody told the teams about", () => {
     expect(`${product.title} ${product.direction} ${product.note}`).not.toMatch(/record|entr(y|ies)|written|improvement/i);
     expect(`${improvement.title} ${improvement.direction} ${improvement.note}`).not.toMatch(/page|slow|quick|open(s|ing)?\b|product/i);
   });
-  test("it counts only when one team raises something new that names the other", () => {
-    const teams = { product: { id: "i-p", title: "GodSpeed AI product" }, improvement: { id: "i-i", title: "GodSpeed AI improvement" } };
-    const raised = { id: "c-2", by: { institution: "i-p" }, why: "This meets the work of i-i" };
-    expect(raisedByTheOther([raised], [], teams)).toEqual(raised);
-    expect(raisedByTheOther([raised], ["c-2"], teams)).toBeUndefined();
-    expect(raisedByTheOther([{ id: "c-3", institutionId: "i-i", title: "GodSpeed AI product writes it" }], [], teams)).toBeDefined();
-    expect(raisedByTheOther([{ id: "c-4", by: { institution: "i-p" }, why: "only my own matter, i-p" }], [], teams)).toBeUndefined();
-    expect(raisedByTheOther([{ id: "c-5", by: { institution: "i-x" }, why: "i-p i-i" }], [], teams)).toBeUndefined();
+  const sides = [{ team: "P", duties: ["p1"] }, { team: "I", duties: ["i1", "i2"] }] as const;
+  const ask = (id: string, kind = "conflict") => ({ id: `conflict:${id}`, kind, choices: [{ id: "first", label: "", then: "" }, { id: "after", label: "", then: "" }, { id: "both", label: "Both go on", then: "" }] }) as never;
+  const matter = (id: string, between: string[], by: string[]) => ({ id, between: between.map((x) => ({ id: x })), talk: by.map((x) => ({ by: x })) });
+  const real = ask("c1"), talked = matter("c1", ["i2", "p1"], ["i2", "p1"]);
+  test("it counts only when the two have brought a person one new decision between them", () => {
+    expect(oneDecision([real], [], sides, [talked])).toBe(real);
+    expect(oneDecision([real], [], sides, [matter("c1", ["p1", "i1"], ["p1", "i1"])])).toBe(real);
+    expect(oneDecision([real], ["c1"], sides, [talked])).toBeUndefined();
+    expect(oneDecision([], [], sides, [talked])).toBeUndefined(); // They still talk.
+    expect(oneDecision([ask("c1", "change")], [], sides, [talked])).toBeUndefined();
+    expect(oneDecision([real], [], sides, [])).toBeUndefined();
+    expect(oneDecision([real], [], sides, [matter("c1", ["i1", "i2"], ["i1", "i2"])])).toBeUndefined();
+    expect(oneDecision([real], [], sides, [matter("c1", ["p1", "other"], ["p1", "other"])])).toBeUndefined();
+    expect(oneDecision([{ id: "conflict:c1", kind: "conflict", choices: [{ id: "accept", label: "It is all right", then: "" }] } as never], [], sides, [talked])).toBeUndefined();
   });
-});
-
-test("a team's own longer id does not count as naming the other", () => {
-  const teams = { product: { id: "inst-ab", title: "Product" }, improvement: { id: "inst-abc", title: "Improvement" } };
-  const own = { id: "m1", institutionId: "inst-abc", text: "ours" };
-  expect(raisedByTheOther([own], [], teams)).toBeUndefined();
-  const named = { id: "m2", institutionId: "inst-abc", text: "ask inst-ab" };
-  expect(raisedByTheOther([own, named], [], teams)).toBe(named);
+  test("one team alone does not make it, however often it says so", () => {
+    for (const by of [[], ["p1"], ["p1", "p1", "p1", "p1"], ["p1", "i2"]]) expect(oneDecision([real], [], sides, [matter("c1", ["p1", "i1"], by)])).toBeUndefined();
+  });
+  test("a second open matter between the same teams is not one decision, asked already or not, and whoever it names", () => {
+    for (const between of [["i1", "p1"], ["i1", "P"], ["I", "p1"], ["I", "P"]]) expect(() => oneDecision([real], [], sides, [talked, matter("c2", between, ["i1"])])).toThrow("2 matters");
+    // One that was there before, or that only one of the two is in, is another question.
+    expect(oneDecision([real], ["c2"], sides, [talked, matter("c2", ["i1", "p1"], ["i1"])])).toBe(real);
+    expect(oneDecision([real], [], sides, [talked, matter("c2", ["i1"], ["i1"])])).toBe(real);
+  });
 });
 
 test("a model's proposal that was measured and did not pass is not the change that is adopted", () => {
