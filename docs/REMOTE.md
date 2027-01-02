@@ -42,7 +42,7 @@ To allow it, add this rule to the policy of the SEA-Forge that governs Horizon, 
     resources: ["horizon:desk"]
 ```
 
-- It needs a SEA-Forge that knows `device_enrollment`. An older one refuses the whole policy file, and with it every decision, so update SEA-Forge first.
+- It needs SEA-Forge 0.15.0 or later. An older one refuses the whole policy file, and with it every decision, so update SEA-Forge first.
 - A rule that allows all capabilities does not allow a phone. `subjects` and `resources` cannot be left out.
 - Take the rule out again to refuse new phones. A phone that is already enrolled stays until you remove it.
 

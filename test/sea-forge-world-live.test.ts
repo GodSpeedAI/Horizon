@@ -17,8 +17,11 @@ test.skipIf(!BIN)("the released SEA-Forge decides about Horizon's world, and the
   expect(await ask("horizon.no")).toMatchObject({ disposition: "deny" });
 }, 60_000);
 
-test("the guide installs the SEA-Forge that CI tests with", () => {
+test("the guides install the SEA-Forge that CI tests with", () => {
   const version = readFileSync(".github/workflows/ci.yml", "utf8").match(/SEA_FORGE_VERSION: "([\d.]+)"/)?.[1];
   expect(version).toBeDefined();
-  expect(new Set([...readFileSync("docs/IGNITION.md", "utf8").matchAll(/(?:sea-forge-|sea-forge |download v|[Ii]nstall (?:SEA-Forge )?v?)(\d+\.\d+\.\d+)/g)].map((m) => m[1]))).toEqual(new Set([version]));
+  for (const guide of ["docs/IGNITION.md", "docs/gateway-runbook.md"]) {
+    const named = [...readFileSync(guide, "utf8").matchAll(/(?:sea-forge-|sea-forge |download v|installed server is |SEA-Forge server |[Ii]nstall (?:SEA-Forge )?v?)(\d+\.\d+\.\d+)/g)].map((m) => m[1]);
+    expect({ guide, named: [...new Set(named)] }).toEqual({ guide, named: [version!] });
+  }
 });

@@ -77,17 +77,17 @@ Choose GitHub.com and HTTPS, then follow the prompts.
 
 ## Step 4. Install SEA-Forge (the authority)
 
-Install SEA-Forge 0.14.4, which this Horizon is tested with. 0.14.3 works too; with 0.14.2 or older every decision is refused, because the two would give Horizon's world different names. One older than 0.9.0 also ignores which version of a case you were looking at, so it could mark a step done on a case that changed after you looked.
+Install SEA-Forge 0.15.0, which this Horizon is tested with. 0.14.3 and 0.14.4 work too, but cannot let you add a phone; with 0.14.2 or older every decision is refused, because the two would give Horizon's world different names. One older than 0.9.0 also ignores which version of a case you were looking at, so it could mark a step done on a case that changed after you looked.
 
 Download the release and its checksums into an empty directory, verify them, and install both binaries:
 
 ```bash
 mkdir -p ~/.local/bin /tmp/sea-forge-release && cd /tmp/sea-forge-release
-gh release download v0.14.4 --repo GodSpeedAI/SEA-Forge \
+gh release download v0.15.0 --repo GodSpeedAI/SEA-Forge \
   -p 'sea-forge-*-x86_64-unknown-linux-gnu.tar.gz' -p SHA256SUMS
 sha256sum --ignore-missing -c SHA256SUMS
-tar -xzf sea-forge-0.14.4-x86_64-unknown-linux-gnu.tar.gz
-install -m 755 sea-forge-0.14.4-x86_64-unknown-linux-gnu/sea-forge* ~/.local/bin/
+tar -xzf sea-forge-0.15.0-x86_64-unknown-linux-gnu.tar.gz
+install -m 755 sea-forge-0.15.0-x86_64-unknown-linux-gnu/sea-forge* ~/.local/bin/
 cd ~
 ```
 
@@ -97,7 +97,7 @@ The release also carries a signed build provenance attestation. Verify it with `
 
 ```bash
 (cd /tmp/sea-forge-release && sha256sum --ignore-missing -c SHA256SUMS)   # ...tar.gz: OK
-sea-forge --version                              # sea-forge 0.14.4
+sea-forge --version                              # sea-forge 0.15.0
 command -v sea-forge-server                      # ~/.local/bin/sea-forge-server
 ```
 

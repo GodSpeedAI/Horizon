@@ -31,8 +31,8 @@ env:
   # The released Cognate-Workbench the joint tests (HUM-1, HUM-7) run against (0.7.1). Move it to record a newer revision.
   WORKBENCH_REF: 6a06da0dd91220ec2791797d6af0958fdca43572
   # The SEA-Forge that docs/IGNITION.md installs. Horizon has to work with the released one, not only with its interface.
-  SEA_FORGE_VERSION: "0.14.4"
-  SEA_FORGE_SHA256: 84952373d8801c16e5e3cf2ea9046ae9ef5d2a6098e38d77653f588f82fe5cf7
+  SEA_FORGE_VERSION: "0.15.0"
+  SEA_FORGE_SHA256: cd3fa4468f891937ee40040599b0afa8a73e4b11a41487ce7973ee099ed9d552
 
 jobs:
   changes:
@@ -263,7 +263,7 @@ jobs:
         env:
           COGNATE_WORKBENCH_DIR: ${{ github.workspace }}/../workbench-pin
         run: >-
-          bun test --timeout 300000 test/hum1-needs-you-live.test.ts test/joint-mandate-store.test.ts test/twin4-whatif-live.test.ts test/sea-forge-world-live.test.ts
+          bun test --timeout 300000 test/hum1-needs-you-live.test.ts test/joint-mandate-store.test.ts test/twin4-whatif-live.test.ts test/sea-forge-world-live.test.ts test/sea-forge-enrolment-live.test.ts
           --reporter=junit --reporter-outfile="$RUNNER_TEMP/junit-joint.xml"
 
       - name: Write pass lines, and require that nothing was skipped
@@ -273,7 +273,7 @@ jobs:
           just evidence-lines "$RUNNER_TEMP/evidence" "$RUNNER_TEMP/junit-joint.xml"
           echo "# Cognate-Workbench ${WORKBENCH_REF}" >> "$RUNNER_TEMP/evidence/tests.txt"
           cat "$RUNNER_TEMP/evidence/tests.txt"
-          [ "$(grep -c '^(pass) ' "$RUNNER_TEMP/evidence/tests.txt")" -ge 5 ]
+          [ "$(grep -c '^(pass) ' "$RUNNER_TEMP/evidence/tests.txt")" -ge 10 ]
           ! grep -E '^\((skip|todo|fail)\)' "$RUNNER_TEMP/evidence/tests.txt"
 
       - name: Upload joint evidence
