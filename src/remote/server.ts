@@ -842,7 +842,7 @@ export class RemoteController {
         });
         if (requested === "remote_off") return refusal(409, "remote_off", "Remote control is off on the desktop.");
         if (typeof requested === "object" && !requested.ok) {
-          console.error(`REMOTE: phone not enrolled: ${requested.reason}`);
+          console.error(`REMOTE: phone not enrolled (actor:${this.deps.tenant}/${this.deps.operator}): ${requested.reason}`);
           return refusal(503, "authority_unavailable", requested.message);
         }
         if (requested === "no_controller") {

@@ -7,6 +7,7 @@
 import type { HorizonApplication } from "../../src/app.ts";
 import { addDevice, listDevices, updateDevice, type RemoteDevice } from "../../src/capabilities/remote-records.ts";
 import { b64url, newChallenge, verifyRegistration } from "@godspeedai/cognate-identity";
+import type { EnrollmentAuthority } from "../../src/remote/enrollment.ts";
 import type { SoftwareAuthenticator } from "./remote-authenticator.ts";
 
 interface Internals {
@@ -16,11 +17,12 @@ interface Internals {
     readonly identityTenant: string;
     readonly tenant: string;
     readonly operator: string;
+    readonly enrollment: EnrollmentAuthority;
   };
   readonly pairing: { readonly generation: number };
 }
 
-const internals = (app: HorizonApplication): Internals => app.remote as unknown as Internals;
+export const internals = (app: HorizonApplication): Internals => app.remote as unknown as Internals;
 
 /** Seeds the first active controller: a verified registration made by the authenticator, enrolled as the desk's controller. */
 export async function seedController(app: HorizonApplication, authenticator: SoftwareAuthenticator, label = "seed phone"): Promise<RemoteDevice> {

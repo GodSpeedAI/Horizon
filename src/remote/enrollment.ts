@@ -147,7 +147,7 @@ export class EnrollmentAuthority {
       const reason = decided.decision !== "approved" ? decided.reason : "the P3 authority answered too late";
       await abandon(this.store, opened.pending_id, new Date(this.clock()), reason);
       // The phone is not enrolled yet, so it is not told what the policy or the desktop's files say.
-      const message = decided.decision === "approved" ? "The answer came too late. Scan the QR code again." : "This phone was not allowed. The desktop says why.";
+      const message = decided.decision === "approved" ? "The answer came too late. Scan the QR code again." : "This phone was not allowed. Horizon's log on the computer says why.";
       return { ok: false, code: "authority_unavailable", message, reason };
     }
     await this.store.commit({

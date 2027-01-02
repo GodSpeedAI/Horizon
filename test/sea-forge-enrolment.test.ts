@@ -40,7 +40,7 @@ describe("nothing is held without it", () => {
   };
   const answering = (requestDecision: (e: AuthorityRequestEnvelope) => Promise<GovernanceDecision>) => seaForgeEnrolment({ requestDecision }, "w");
   test("a yes holds the request and keeps the decision", async () => expect(await ask(answering(async () => YES))).toMatchObject({ outcome: { ok: true }, held: 1, decided: 1 }));
-  test("a no, an error and silence hold nothing", async () => {
+  test("a no and an error hold nothing", async () => {
     for (const p3 of [answering(async () => ({ ...YES, disposition: "deny" })), answering(async () => { throw new Error("gone"); })]) expect(await ask(p3)).toMatchObject({ outcome: { ok: false, code: "authority_unavailable" }, held: 0, decided: 0 });
   });
   test("a yes that comes after the request ended holds nothing", async () => {

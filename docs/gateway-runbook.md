@@ -47,7 +47,7 @@ Nothing runs privileged commands by itself. The only privileged step is the `sud
 | Item | Value |
 | --- | --- |
 | SEA-Forge server 0.15.0 (from the release archive, see `docs/IGNITION.md` step 4) | `$SEA_FORGE_BIN` |
-| SEA-Forge sha256 | `dd8631f52214f66a44ee06d6c2dc266d07ded218d874fee8a362bbf0e831b14d` |
+| SEA-Forge sha256 | `bd79561c8d77c857b51a7426359c0682fd9fa96fcba742ac03b7fd29717e0789` |
 | Bun binary (used as `~/.local/bin/bun`, resolves to the nub path) | `$BUN` |
 | Bun sha256 (Bun 1.4.0) | `33d56b070be6a9e3da0ab013038b43d1645d0534ca811ecdba4472599117eb4b` |
 | SEA-Forge CLI 0.6.0 (provides `receipt-relay`) | `$RELAY` |
@@ -104,7 +104,7 @@ export RELAY="<path to the checksum-verified sea-forge 0.15.0 CLI>"
    sudo scripts/install-sea-forge-gateway.sh --authorize-privileged \
      --stage "$STAGE" \
      --binary "$SEA_FORGE_BIN" \
-     --sha256 dd8631f52214f66a44ee06d6c2dc266d07ded218d874fee8a362bbf0e831b14d \
+     --sha256 bd79561c8d77c857b51a7426359c0682fd9fa96fcba742ac03b7fd29717e0789 \
      --replace-binary \
      --bun "$BUN" \
      --bun-sha256 33d56b070be6a9e3da0ab013038b43d1645d0534ca811ecdba4472599117eb4b \

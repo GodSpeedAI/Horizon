@@ -273,7 +273,7 @@ jobs:
           just evidence-lines "$RUNNER_TEMP/evidence" "$RUNNER_TEMP/junit-joint.xml"
           echo "# Cognate-Workbench ${WORKBENCH_REF}" >> "$RUNNER_TEMP/evidence/tests.txt"
           cat "$RUNNER_TEMP/evidence/tests.txt"
-          [ "$(grep -c '^(pass) ' "$RUNNER_TEMP/evidence/tests.txt")" -ge 10 ]
+          [ "$(grep -c '^(pass) ' "$RUNNER_TEMP/evidence/tests.txt")" -ge 12 ]
           ! grep -E '^\((skip|todo|fail)\)' "$RUNNER_TEMP/evidence/tests.txt"
 
       - name: Upload joint evidence
