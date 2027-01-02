@@ -266,6 +266,11 @@ describe.skipIf(binary === null)("the organization in the browser", () => {
       // 2. An answer to something that changed meanwhile is not given.
       await nav(page, "decide").click(); await page.locator('.decision-card [data-choice="accept"]').first().click(); await page.locator(".preview").waitFor(); d.bench.changed = true; await page.locator("[data-confirm]").click();
       await page.getByText(/has changed|changed since/i).first().waitFor(); expect(d.bench.answered).toEqual([]); d.bench.changed = false;
+      // Not being able to ask is not "no longer waiting": it says so, gives nothing, and the same decision can be given after.
+      await page.reload(); await nav(page, "decide").click(); await page.locator('.decision-card [data-choice="accept"]').first().click(); await page.locator(".preview").waitFor(); d.bench.lost = true;
+      const replied = page.waitForResponse((r) => r.url().endsWith("/desk/decide")); await page.locator("[data-confirm]").click(); const answer = await replied;
+      expect([answer.status(), (await answer.json()).message]).toEqual([503, "Your organization did not answer just now, so nothing was done. The decision is still yours: try again in a moment."]);
+      await page.getByText("could not be asked, so something may be waiting for you").first().waitFor(); expect(await page.getByText("no longer waiting").count()).toBe(0); expect(d.bench.answered).toEqual([]); d.bench.lost = false;
       // 3. Work that stopped: the way on is in the one place for decisions, and the way there leads from the work and back.
       await page.reload(); await nav(page, "decide").click(); const stopped = page.locator(".decision-card", { hasText: "Work that stopped" }).first(); await stopped.locator("[data-to-work]").click(); await page.locator(".org-case[open]").waitFor(); expect(await page.locator(".org-yours").first().textContent()).toContain("This stopped. It can be tried again or left."); await page.getByRole("button", { name: "Back to Needs You" }).click(); await stopped.waitFor();
       await stopped.locator('[data-choice="accept"]').click(); await page.locator("[data-confirm]").click(); await page.waitForFunction(() => document.querySelector("[data-decide-note]") !== null); expect(d.bench.answered.length).toBe(1);

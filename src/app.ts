@@ -3019,6 +3019,8 @@ export async function createApplication(
     const now = clock();
     const state = looked ?? (await decideState(await recentMoves()));
     const card = state.cards.find((candidate) => candidate.id === cardId);
+    // Not being able to ask is not an answer: the matter may well be waiting still.
+    if (card === undefined && state.unasked && cardId.startsWith("organization:")) return fail(503, "unavailable", "Your organization did not answer just now, so nothing was done. The decision is still yours: try again in a moment.");
     if (card === undefined) return fail(404, "gone", "That decision is no longer waiting. It may have been answered somewhere else. Nothing was done.");
     if (option !== null && !card.preview.more?.some((m) => m.id === option)) return fail(400, "unreadable", "That is not one of the choices. Nothing was done.");
     // The route is a dispatcher: the server resolves what kind of card this is, and the catalog
