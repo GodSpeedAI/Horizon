@@ -126,34 +126,31 @@ describe.skipIf(binary === null)("a case arrangement in the browser", () => {
         // Reload and restart: the same arrangement and, in this browser, the same scroll position.
         await page.locator(".board-area").evaluate((el) => { el.scrollTop = 45; });
         await Bun.sleep(100);
-        // The board is short at first, as it is when a style comes late: it can go 9 down, not 45. It grows when the test says so.
+        // The notes are short at first, as they are when a style comes late: on their own they let the board go 9 down, not 45.
         await page.addInitScript(() => {
           const short = new CSSStyleSheet();
-          short.replaceSync(".board-area { height:300px !important; flex:none !important } .board-area > * { box-sizing:border-box; margin:0 !important; max-height:309px; overflow:hidden }");
+          short.replaceSync(".board-area { height:300px !important; flex:none !important } .board-area > :not(.board-room) { box-sizing:border-box; margin:0 !important; max-height:309px; overflow:hidden }");
           document.adoptedStyleSheets = [short];
         });
         const at = (): Promise<number> => page.locator(".board-area").evaluate((el) => el.scrollTop);
         const saved = (): Promise<number> => page.evaluate(() => JSON.parse(localStorage.getItem("horizon.desk.board")!).scroll);
-        const grow = (): Promise<void> => page.evaluate(() => { document.adoptedStyleSheets = []; });
+        const grow = async (): Promise<void> => { await page.evaluate(() => { document.adoptedStyleSheets = []; }); await Bun.sleep(3_500); }; // longer than the board takes to read itself again
         const comeBack = async (): Promise<void> => {
           await page.reload();
           await item("Alpha").waitFor({ timeout: 15_000 });
-          await Bun.sleep(200);
-          expect(await at()).toBeGreaterThan(0);
-          expect(await at()).toBeLessThan(45);
+          await page.waitForFunction(() => document.querySelector(".board-area")!.scrollTop === 45, undefined, { timeout: 5_000 });
           expect(await saved()).toBe(45);
         };
         await comeBack();
         expect(await shown(page)).toEqual(expected);
         await grow();
-        await page.waitForFunction(() => document.querySelector(".board-area")!.scrollTop === 45, undefined, { timeout: 5_000 });
-        expect(await saved()).toBe(45);
-        // Whoever moves the board meanwhile stays where they went, also with a scrollbar, which tells the page nothing but "scrolled".
+        expect([await at(), await saved()]).toEqual([45, 45]);
+        // Who goes elsewhere meanwhile stays there, however they went, and no empty room is left behind.
         await comeBack();
         await page.locator(".board-area").evaluate((el) => { el.scrollTop = 3; });
-        await Bun.sleep(100);
+        await Bun.sleep(200);
+        expect(await page.locator(".board-area").evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(9);
         await grow();
-        await Bun.sleep(3_500); // longer than the board takes to read itself again
         expect([await at(), await saved()]).toEqual([3, 3]);
         await page.close();
         await desk.stop();

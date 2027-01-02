@@ -61,8 +61,8 @@ export function CaseBoard({ caseRef, io, details, onDetails, onLeave, connection
   const [linking, link] = useState<{ readonly first: string; readonly second: string | null } | null>(null);
   const [gone, setGone] = useState<string | null>(null);
   const area = useRef<HTMLDivElement>(null);
-  /** The place to go back to, and how far the board could go so far. It can be too short at first. Ends when it is reached or the person does anything. */
-  const returning = useRef<{ readonly to: number; at: number | null } | null>(null);
+  /** Empty room under the notes, so the place to go back to can be reached although the notes are not all laid out yet. */
+  const room = useRef<HTMLDivElement>(null), reserved = useRef(0);
   const focusAfter = useRef<string | null>(null);
   const dragging = useRef<{ readonly id: string; readonly x: number; readonly y: number; readonly pointer: number; moved: boolean } | null>(null);
   // What later events need to see as it is now.
@@ -123,59 +123,29 @@ export function CaseBoard({ caseRef, io, details, onDetails, onLeave, connection
     };
   }, [load]);
 
+  const reserve = (place: number): void => {
+    reserved.current = place;
+    if (room.current) room.current.style.height = place > 0 ? `calc(100% + ${place}px)` : "0";
+  };
   // Where the person was, once, when their own board has come. Another person's place is not theirs.
   useLayoutEffect(() => {
     if (board === null || live.current.restored) return;
     live.current.restored = true;
     const kept = lastPlace();
     if (kept !== null && kept.owner === board.owner && kept.case_ref === caseRef) {
-      returning.current = { to: kept.scroll, at: null };
+      reserve(kept.scroll);
+      if (area.current) area.current.scrollTop = kept.scroll;
       select(kept.selected);
     } else keepPlace({ owner: board.owner, case_ref: caseRef, scroll: 0, selected: null });
   }, [board, caseRef]);
   const remember = (chosen: string | null): void => {
     if (board !== null) keepPlace({ owner: board.owner, case_ref: caseRef, scroll: area.current?.scrollTop ?? 0, selected: chosen });
   };
-  /** The place is the person's now: where the board is, is where they are. */
-  const stay = (): void => {
-    if (returning.current === null) return;
-    returning.current = null;
-    remember(selected);
-  };
-  /** Somebody else than this code moved the board. Only the browser moves it up to its end, when it gets shorter. */
-  const wentElsewhere = (el: HTMLDivElement): boolean => {
-    const at = returning.current?.at ?? null;
-    return at !== null && Math.abs(el.scrollTop - at) >= 1 && !(el.scrollTop < at && el.scrollHeight - el.clientHeight - el.scrollTop < 1);
-  };
-  const goBack = (): void => {
-    const el = area.current, back = returning.current;
-    if (el === null || back === null) return;
-    if (wentElsewhere(el)) return stay();
-    el.scrollTop = back.to;
-    back.at = el.scrollTop;
-    if (Math.abs(el.scrollTop - back.to) < 1) returning.current = null;
-  };
-  const latest = useRef({ goBack, stay });
-  latest.current = { goBack, stay };
-  useLayoutEffect(goBack);
-  const here = board !== null;
-  useEffect(() => {
-    const el = area.current;
-    if (!here || el === null || returning.current === null) return;
-    const acts = ["pointerdown", "wheel", "keydown", "touchstart"] as const;
-    const end = (): void => {
-      grown.disconnect();
-      for (const act of acts) window.removeEventListener(act, acted, true);
-    };
-    const grown = new ResizeObserver(() => { latest.current.goBack(); if (returning.current === null) end(); });
-    const acted = (): void => { latest.current.stay(); end(); };
-    for (const one of [el, ...el.children]) grown.observe(one);
-    for (const act of acts) window.addEventListener(act, acted, { capture: true, passive: true });
-    return end;
-  }, [here]);
+  /** The room only gets less, as the board goes up. Nothing has to know who moved it. */
   const scrolled = (): void => {
-    if (returning.current === null) remember(selected);
-    else if (area.current !== null && wentElsewhere(area.current)) stay();
+    const at = area.current?.scrollTop ?? 0;
+    if (at < reserved.current) reserve(at);
+    remember(selected);
   };
   const choose = (id: string): void => {
     select(id);
@@ -412,6 +382,7 @@ export function CaseBoard({ caseRef, io, details, onDetails, onLeave, connection
         </section>
       ) : null}
       <div className="board-area" ref={area} onScroll={scrolled}>
+        <div className="board-room" ref={room} aria-hidden="true" />
         {board.waiting.length > 0 ? (
           <section className="board-waiting" aria-label="Notes on this case, not placed">
             <h2>Not placed</h2>
