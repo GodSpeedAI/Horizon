@@ -322,9 +322,9 @@ export async function changeWork(ports: OrganizationPorts, access: Access, input
     if (holders.some((h) => h.substrate === "institution" && ((body.op === "rebind" && h.participant === body.institution) || !teams.some((t) => t.id === h.participant)))) throw new NoteRefused(access.kind === "ready" ? "Choose another of your running teams. Nothing was changed." : access.words);
   }
   if (body.op === "propose") {
-    // The model goes along, and Workbench works out for itself which one it is. It refuses what was not made from it.
-    const made = (await call(access, "institution.propose", { title: approved.title, manifest: approved.institution, model: { file: MODEL_FILE, text: approved.sea }, bindings: holders }, true)) as { readonly worldRef?: unknown } | undefined;
-    if (made?.worldRef !== approved.institution.world_ref) throw new NoteRefused("Workbench and this desk do not mean the same model. Do not put this team to work; approve the organization again.");
+    // The model goes along, and Workbench works out for itself which one it is. It refuses a manifest that names another.
+    const made = (await call(access, "institution.propose", { title: approved.title, manifest: approved.institution, model: { file: MODEL_FILE, text: approved.sea }, bindings: holders }, true)) as { readonly worldRef?: unknown; readonly modelRead?: unknown } | undefined;
+    if (made?.modelRead !== true || made.worldRef !== approved.institution.world_ref) throw new NoteRefused("Workbench did not read the model of this organization itself, so the two may not mean the same. Update Workbench, then propose the team again. It is not at work.");
     return { work: await readWork(ports, access, body.id) };
   }
   // An institution made from another organization is not this desk's to touch, whatever name is sent.
