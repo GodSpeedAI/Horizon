@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.2](https://github.com/GodSpeedAI/Horizon/compare/horizon-v0.11.1...horizon-v0.11.2) (2027-01-02)
+
+
+### Bug Fixes
+
+* **organization:** ask a team only for what it can do with what it has ([#198](https://github.com/GodSpeedAI/Horizon/issues/198)) ([6f801d5](https://github.com/GodSpeedAI/Horizon/commit/6f801d56a69ea402538a5347ceae23522158e62b))
+
 ## [0.11.1](https://github.com/GodSpeedAI/Horizon/compare/horizon-v0.11.0...horizon-v0.11.1) (2027-01-02)
 
 
