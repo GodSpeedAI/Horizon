@@ -412,7 +412,7 @@ try {
   must(found.plan && found.verdict === "better" && found.branch, `no better arrangement was found: ${found.words} (${found.verdict})`);
   const branch = ops.branches.find((b) => b.id === found.branch)!, held = found.evaluation!.held_out;
   await page.reload(); await page.locator(".desk").waitFor(); await page.locator('[data-view="organization"]').click();
-  await page.getByRole("button", { name: /GodSpeed AI operations/ }).first().click(); await page.getByRole("tab", { name: "Alternatives" }).click(); await page.locator(".org-tested").waitFor(); await picture("3-tested-improvement");
+  await page.locator("[data-team] > .org-open", { hasText: /^GodSpeed AI operations/ }).first().click(); await page.getByRole("tab", { name: "Alternatives" }).click(); await page.locator(".org-tested").waitFor(); await picture("3-tested-improvement");
   ops = org.operations = (await approving(() => post("", { id: ops.id, expected_rev: ops.rev, op: "adopt", branch: branch.id, world_ref: branch.institution.world_ref }), "adopt")).organization!;
   // The old working copy stops taking new work; the new one takes the responsibility over. Each start is approved again.
   const retired = running.operations!;
@@ -570,7 +570,7 @@ try {
     return `Four responsibilities were active and each worked a new case. ${state.waiting.length} matters wait for Sam. Outside authority: “${outside}”`;
   });
   }
-  await visit("organization"); await page.getByRole("button", { name: /GodSpeed AI operations/ }).first().click(); await page.getByRole("tab", { name: "At work" }).click(); await page.waitForTimeout(800); await picture("6-at-work");
+  await visit("organization"); await page.locator("[data-team] > .org-open", { hasText: /^GodSpeed AI operations/ }).first().click(); await page.getByRole("tab", { name: "At work" }).click(); await page.waitForTimeout(800); await picture("6-at-work");
 
   if (HOLD) {
     await lab.go("cell.withdraw", { id: guest });
