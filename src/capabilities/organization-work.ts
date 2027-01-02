@@ -47,9 +47,18 @@ export interface AttentionItem {
   /** Mandatory epistemic standing; legacy items without one default to "inferred" in readAttention (never "observed"). */ readonly standing: Standing;
   /** Others just like it, which one answer settles. */ readonly count?: number; /** The change it is about. Looked up by this desk. */ readonly proposal?: Change; /** Raw change payload returned directly by Workbench `institution.attention`. */ readonly proposed?: { readonly kind?: string | null }; /** The responsibilities that clash, the one that is asked about first. Looked up by this desk. */ readonly between?: readonly { readonly id: string; readonly title: string }[]; readonly alike?: readonly { readonly id: string; readonly caseId: string | null; readonly title: string; readonly digest: string }[];
 }
-export type Standing = "declared" | "observed" | "inferred" | "hypothetical" | "unknown";
-/** How Workbench says a fact is known. One it does not say, as an older one does not, is unknown: never taken as seen. */
-export const served = (raw: unknown): Standing => (raw === "declared" || raw === "observed" || raw === "inferred" || raw === "hypothetical" ? raw : "unknown");
+export type Standing = "declared" | "observed" | "inferred" | "hypothetical";
+/** How Workbench says a fact is known. One it does not say is only worked out here from what it sent: never taken as seen. */
+export const served = (raw: unknown): Standing => (raw === "declared" || raw === "observed" || raw === "inferred" || raw === "hypothetical" ? raw : "inferred");
+/**
+ * Only what happened can be settled. A case that is tried out or worked out never comes in as settled, nor is it counted, so
+ * nothing that shows a duty can call it that.
+ */
+export const asHappened = (d: Duty): Duty => {
+  const real = (e: Duty["episodes"][number]) => { const known = served(e.standing ?? d.standing); return known === "observed" || known === "declared"; };
+  const supposed = d.episodes.filter((e) => !real(e)), count = (status: string) => supposed.filter((e) => e.status === status).length, none = d.standing === "hypothetical";
+  return !supposed.length && !none ? d : { ...d, settled: none ? 0 : Math.max(0, d.settled - count("settled")), stopped: none ? 0 : Math.max(0, d.stopped - count("stopped")), episodes: d.episodes.map((e) => (real(e) ? e : { ...e, standing: served(e.standing ?? d.standing), status: "supposed" as const })) };
+};
 type Said = { readonly value: unknown; readonly because: string };
 /** What a team asks to be changed about how the work is set up. */
 export interface Change {
@@ -79,7 +88,7 @@ export interface Duty {
   readonly paused: { readonly why: string; readonly words: string; readonly at: string } | null;
   readonly wait: { readonly kind: "unset" | "too-little" | "contested" | "behind"; readonly resource: string; readonly amount: number } | null;
   readonly next: string | null; readonly expiresAt: string; readonly used: number; readonly allowed: number; readonly settled: number; readonly stopped: number; readonly waiting: number;
-  readonly episodes: readonly { readonly caseId: string; readonly why: string; readonly at: string; readonly status: "open" | "settled" | "stopped"; readonly standing?: Standing }[];
+  readonly episodes: readonly { readonly caseId: string; readonly why: string; readonly at: string; readonly status: "open" | "settled" | "stopped" | "supposed"; readonly standing?: Standing }[];
   readonly standing?: Standing;
   readonly overlaps: readonly { readonly mandateId: string; readonly title: string; readonly institution: string; readonly same: string }[]; readonly digest: string | null;
 }
@@ -149,6 +158,13 @@ export async function call<T>(access: Access, capability: string, input: Record<
   }
 }
 
+/** A duty of a made-up example: whatever Workbench did for it, nothing of it happened. */
+export const madeUp = (d: Duty): Duty => asHappened({ ...d, standing: "hypothetical", episodes: d.episodes.map((e) => ({ ...e, standing: "hypothetical" })) });
+/** What Workbench lists of standing responsibilities. The only reader of it, so that nothing supposed is shown as settled anywhere. */
+export async function dutiesIn(access: Access, wait = WAIT_MS): Promise<{ readonly mandates: readonly Duty[]; readonly resources: readonly Resource[] }> {
+  const listed = await call<{ readonly mandates: readonly Duty[]; readonly resources: readonly Resource[] }>(access, "mandate.list", {}, false, wait);
+  return Array.isArray(listed.mandates) ? { ...listed, mandates: listed.mandates.map((d) => (Array.isArray(d?.episodes) ? asHappened(d) : d)) } : listed;
+}
 type Listed = { readonly institutionId: string; readonly title: string; readonly worldRef: string; readonly status?: string; readonly standing?: unknown };
 
 /** The approved models of every organization of this person. */
@@ -164,7 +180,7 @@ const NONE: Attention = { items: [], notices: [], unasked: null };
 async function placed(items: readonly AttentionItem[], access: Access): Promise<readonly AttentionItem[]> {
   const clash = (i: AttentionItem): boolean => i.mandateId !== null && (i.kind === "conflict" || (i.kind === "resource" && i.choices.some((c) => c.id === "first")));
   if (!items.some(clash)) return items;
-  const listed = await call<{ readonly mandates: readonly Duty[] }>(access, "mandate.list", {}, false, ATTENTION_WAIT_MS), all: readonly Duty[] = listed.mandates;
+  const listed = await dutiesIn(access, ATTENTION_WAIT_MS), all: readonly Duty[] = listed.mandates;
   if (!Array.isArray(listed.mandates)) throw new NoteRefused("Workbench did not answer in a form this desk can read.");
   return items.map((i) => {
     const d = clash(i) ? all.find((x) => x.mandateId === i.mandateId) : undefined;
@@ -250,15 +266,16 @@ async function proposedIn(ports: OrganizationPorts, access: Access, from: { read
 }
 
 export async function readWork(ports: OrganizationPorts, access: Access, organization: string): Promise<WorkView> {
-  const { versions } = await approvedInstitution(ports, organization);
+  const { versions, synthetic } = await approvedInstitution(ports, organization);
   if (access.kind !== "ready") return { connected: false, words: access.words, institutions: [] };
   const { institutions } = await call<{ readonly institutions: readonly Listed[] }>(access, "institution.list", {}, false);
   const made = (worldRef: string): Institution | null => versions.find((v) => v.world_ref === worldRef) ?? null;
   const mine = institutions.filter((i) => made(i.worldRef) !== null);
   const all = await Promise.all(mine.map(async (i) => ({ ...(await call<WorkingInstitution>(access, "institution.read", { institutionId: i.institutionId }, false)), current: i.worldRef === versions[0]!.world_ref, model: made(i.worldRef) })));
   const teams = await runningTeams(ports, access, institutions);
+  const given = mine.length === 0 ? {} : await standing(access, new Set(mine.map((i) => i.institutionId)));
   // Workbench also returns the whole model; the desk has that already.
-  return { connected: true, words: "", teams, ...(mine.length === 0 ? {} : await standing(access, new Set(mine.map((i) => i.institutionId)))), institutions: all.map(({ institution, plan, cases, current, model }) => ({ institution, plan, cases, current, model })).toReversed() };
+  return { connected: true, words: "", teams, ...given, ...(synthetic && given.duties ? { duties: given.duties.map(madeUp) } : {}), institutions: all.map(({ institution, plan, cases, current, model }) => ({ institution, plan, cases, current, model })).toReversed() };
 }
 
 /** Who can hold a role as a team: the person's own running teams, and those on other machines that let them ask. */
@@ -275,7 +292,7 @@ export async function runningTeams(ports: OrganizationPorts, access: Access & { 
 async function standing(access: Access & { readonly kind: "ready" }, mine: ReadonlySet<string>): Promise<Pick<WorkView, "duties" | "resources" | "folders">> {
   let listed: { readonly mandates: readonly Duty[]; readonly resources: readonly Resource[] };
   try {
-    listed = await call<typeof listed>(access, "mandate.list", {}, false);
+    listed = await dutiesIn(access);
     if (!Array.isArray(listed.mandates) || !Array.isArray(listed.resources)) return { duties: null };
   } catch { return { duties: null }; }
   return { duties: listed.mandates.filter((m) => mine.has(m.institutionId)), resources: listed.resources, folders: await folders(access) };
