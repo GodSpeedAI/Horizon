@@ -79,6 +79,14 @@ describe("Needs You", () => {
     const words = text(draw(listed([KINDS.change])));
     for (const said of ["Bo, for Operations", "Is it looked after already? No. Nobody else looks at the disk", "It came up 9 times", "at most 2 a day", "3 more just like it. One answer settles all 4."]) expect(words).toContain(said);
   });
+  test("a matter that nobody may settle yet has no answer to press, and says what to do about that", () => {
+    const html = draw(listed([{ ...KINDS.blocked, choices: [], who: { institution: "No team above both", holder: "" }, ifNothing: "Both go on. Nobody answers for every side: let one person decide in each of these teams" } as AttentionItem])), words = text(html);
+    expect(words).toContain("There is nothing you can answer here now.");
+    expect(words).toContain("let one person decide in each of these teams");
+    expect(words).not.toContain("answers for No team above both");
+    expect(html).not.toContain("data-answer=");
+  });
+
   test("a Workbench without the new parts is shown without them, and nothing is made up in their place", () => {
     const { who, stake, ifNothing, since, ...old } = KINDS.blocked, html = draw(listed([old as AttentionItem])), words = text(html);
     expect(words).toContain("Try again");
