@@ -115,7 +115,8 @@ class Cell {
   }
   /** SEA-Forge reads this for every question. */
   allow(resources: readonly string[]): void {
-    const model = counter ? [`context.send:workspace:127.0.0.1:${counter.port}`] : [];
+    // An address on this computer only passes the text on, so the provider that gets it is named as well.
+    const model = counter ? [`context.send:workspace:127.0.0.1:${counter.port}${MODEL_ID?.includes("/") ? `/${MODEL_ID.slice(0, MODEL_ID.indexOf("/"))}` : ""}`] : [];
     writeFileSync(join(root, this.name, "sf/policy.yaml"), policy([...model, ...resources]));
   }
   async stop(): Promise<void> { await this.kill(); this.authority?.kill(); await this.authority?.exited; }
