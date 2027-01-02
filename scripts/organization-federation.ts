@@ -522,7 +522,8 @@ try {
       const { product, improvement } = JOURNEY_C;
       const standing = (name: "product" | "improvement", owner: string, serves: Any) =>
         duty(name, JOURNEY_C[name].title, serves, owner, JOURNEY_C[name].direction, heard(JOURNEY_C[name].event), ["What was found is written down", "What else it touches is said"], { open: 1, perDay: 6, tokens: 4_000_000 }, [], true, true); // each team already has a duty for the same measure; Sam says both should go on
-      const before = (await hq.items()).map((i) => i.id);
+      const openMatters = async () => ((await hq.go("organization.overview", {})) as { conflicts: Matter[] }).conflicts;
+      const before = [...(await hq.items()).map((i) => i.id), ...(await openMatters()).map((m) => m.id)];
       const started: [string, string][] = [];
       try {
         started.push(["product", await standing("product", "ProductSteward", measureOf("product"))]);
@@ -535,9 +536,9 @@ try {
         const found = await until("the two teams bring Sam one decision", async () => {
           const items = await hq.items(), work = { product: await workOf(org.product!.id), improvement: await workOf(org.improvement!.id) };
           const dutiesOf = (n: "product" | "improvement") => (work[n].duties ?? []).filter((d) => d.institutionId === running[n] && d.status === "active");
-          const { conflicts } = (await hq.go("organization.overview", {})) as { conflicts: Matter[] };
+          const side = (n: "product" | "improvement") => ({ team: running[n]!, duties: dutiesOf(n).map((d) => d.mandateId) });
           let decision: AttentionItem | undefined;
-          try { decision = oneDecision(items, before, { product: dutiesOf("product").map((d) => d.mandateId), improvement: dutiesOf("improvement").map((d) => d.mandateId) }, conflicts); } catch (several) { return several as Error; }
+          try { decision = oneDecision(items, before, [side("product"), side("improvement")], await openMatters()); } catch (several) { return several as Error; }
           for (const i of items) {
             if (before.includes(i.id) || ![running.product, running.improvement].includes(i.institutionId)) continue;
             const say = i.kind === "stopped" ? "close" : i.kind === "paused" ? "resume" : i.kind === "step" ? ["done", "holds"].find((c) => i.choices.some((x) => x.id === c)) : undefined;
@@ -554,7 +555,9 @@ try {
           return null;
         }, 3_000_000, 5000);
         if (found instanceof Error) throw found;
-        result.found_together = { rounds, decision: found };
+        // Whatever one team brought up by itself is no part of the decision, and is shown to whoever reads the record.
+        const matters = (await openMatters()).filter((m) => !before.includes(m.id));
+        result.found_together = { rounds, decision: found, matters };
         return `After ${rounds} rounds of work, and without being told, they brought Sam one decision: ${found.asks} ${found.because.slice(0, 500)}`;
       } finally {
         // Ended, so that the four responsibilities of G are not refused as looking after the same thing.

@@ -52,22 +52,23 @@ export const JOURNEY_C = {
   },
 } as const;
 
-/** A matter as Workbench keeps it: whom it is between, and which duty said what about it. */
-export interface Matter { readonly id: string; readonly between: readonly { readonly id: string }[]; readonly talk?: readonly { readonly by: string }[] }
+/** An open matter as Workbench keeps it: whom it is between, and which duty said what about it. */
+export interface Matter { readonly id: string; readonly subject?: string; readonly between: readonly { readonly id: string }[]; readonly talk?: readonly { readonly by: string }[] }
+/** One of the two teams, and the duties it has now. A matter names either. */
+export interface Side { readonly team: string; readonly duties: readonly string[] }
 /**
  * The one decision a person is asked for after two teams have talked: who goes first, a duty of the one or a duty of the other.
  * Workbench also asks when one team reports it alone, or repeats itself. So both duties have to be on record as having spoken about it.
- * More than one such question is no single decision, which is an error and not a reason to wait.
+ * Every open matter between the two counts, also one that they still talk about or that names a whole team. More than one is no single
+ * decision, which is an error and not a reason to wait.
  */
-export function oneDecision<T extends Pick<AttentionItem, "id" | "kind" | "choices">>(items: readonly T[], before: readonly string[], duties: Readonly<Record<"product" | "improvement", readonly string[]>>, matters: readonly Matter[]): T | undefined {
-  const between = items.flatMap((item) => {
-    const matter = item.kind === "conflict" && !before.includes(item.id) && ["first", "after"].every((c) => item.choices.some((x) => x.id === c)) ? matters.find((m) => item.id === `conflict:${m.id}`) : undefined;
-    const [a, b] = matter?.between.length === 2 ? matter.between.map((p) => p.id) : [];
-    if (!matter || !a || !b || !((duties.product.includes(a) && duties.improvement.includes(b)) || (duties.improvement.includes(a) && duties.product.includes(b)))) return [];
-    return [{ item, both: [a, b].every((d) => matter.talk?.some((t) => t.by === d)) }];
-  });
-  if (between.length > 1) throw new Error(`the two teams brought Sam ${between.length} questions instead of one decision`);
-  return between[0]?.both ? between[0].item : undefined;
+export function oneDecision<T extends Pick<AttentionItem, "id" | "kind" | "choices">>(items: readonly T[], before: readonly string[], sides: readonly [Side, Side], matters: readonly Matter[]): T | undefined {
+  const of = (side: Side, m: Matter) => m.between.some((p) => p.id === side.team || side.duties.includes(p.id));
+  const between = matters.filter((m) => !before.includes(m.id) && sides.every((side) => of(side, m)));
+  if (between.length > 1) throw new Error(`the two teams opened ${between.length} matters instead of one: ${between.map((m) => m.subject ?? m.id).join("; ")}`);
+  const [matter] = between;
+  const spoke = matter && sides.every((side) => matter.between.some((p) => side.duties.includes(p.id) && matter.talk?.some((t) => t.by === p.id)));
+  return spoke ? items.find((i) => i.kind === "conflict" && i.id === `conflict:${matter.id}` && ["first", "after"].every((c) => i.choices.some((x) => x.id === c))) : undefined;
 }
 
 /** Workbench takes at most 200 characters in one fact. A longer report goes whole, in `name`, `name_2` and so on. */

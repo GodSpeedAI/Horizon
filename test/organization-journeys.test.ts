@@ -55,25 +55,29 @@ describe("JRN-C: a dependency nobody told the teams about", () => {
     expect(`${product.title} ${product.direction} ${product.note}`).not.toMatch(/record|entr(y|ies)|written|improvement/i);
     expect(`${improvement.title} ${improvement.direction} ${improvement.note}`).not.toMatch(/page|slow|quick|open(s|ing)?\b|product/i);
   });
-  const duties = { product: ["p1"], improvement: ["i1", "i2"] };
+  const sides = [{ team: "P", duties: ["p1"] }, { team: "I", duties: ["i1", "i2"] }] as const;
   const ask = (id: string, kind = "conflict") => ({ id: `conflict:${id}`, kind, choices: [{ id: "first", label: "", then: "" }, { id: "after", label: "", then: "" }, { id: "both", label: "Both go on", then: "" }] }) as never;
   const matter = (id: string, between: string[], by: string[]) => ({ id, between: between.map((x) => ({ id: x })), talk: by.map((x) => ({ by: x })) });
+  const real = ask("c1"), talked = matter("c1", ["i2", "p1"], ["i2", "p1"]);
   test("it counts only when the two have brought a person one new decision between them", () => {
-    const real = ask("c1"), talked = [matter("c1", ["i2", "p1"], ["i2", "p1"])];
-    expect(oneDecision([real], [], duties, talked)).toBe(real);
-    expect(oneDecision([real], [], duties, [matter("c1", ["p1", "i1"], ["p1", "i1"])])).toBe(real);
-    expect(oneDecision([real], ["conflict:c1"], duties, talked)).toBeUndefined();
-    expect(oneDecision([ask("c1", "change")], [], duties, talked)).toBeUndefined();
-    expect(oneDecision([real], [], duties, [])).toBeUndefined();
-    expect(oneDecision([real], [], duties, [matter("c1", ["i1", "i2"], ["i1", "i2"])])).toBeUndefined();
-    expect(oneDecision([real], [], duties, [matter("c1", ["p1", "other"], ["p1", "other"])])).toBeUndefined();
-    expect(oneDecision([{ id: "conflict:c1", kind: "conflict", choices: [{ id: "accept", label: "It is all right", then: "" }] } as never], [], duties, talked)).toBeUndefined();
+    expect(oneDecision([real], [], sides, [talked])).toBe(real);
+    expect(oneDecision([real], [], sides, [matter("c1", ["p1", "i1"], ["p1", "i1"])])).toBe(real);
+    expect(oneDecision([real], ["c1"], sides, [talked])).toBeUndefined();
+    expect(oneDecision([], [], sides, [talked])).toBeUndefined(); // They still talk.
+    expect(oneDecision([ask("c1", "change")], [], sides, [talked])).toBeUndefined();
+    expect(oneDecision([real], [], sides, [])).toBeUndefined();
+    expect(oneDecision([real], [], sides, [matter("c1", ["i1", "i2"], ["i1", "i2"])])).toBeUndefined();
+    expect(oneDecision([real], [], sides, [matter("c1", ["p1", "other"], ["p1", "other"])])).toBeUndefined();
+    expect(oneDecision([{ id: "conflict:c1", kind: "conflict", choices: [{ id: "accept", label: "It is all right", then: "" }] } as never], [], sides, [talked])).toBeUndefined();
   });
   test("one team alone does not make it, however often it says so", () => {
-    for (const by of [[], ["p1"], ["p1", "p1", "p1", "p1"], ["p1", "i2"]]) expect(oneDecision([ask("c1")], [], duties, [matter("c1", ["p1", "i1"], by)])).toBeUndefined();
+    for (const by of [[], ["p1"], ["p1", "p1", "p1", "p1"], ["p1", "i2"]]) expect(oneDecision([real], [], sides, [matter("c1", ["p1", "i1"], by)])).toBeUndefined();
   });
-  test("two questions between the same teams are not one decision", () => {
-    expect(() => oneDecision([ask("c1"), ask("c2")], [], duties, [matter("c1", ["p1", "i1"], ["p1", "i1"]), matter("c2", ["i1", "p1"], ["i1"])])).toThrow("2 questions");
+  test("a second open matter between the same teams is not one decision, asked already or not, and whoever it names", () => {
+    for (const between of [["i1", "p1"], ["i1", "P"], ["I", "p1"], ["I", "P"]]) expect(() => oneDecision([real], [], sides, [talked, matter("c2", between, ["i1"])])).toThrow("2 matters");
+    // One that was there before, or that only one of the two is in, is another question.
+    expect(oneDecision([real], ["c2"], sides, [talked, matter("c2", ["i1", "p1"], ["i1"])])).toBe(real);
+    expect(oneDecision([real], [], sides, [talked, matter("c2", ["i1"], ["i1"])])).toBe(real);
   });
 });
 
