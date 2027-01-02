@@ -7,7 +7,7 @@ import type { Access } from "../adapters/workshop.ts";
 import { whatIf, type IfAnswer } from "./organization-what-if.ts";
 import { NoteRefused } from "./notes.ts";
 import { summaries, type OrganizationPorts, type OrganizationSummary } from "./organization.ts";
-import { asHappened, call, dutiesIn, readAttention, served, type AttentionItem, type Change, type Duty, type Resource, type Standing, type WorkingInstitution } from "./organization-work.ts";
+import { call, dutiesIn, madeUp, readAttention, served, type AttentionItem, type Change, type Duty, type Resource, type Standing, type WorkingInstitution } from "./organization-work.ts";
 
 /** TWIN-3: Simulated or inferred organizational facts may never be promoted to observed or settled. */
 export function assertNotPromotedToObserved(standing: Standing, target: "observed" | "settled"): void {
@@ -38,7 +38,7 @@ export interface OverviewView {
 
 const TIES = 200, LOOK_INTO = 20;
 const glance = (given: Duty, needs: number, synthetic = false): DutyGlance => {
-  const d = synthetic ? asHappened({ ...given, standing: "hypothetical", episodes: given.episodes.map((e) => ({ ...e, standing: "hypothetical" })) }) : given;
+  const d = synthetic ? madeUp(given) : given;
   const last = d.episodes.toSorted((a, b) => b.at.localeCompare(a.at))[0];
   const lastStanding: Standing | null = last ? (synthetic ? "hypothetical" : served(last.standing ?? d.standing)) : null;
   const dutyStanding: Standing = synthetic || d.standing === "hypothetical"

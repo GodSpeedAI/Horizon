@@ -158,6 +158,8 @@ export async function call<T>(access: Access, capability: string, input: Record<
   }
 }
 
+/** A duty of a made-up example: whatever Workbench did for it, nothing of it happened. */
+export const madeUp = (d: Duty): Duty => asHappened({ ...d, standing: "hypothetical", episodes: d.episodes.map((e) => ({ ...e, standing: "hypothetical" })) });
 /** What Workbench lists of standing responsibilities. The only reader of it, so that nothing supposed is shown as settled anywhere. */
 export async function dutiesIn(access: Access, wait = WAIT_MS): Promise<{ readonly mandates: readonly Duty[]; readonly resources: readonly Resource[] }> {
   const listed = await call<{ readonly mandates: readonly Duty[]; readonly resources: readonly Resource[] }>(access, "mandate.list", {}, false, wait);
@@ -264,15 +266,16 @@ async function proposedIn(ports: OrganizationPorts, access: Access, from: { read
 }
 
 export async function readWork(ports: OrganizationPorts, access: Access, organization: string): Promise<WorkView> {
-  const { versions } = await approvedInstitution(ports, organization);
+  const { versions, synthetic } = await approvedInstitution(ports, organization);
   if (access.kind !== "ready") return { connected: false, words: access.words, institutions: [] };
   const { institutions } = await call<{ readonly institutions: readonly Listed[] }>(access, "institution.list", {}, false);
   const made = (worldRef: string): Institution | null => versions.find((v) => v.world_ref === worldRef) ?? null;
   const mine = institutions.filter((i) => made(i.worldRef) !== null);
   const all = await Promise.all(mine.map(async (i) => ({ ...(await call<WorkingInstitution>(access, "institution.read", { institutionId: i.institutionId }, false)), current: i.worldRef === versions[0]!.world_ref, model: made(i.worldRef) })));
   const teams = await runningTeams(ports, access, institutions);
+  const given = mine.length === 0 ? {} : await standing(access, new Set(mine.map((i) => i.institutionId)));
   // Workbench also returns the whole model; the desk has that already.
-  return { connected: true, words: "", teams, ...(mine.length === 0 ? {} : await standing(access, new Set(mine.map((i) => i.institutionId)))), institutions: all.map(({ institution, plan, cases, current, model }) => ({ institution, plan, cases, current, model })).toReversed() };
+  return { connected: true, words: "", teams, ...given, ...(synthetic && given.duties ? { duties: given.duties.map(madeUp) } : {}), institutions: all.map(({ institution, plan, cases, current, model }) => ({ institution, plan, cases, current, model })).toReversed() };
 }
 
 /** Who can hold a role as a team: the person's own running teams, and those on other machines that let them ask. */

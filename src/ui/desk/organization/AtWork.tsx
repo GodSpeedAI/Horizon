@@ -77,6 +77,7 @@ export function AtWork({ o, say, onOrganization, toNeeds, ties, needs }: { reado
   const busyRole = (role: string): boolean => (!open.current && !open.model) || model.interactions.some((i) => i.performed_by === role), idle = bindings.filter((b) => !busyRole(b.role));
   return (
     <>
+      {o.synthetic && <p className="org-quiet" data-standing="hypothetical">This is a made-up example. Nothing that is finished here happened in a real organization.</p>}
       {copies.length > 1 && <label className="org-copies">Working copy<select value={institution.institutionId} onChange={(e) => choose(e.target.value)}>{copies.map((c, n) => <option key={c.institution.institutionId} value={c.institution.institutionId}>{`Version ${version(c.institution.worldRef)}, ${c.institution.status === "active" ? "running" : "not started"}${copies.findIndex((x) => x.institution.worldRef === c.institution.worldRef) === n ? "" : ` (${n + 1})`}`}</option>)}</select></label>}
       {!open.current && <p className="org-quiet">This runs on version {version(institution.worldRef)} of the organization. You have approved a newer one since. <button type="button" onClick={() => setSetting(true)}>Set up the newer version</button></p>}
       {institution.status === "proposed" && <div className="org-approve"><h2>Ready to start?</h2>

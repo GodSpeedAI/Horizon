@@ -33,7 +33,9 @@ const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n =
 const running = (d: Duty): boolean => d.status === "active" || d.status === "paused";
 
 /** How often it started a case so far: needs more than one, and time between them, to say anything. */
-function pace(d: Duty): { readonly perDay: number; readonly days: number; readonly cases: number; readonly busiest: number } | null {
+function pace(given: Duty): { readonly perDay: number; readonly days: number; readonly cases: number; readonly busiest: number } | null {
+  // What only was tried out or worked out is no history.
+  const d = { episodes: given.episodes.filter((e) => e.status !== "supposed") };
   const at = d.episodes.map((e) => Date.parse(e.at)).filter(Number.isFinite).sort((a, b) => a - b), days = at.length < 2 ? 0 : (at.at(-1)! - at[0]!) / DAY;
   const each = new Map<string, number>();
   for (const e of d.episodes) each.set(e.at.slice(0, 10), (each.get(e.at.slice(0, 10)) ?? 0) + 1);

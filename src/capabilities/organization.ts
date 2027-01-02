@@ -169,10 +169,10 @@ export async function listOrganizations(ports: OrganizationPorts): Promise<reado
 }
 export const readOrganization = async (ports: OrganizationPorts, organization: string): Promise<OrganizationView> => view(ports, (await load(ports, organization)).value);
 /** What leaves this desk for whoever realizes the approved organization. */
-export async function approvedInstitution(ports: OrganizationPorts, organization: string): Promise<{ readonly title: string; readonly institution: Institution; readonly event_map: EventMap; readonly versions: readonly Institution[] }> {
+export async function approvedInstitution(ports: OrganizationPorts, organization: string): Promise<{ readonly synthetic: boolean; readonly title: string; readonly institution: Institution; readonly event_map: EventMap; readonly versions: readonly Institution[] }> {
   const { value } = await load(ports, organization);
   if (!value.approved) throw new NoteRefused("Approve the organization first. Only an approved model can be put to work.");
-  return { title: value.title, institution: value.approved.institution, event_map: value.approved.event_map, versions: [value.approved.institution, ...value.earlier.map((e) => e.institution).toReversed()] };
+  return { synthetic: value.synthetic, title: value.title, institution: value.approved.institution, event_map: value.approved.event_map, versions: [value.approved.institution, ...value.earlier.map((e) => e.institution).toReversed()] };
 }
 
 export async function changeOrganization(ports: OrganizationPorts, input: unknown): Promise<OrganizationView> {

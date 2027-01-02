@@ -308,7 +308,7 @@ describe("teams on other machines, and all teams at once", () => {
         const w = said(tags), { cells } = (await changeTogether(s.ports, w.access, { op: "withdraw", cell: "g-1" })) as { cells: CellsView };
         expect(cells.teams.map((t) => t.standing)).toEqual([tags ? "declared" : "inferred"]);
         expect(cells.guests.map((g) => [g.standing, g.openedStanding])).toEqual([tags ? ["declared", "observed"] : ["inferred", "inferred"]]);
-        expect(cells.hosts.map((h) => h.standing)).toEqual([tags ? "inferred" : "inferred"]);
+        expect(cells.hosts.map((h) => h.standing)).toEqual(["inferred"]);
         expect((await runningTeams(s.ports, w.access as never)).map((t) => t.standing)).toEqual(tags ? ["declared", "inferred"] : ["inferred", "inferred"]);
       }
     } finally { s.clean(); }

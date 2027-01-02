@@ -28,9 +28,11 @@ export function healthOf(d: Duty, owed = 0): { readonly tone: Tone; readonly wor
 }
 /** What was ended while this page is open, by working copy. Workbench lists no ended ones, and a person who ended one by mistake wants it back. */
 const endedHere = new Map<string, readonly Duty[]>();
+/** How a last case ended, for every list that says so. Each way has its own words, so that none is taken for another. */
+export const LAST: Readonly<Record<Duty["episodes"][number]["status"], string>> = { open: "is open, ", settled: "went well, ", stopped: "stopped, ", supposed: "is not one that happened, " };
 const lastWords = (d: Duty): string => {
   const last = d.episodes.toSorted((a, b) => b.at.localeCompare(a.at))[0];
-  return !last ? "It has not started a case yet" : last.status === "supposed" ? "Last case: not one that happened" : `Last case ${last.status === "open" ? "began" : last.status === "settled" ? "went well, begun" : "stopped, begun"} ${when(last.at)}`;
+  return !last ? "It has not started a case yet" : `Last case ${LAST[last.status]}begun ${when(last.at)}`;
 };
 
 export function Duties({ organization = "", work, open, model, busy, send, start, title = "" }: { readonly organization?: string; readonly work: WorkView; readonly open: WorkingInstitution; readonly model: Model; readonly busy: boolean; readonly send: Send; readonly start?: Start; readonly title?: string }): ReactNode {

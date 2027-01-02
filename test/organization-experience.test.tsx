@@ -13,14 +13,14 @@ import type { Access } from "../src/adapters/workshop.ts";
 import { changeTogether } from "../src/capabilities/organization-direction.ts";
 import { askWhatIf, decisionsMade, readOverview, tiesOf, type OverviewView } from "../src/capabilities/organization-overview.ts";
 import { whatIf } from "../src/capabilities/organization-what-if.ts";
-import { answerMatter, asHappened, changeWork, dutiesIn, readAttention, served, type AttentionItem, type Change, type Duty } from "../src/capabilities/organization-work.ts";
+import { answerMatter, asHappened, changeWork, dutiesIn, readAttention, readWork, served, type AttentionItem, type Change, type Duty } from "../src/capabilities/organization-work.ts";
 import { changeOrganization, type OrganizationPorts } from "../src/capabilities/organization.ts";
 import type { EventMap, Institution, Interaction } from "../src/domain/organization/manifest.ts";
 import { START, deskReducer, stillThePreview, type UiState } from "../src/ui/desk/attention.ts";
 import { BANNED } from "../src/ui/desk/banned-words.ts";
 import { buildDecide } from "../src/ui/desk/decide-build.ts";
 import type { DecideState } from "../src/ui/desk/model.ts";
-import { Duties, healthOf } from "../src/ui/desk/organization/Duties.tsx";
+import { Duties, healthOf, LAST } from "../src/ui/desk/organization/Duties.tsx";
 import { shortName, shownFor, whenSaid } from "../src/ui/desk/organization/intentions.ts";
 import { NEEDS, needsShown, type NeedKind } from "../src/ui/desk/organization/needs.ts";
 import { Teams, Ties } from "../src/ui/desk/organization/Overview.tsx";
@@ -431,6 +431,19 @@ describe("TWIN-3: what did not happen is never shown as settled", () => {
     expect(html).toContain("Not a case that happened");
     expect(html).not.toContain("Settled case");
     expect(html).toContain("0 settled");
+  });
+  test("a made-up team has settled nothing, on its own page as in the overview", async () => {
+    const w = await world((ref) => ({ mandates: [duty({ worldRef: ref, settled: 3, stopped: 1, episodes: settledDays(3) })] }));
+    try {
+      const work = await readWork(w.ports, w.access, w.team.id), d = work.duties![0]!;
+      expect([d.settled, d.stopped, new Set(d.episodes.map((e) => e.status))]).toEqual([0, 0, new Set(["supposed"])]);
+      const html = duties([...work.duties!]);
+      expect(html).toContain(LAST.supposed.trim().replace(/,$/, "")); expect(html).not.toContain("Settled case"); expect(html).not.toContain("went well");
+    } finally { w.clean(); }
+  });
+  test("each way a last case can end has its own words, and the lists take them from one place", async () => {
+    expect(new Set(Object.values(LAST)).size).toBe(4);
+    for (const f of await Array.fromAsync(new Bun.Glob("src/ui/**/*.tsx").scan("."))) if (!f.endsWith("/Duties.tsx")) expect(`${f}: ${/last\.status ===/.test(await Bun.file(f).text())}`).toBe(`${f}: false`);
   });
   test("standing responsibilities are read from Workbench in one place, which sees to this", async () => {
     const readers: string[] = [];
