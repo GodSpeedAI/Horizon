@@ -34,12 +34,12 @@ const matter = (n: number, kind: "step" | "stopped"): AttentionItem => ({ id: `$
 
 /** A stand-in for Workbench with `count` teams at work. `lost` makes it unreachable, as a stopped one is. */
 function standIn(count: number, needing: number) {
-  const state = { lost: false, answered: [] as string[], changed: false, items: Array.from({ length: needing }, (_, n) => matter(n * 3, n % 2 ? "step" : "stopped")), duties: Array.from({ length: count }, (_, n) => [duty(n, 0, n % 100 === 0 ? 300 : 3), ...(n % 4 === 0 ? [duty(n, 1, 2)] : [])]).flat(), asked: 0 };
+  const state = { lost: false, answered: [] as string[], tried: 0, changed: false, items: Array.from({ length: needing }, (_, n) => matter(n * 3, n % 2 ? "step" : "stopped")), duties: Array.from({ length: count }, (_, n) => [duty(n, 0, n % 100 === 0 ? 300 : 3), ...(n % 4 === 0 ? [duty(n, 1, 2)] : [])]).flat(), asked: 0 };
   const list = Array.from({ length: count }, (_, n) => ({ institutionId: `i-${n}`, title: `Team ${n}`, status: "active", revision: 1, worldRef: world(n), cases: 3 }));
   const read = (id: string) => { const n = Number(id.slice(2)), bindings = [{ role: "Analyst", substrate: "expert", participant: "Bo", instructions: "", reason: "" }, { role: "Founder", substrate: "person", participant: "Alex", instructions: "", reason: "" }], item = state.items.find((i) => i.institutionId === id);
     return { institution: { institutionId: id, title: `Team ${n}`, status: "active", worldRef: world(n), revision: 1, digest: "d", revisions: [{ revision: 1, bindings }] }, plan: { blockers: [], canActivate: true }, cases: state.duties.filter((d) => d.institutionId === id).flatMap((d) => d.episodes.slice(0, 3)).map((e, k) => ({ caseId: e.caseId, revision: 1, status: k === 0 && item ? (item.kind === "stopped" ? "stopped" : "waiting") : "done", reason: "", facts: { area: n }, text: "Look", openedAt: e.at, ready: false, steps: [{ interaction: "look", role: "Analyst", participant: "Bo", substrate: "expert", status: "done", startedAt: e.at, endedAt: e.at, assignmentId: "as-1", output: "Nothing changed", verdict: null, tokens: 5, note: "", answers: [] }] })) }; };
   const client = { readRows: async () => [{ key: "record/w", value: { title: "work" } }], invoke: async (capability: string, input: Record<string, unknown>) => {
-    state.asked++;
+    state.asked++; if (capability === "institution.answer") state.tried++;
     if (state.lost) throw new Error("connect refused");
     if (capability === "institution.list") return { institutions: list };
     if (capability === "institution.read") return read(String(input.institutionId));
@@ -266,9 +266,14 @@ describe.skipIf(binary === null)("the organization in the browser", () => {
       // 2. An answer to something that changed meanwhile is not given.
       await nav(page, "decide").click(); await page.locator('.decision-card [data-choice="accept"]').first().click(); await page.locator(".preview").waitFor(); d.bench.changed = true; await page.locator("[data-confirm]").click();
       await page.getByText(/has changed|changed since/i).first().waitFor(); expect(d.bench.answered).toEqual([]); d.bench.changed = false;
+      // Not being able to ask is not "no longer waiting": it says so, gives nothing, and the same decision can be given after.
+      await page.reload(); await nav(page, "decide").click(); await page.locator('.decision-card [data-choice="accept"]').first().click(); await page.locator(".preview").waitFor(); d.bench.lost = true;
+      const replied = page.waitForResponse((r) => r.url().endsWith("/desk/decide")); await page.locator("[data-confirm]").click(); const answer = await replied;
+      expect([answer.status(), (await answer.json()).message]).toEqual([503, "Your organization did not answer just now, so nothing was done. Try again in a moment."]);
+      await page.getByText("could not be asked, so something may be waiting for you").first().waitFor(); expect(await page.getByText("no longer waiting").count()).toBe(0); expect(d.bench.tried).toBe(0); d.bench.lost = false;
       // 3. Work that stopped: the way on is in the one place for decisions, and the way there leads from the work and back.
       await page.reload(); await nav(page, "decide").click(); const stopped = page.locator(".decision-card", { hasText: "Work that stopped" }).first(); await stopped.locator("[data-to-work]").click(); await page.locator(".org-case[open]").waitFor(); expect(await page.locator(".org-yours").first().textContent()).toContain("This stopped. It can be tried again or left."); await page.getByRole("button", { name: "Back to Needs You" }).click(); await stopped.waitFor();
-      await stopped.locator('[data-choice="accept"]').click(); await page.locator("[data-confirm]").click(); await page.waitForFunction(() => document.querySelector("[data-decide-note]") !== null); expect(d.bench.answered.length).toBe(1);
+      const which = await stopped.getAttribute("data-card-id"); await stopped.locator('[data-choice="accept"]').click(); await page.locator("[data-confirm]").click(); await page.waitForFunction(() => document.querySelector("[data-decide-note]") !== null); expect(d.bench.answered.map((id) => `organization:${id}`)).toEqual([which!]);
       // 4. No AI worker can draft: the words stay, and there is a way without one.
       // The way there led to one team, and it is where the person still is.
       await nav(page, "organization").click(); await page.getByRole("button", { name: "All teams" }).click(); await page.locator("#org-want-words").fill("Keep our repositories healthy"); await page.getByRole("button", { name: "Go", exact: true }).click(); const none = page.locator(".org-ask [role=alert]"); await none.waitFor({ timeout: 40_000 }); expect(await page.locator("#org-want-words").inputValue()).toBe("Keep our repositories healthy"); await none.getByRole("button", { name: /^Write it down for/ }).first().click(); await page.locator(".org-reads").waitFor(); expect(await page.locator(".org-new textarea").first().inputValue()).toBe("Keep our repositories healthy");

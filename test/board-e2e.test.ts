@@ -126,10 +126,43 @@ describe.skipIf(binary === null)("a case arrangement in the browser", () => {
         // Reload and restart: the same arrangement and, in this browser, the same scroll position.
         await page.locator(".board-area").evaluate((el) => { el.scrollTop = 45; });
         await Bun.sleep(100);
-        await page.reload();
-        await item("Alpha").waitFor({ timeout: 15_000 });
+        // The notes are short at first, as they are when a style comes late: on their own they let the board go 9 down, not 45.
+        await page.addInitScript(() => {
+          const short = new CSSStyleSheet();
+          short.replaceSync(".board-area { height:300px !important; flex:none !important } .board-area > :not(.board-room) { box-sizing:border-box; margin:0 !important; max-height:309px; overflow:hidden }");
+          document.adoptedStyleSheets = [short];
+          // When asked, they get their height as soon as the board has gone back: nothing here is a race against the clock.
+          if (sessionStorage.getItem("grows") === "yes") addEventListener("scroll", () => { document.adoptedStyleSheets = []; }, { capture: true, once: true });
+        });
+        const at = (): Promise<number> => page.locator(".board-area").evaluate((el) => el.scrollTop);
+        const saved = (): Promise<number> => page.evaluate(() => JSON.parse(localStorage.getItem("horizon.desk.board")!).scroll);
+        const grow = async (): Promise<void> => { await page.evaluate(() => { document.adoptedStyleSheets = []; }); await Bun.sleep(3_500); }; // longer than the board takes to read itself again
+        const comeBack = async (grows = false): Promise<void> => {
+          await page.evaluate((grows) => sessionStorage.setItem("grows", grows ? "yes" : "no"), grows);
+          await page.reload();
+          await item("Alpha").waitFor({ timeout: 15_000 });
+          await page.waitForFunction(() => document.querySelector(".board-area")!.scrollTop === 45, undefined, { timeout: 5_000 });
+          expect(await saved()).toBe(45);
+        };
+        await comeBack(true);
         expect(await shown(page)).toEqual(expected);
-        expect(await page.locator(".board-area").evaluate((el) => el.scrollTop)).toBe(45);
+        await grow();
+        expect([await at(), await saved()]).toEqual([45, 45]);
+        // Notes that are gone for good leave no empty board behind: it ends where its notes end.
+        await comeBack();
+        await page.waitForFunction(() => document.querySelector(".board-area")!.scrollTop === 9, undefined, { timeout: 5_000 });
+        expect(await page.locator(".board-area").evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(9);
+        await page.waitForFunction(() => JSON.parse(localStorage.getItem("horizon.desk.board")!).scroll === 9, undefined, { timeout: 5_000 });
+        await grow();
+        await page.locator(".board-area").evaluate((el) => { el.scrollTop = 45; });
+        await page.waitForFunction(() => JSON.parse(localStorage.getItem("horizon.desk.board")!).scroll === 45, undefined, { timeout: 5_000 });
+        // Who goes elsewhere meanwhile stays there, however they went, and no empty room is left behind.
+        await comeBack();
+        await page.locator(".board-area").evaluate((el) => { el.scrollTop = 3; });
+        await Bun.sleep(200);
+        expect(await page.locator(".board-area").evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(9);
+        await grow();
+        expect([await at(), await saved()]).toEqual([3, 3]);
         await page.close();
         await desk.stop();
         desk = await start(root);

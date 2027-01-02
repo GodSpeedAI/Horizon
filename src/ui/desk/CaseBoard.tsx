@@ -24,6 +24,8 @@ interface Place {
   readonly selected: string | null;
 }
 const PLACE_KEY = "horizon.desk.board";
+/** How long a board may take to be laid out after a reload. */
+const SETTLED_MS = 2_000;
 export function lastPlace(): Place | null {
   try {
     const kept = JSON.parse(localStorage.getItem(PLACE_KEY) ?? "null") as Place | null;
@@ -61,6 +63,8 @@ export function CaseBoard({ caseRef, io, details, onDetails, onLeave, connection
   const [linking, link] = useState<{ readonly first: string; readonly second: string | null } | null>(null);
   const [gone, setGone] = useState<string | null>(null);
   const area = useRef<HTMLDivElement>(null);
+  /** Empty room under the notes for a moment, so the place to go back to can be reached although the notes are not all laid out yet. */
+  const room = useRef<HTMLDivElement>(null), reserved = useRef(0);
   const focusAfter = useRef<string | null>(null);
   const dragging = useRef<{ readonly id: string; readonly x: number; readonly y: number; readonly pointer: number; moved: boolean } | null>(null);
   // What later events need to see as it is now.
@@ -121,18 +125,36 @@ export function CaseBoard({ caseRef, io, details, onDetails, onLeave, connection
     };
   }, [load]);
 
+  const reserve = (place: number): void => {
+    reserved.current = place;
+    if (room.current) room.current.style.height = place > 0 ? `calc(100% + ${place}px)` : "0";
+  };
   // Where the person was, once, when their own board has come. Another person's place is not theirs.
   useLayoutEffect(() => {
     if (board === null || live.current.restored) return;
     live.current.restored = true;
     const kept = lastPlace();
     if (kept !== null && kept.owner === board.owner && kept.case_ref === caseRef) {
+      reserve(kept.scroll);
       if (area.current) area.current.scrollTop = kept.scroll;
       select(kept.selected);
     } else keepPlace({ owner: board.owner, case_ref: caseRef, scroll: 0, selected: null });
   }, [board, caseRef]);
   const remember = (chosen: string | null): void => {
     if (board !== null) keepPlace({ owner: board.owner, case_ref: caseRef, scroll: area.current?.scrollTop ?? 0, selected: chosen });
+  };
+  // Notes that left meanwhile do not come back: the board ends where its notes end.
+  const here = board !== null;
+  useEffect(() => {
+    if (!here) return;
+    const settled = setTimeout(() => reserve(0), SETTLED_MS);
+    return () => clearTimeout(settled);
+  }, [here]);
+  /** The room only gets less, as the board goes up. Nothing has to know who moved it. */
+  const scrolled = (): void => {
+    const at = area.current?.scrollTop ?? 0;
+    if (at < reserved.current) reserve(at);
+    remember(selected);
   };
   const choose = (id: string): void => {
     select(id);
@@ -368,7 +390,8 @@ export function CaseBoard({ caseRef, io, details, onDetails, onLeave, connection
           </ul>
         </section>
       ) : null}
-      <div className="board-area" ref={area} onScroll={() => remember(selected)}>
+      <div className="board-area" ref={area} onScroll={scrolled}>
+        <div className="board-room" ref={room} aria-hidden="true" />
         {board.waiting.length > 0 ? (
           <section className="board-waiting" aria-label="Notes on this case, not placed">
             <h2>Not placed</h2>
