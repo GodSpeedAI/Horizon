@@ -52,16 +52,22 @@ export const JOURNEY_C = {
   },
 } as const;
 
+/** A matter as Workbench keeps it: whom it is between, and which duty said what about it. */
+export interface Matter { readonly id: string; readonly between: readonly { readonly id: string }[]; readonly talk?: readonly { readonly by: string }[] }
 /**
  * The one decision a person is asked for after two teams have talked: who goes first, a duty of the one or a duty of the other.
- * Workbench asks it once both have had their say or one gives way, so a matter that only one of them has raised is not it.
+ * Workbench also asks when one team reports it alone, or repeats itself. So both duties have to be on record as having spoken about it.
+ * More than one such question is no single decision, which is an error and not a reason to wait.
  */
-export function oneDecision<T extends Pick<AttentionItem, "id" | "kind" | "choices">>(items: readonly T[], before: readonly string[], duties: Readonly<Record<"product" | "improvement", readonly string[]>>): T | undefined {
-  const goesFirst = (i: T, id: string) => i.choices.find((c) => c.id === id)?.label;
-  return items.find((i) => {
-    const [a, b] = [goesFirst(i, "first"), goesFirst(i, "after")], of = (team: readonly string[], label?: string) => team.some((title) => label === `${title} first`);
-    return i.kind === "conflict" && !before.includes(i.id) && ((of(duties.product, a) && of(duties.improvement, b)) || (of(duties.improvement, a) && of(duties.product, b)));
+export function oneDecision<T extends Pick<AttentionItem, "id" | "kind" | "choices">>(items: readonly T[], before: readonly string[], duties: Readonly<Record<"product" | "improvement", readonly string[]>>, matters: readonly Matter[]): T | undefined {
+  const between = items.flatMap((item) => {
+    const matter = item.kind === "conflict" && !before.includes(item.id) && ["first", "after"].every((c) => item.choices.some((x) => x.id === c)) ? matters.find((m) => item.id === `conflict:${m.id}`) : undefined;
+    const [a, b] = matter?.between.length === 2 ? matter.between.map((p) => p.id) : [];
+    if (!matter || !a || !b || !((duties.product.includes(a) && duties.improvement.includes(b)) || (duties.improvement.includes(a) && duties.product.includes(b)))) return [];
+    return [{ item, both: [a, b].every((d) => matter.talk?.some((t) => t.by === d)) }];
   });
+  if (between.length > 1) throw new Error(`the two teams brought Sam ${between.length} questions instead of one decision`);
+  return between[0]?.both ? between[0].item : undefined;
 }
 
 /** Workbench takes at most 200 characters in one fact. A longer report goes whole, in `name`, `name_2` and so on. */

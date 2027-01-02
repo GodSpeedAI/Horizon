@@ -23,7 +23,7 @@ import { resolveDomainforgeBin } from "../src/adapters/domainforge-cli.ts";
 import { horizonDocument, writeConfig } from "../test/support/config.ts";
 import { binary } from "../test/support/desk-browser.ts";
 import { buildDesk } from "./build-desk.ts";
-import { JOURNEY_C, caseTold, inFacts, measuredChange, oneDecision, everWorked, OPERATIONS_NEEDS, stillMissing } from "./organization-journeys.ts";
+import { JOURNEY_C, caseTold, inFacts, measuredChange, oneDecision, everWorked, OPERATIONS_NEEDS, stillMissing, type Matter } from "./organization-journeys.ts";
 
 const option = (name: string): string | undefined => { const n = process.argv.indexOf(`--${name}`); return n < 0 ? undefined : process.argv[n + 1]; };
 const [checkout] = process.argv.slice(2);
@@ -535,14 +535,17 @@ try {
         const found = await until("the two teams bring Sam one decision", async () => {
           const items = await hq.items(), work = { product: await workOf(org.product!.id), improvement: await workOf(org.improvement!.id) };
           const dutiesOf = (n: "product" | "improvement") => (work[n].duties ?? []).filter((d) => d.institutionId === running[n] && d.status === "active");
-          const decision = oneDecision(items, before, { product: dutiesOf("product").map((d) => d.terms.title), improvement: dutiesOf("improvement").map((d) => d.terms.title) });
-          if (decision) return decision;
+          const { conflicts } = (await hq.go("organization.overview", {})) as { conflicts: Matter[] };
+          let decision: AttentionItem | undefined;
+          try { decision = oneDecision(items, before, { product: dutiesOf("product").map((d) => d.mandateId), improvement: dutiesOf("improvement").map((d) => d.mandateId) }, conflicts); } catch (several) { return several as Error; }
           for (const i of items) {
             if (before.includes(i.id) || ![running.product, running.improvement].includes(i.institutionId)) continue;
             const say = i.kind === "stopped" ? "close" : i.kind === "paused" ? "resume" : i.kind === "step" ? ["done", "holds"].find((c) => i.choices.some((x) => x.id === c)) : undefined;
             if (say) await hq.answer(i, say, "Read and released");
           }
           const idle = (["product", "improvement"] as const).every((n) => dutiesOf(n).find((d) => d.terms.title === JOURNEY_C[n].title)?.state === "dormant");
+          // Work still under way could bring a second question, so the answer is read when both are at rest.
+          if (idle && decision) return decision;
           if (idle && rounds < 5) {
             rounds++;
             await observe(product.event, `slow-${rounds}`, { ...product.measured, note: product.note });
@@ -550,6 +553,7 @@ try {
           }
           return null;
         }, 3_000_000, 5000);
+        if (found instanceof Error) throw found;
         result.found_together = { rounds, decision: found };
         return `After ${rounds} rounds of work, and without being told, they brought Sam one decision: ${found.asks} ${found.because.slice(0, 500)}`;
       } finally {
