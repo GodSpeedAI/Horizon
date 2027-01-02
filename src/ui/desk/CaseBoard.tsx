@@ -24,6 +24,8 @@ interface Place {
   readonly selected: string | null;
 }
 const PLACE_KEY = "horizon.desk.board";
+/** How long a board may take to be laid out after a reload. */
+const SETTLED_MS = 2_000;
 export function lastPlace(): Place | null {
   try {
     const kept = JSON.parse(localStorage.getItem(PLACE_KEY) ?? "null") as Place | null;
@@ -61,7 +63,7 @@ export function CaseBoard({ caseRef, io, details, onDetails, onLeave, connection
   const [linking, link] = useState<{ readonly first: string; readonly second: string | null } | null>(null);
   const [gone, setGone] = useState<string | null>(null);
   const area = useRef<HTMLDivElement>(null);
-  /** Empty room under the notes, so the place to go back to can be reached although the notes are not all laid out yet. */
+  /** Empty room under the notes for a moment, so the place to go back to can be reached although the notes are not all laid out yet. */
   const room = useRef<HTMLDivElement>(null), reserved = useRef(0);
   const focusAfter = useRef<string | null>(null);
   const dragging = useRef<{ readonly id: string; readonly x: number; readonly y: number; readonly pointer: number; moved: boolean } | null>(null);
@@ -141,6 +143,13 @@ export function CaseBoard({ caseRef, io, details, onDetails, onLeave, connection
   const remember = (chosen: string | null): void => {
     if (board !== null) keepPlace({ owner: board.owner, case_ref: caseRef, scroll: area.current?.scrollTop ?? 0, selected: chosen });
   };
+  // Notes that left meanwhile do not come back: the board ends where its notes end.
+  const here = board !== null;
+  useEffect(() => {
+    if (!here) return;
+    const settled = setTimeout(() => reserve(0), SETTLED_MS);
+    return () => clearTimeout(settled);
+  }, [here]);
   /** The room only gets less, as the board goes up. Nothing has to know who moved it. */
   const scrolled = (): void => {
     const at = area.current?.scrollTop ?? 0;

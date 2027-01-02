@@ -444,7 +444,8 @@ describe("answering an organization's matter at the desk", () => {
     const decide = (await app.state()).decide;
     expect(decide.unasked).toBe(true);
     expect(decide.notices.join(" ")).toContain("could not be asked");
-    expect((await answer(shown)).status).toBe(404);
+    // Not "it was answered somewhere else": nobody knows that.
+    expect(await answer(shown)).toMatchObject({ status: 503, body: { outcome: "unavailable" } });
     down = false;
   });
 });
