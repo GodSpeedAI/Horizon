@@ -18,7 +18,7 @@ import { seedOperationalFixture } from "./support/operational-fixture.ts";
 import { horizonDocument, writeConfig } from "./support/config.ts";
 import { SoftwareAuthenticator } from "./support/remote-authenticator.ts";
 import { failNextReplace, identityDeviceOf, seedController } from "./support/controller.ts";
-import { EnrollmentAuthority, ENROLMENTS_COLLECTION, P3_DECISIONS_COLLECTION } from "../src/remote/enrollment.ts";
+import { EnrollmentAuthority, ENROLMENTS_COLLECTION, P3_DECISIONS_COLLECTION, type P3Authority } from "../src/remote/enrollment.ts";
 import { createMemoryStore } from "@godspeedai/cognate-store-memory";
 import { confirmWithProof, PENDING_COLLECTION, stateOf } from "../src/capabilities/pending-confirmations.ts";
 import { auditRemote } from "../src/capabilities/remote-records.ts";
@@ -34,12 +34,12 @@ interface Rig {
 
 let savedPort: string | undefined;
 
-async function freshRig(): Promise<Rig> {
+async function freshRig(p3: P3Authority = p3AuthorityDouble()): Promise<Rig> {
   savedPort = process.env.HORIZON_REMOTE_PORT;
   process.env.HORIZON_REMOTE_PORT = "0";
   const root = mkdtempSync(join(tmpdir(), "enrol-"));
   const configPath = await writeConfig(join(root, "horizon.toml"), horizonDocument({ storePath: join(root, "e.sqlite"), secretPath: join(root, "launch.secret") }));
-  const app = await createApplication({ configPath, remoteP3Authority: p3AuthorityDouble() });
+  const app = await createApplication({ configPath, remoteP3Authority: p3 });
   await seedOperationalFixture(app.runtime.runtime.store, undefined, app.caller.tenant);
   await app.remote.start();
   const rig: Rig = {
@@ -214,6 +214,17 @@ describe("enrolment: the invitation proposes a controller and the active control
     expect(response.status).toBe(409);
     expect(((await response.json()) as { code: string }).code).toBe("no_controller");
     expect(await activeDevices(rig!)).toHaveLength(0);
+  });
+
+  test("a phone that is not allowed gets a 503 that does not say why, and nothing is held", async () => {
+    rig = await freshRig({ decide: async () => ({ decision: "unavailable", reason: "rule 7 of /secret/policy.yaml" }) });
+    await seedController(rig.app, await new SoftwareAuthenticator().generate(), "controller phone");
+    const answer = await rig.phone.finish(await new SoftwareAuthenticator().generate());
+    const words = await answer.text();
+    expect(answer.status).toBe(503);
+    expect(words).toContain("This phone was not allowed. Horizon's log on the computer says why.");
+    expect(words).not.toContain("secret");
+    expect(await rig.app.runtime.runtime.store.listRecords(ENROLMENTS_COLLECTION, {})).toHaveLength(0);
   });
 
   test("PE-61: the controller's user-verified passkey authorizes the exact enrolment, and the commit creates one device and revokes the replaced controller", async () => {

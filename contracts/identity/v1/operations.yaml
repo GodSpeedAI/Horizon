@@ -1019,8 +1019,9 @@ operations:
         Three responsibilities are kept apart. Authorization: the P3 approver (the active controller,
         by its A3-UV proof) approves this exact operation digest, which binds the proposed credential,
         its label, the permissions it would hold, the controllers it replaces and the generation it
-        was requested under. No SEA-Forge P3 authority decision exists for this enrolment in Stage 0B;
-        that integration gap is recorded in live_enforcement, not treated as satisfied. Identity
+        was requested under. SEA-Forge decides before anything is held whether this exact digest may be
+        enrolled at all, under an operation kind of its own (device_enrollment); without its verified
+        allow there is no pending enrolment to approve. Identity
         lifecycle: the identity service is the designated state writer for the credential itself.
         Atomic persistence: store compare-and-swap moves the pending record pending to confirmed, once.
         The approval record is written by a second store write after that confirmation; the commit refuses

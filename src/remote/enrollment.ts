@@ -40,7 +40,7 @@ export const P3_DECISIONS_COLLECTION = "horizon-remote-p3-decisions";
 /**
  * The designated P3 authority for device enrolment: SEA-Forge. It decides whether this exact operation is authorized
  * under policy. It is a different category from A3-UV evidence (which only shows a human participated) and from the
- * identity service (which only issues credentials). Production wires none; until one is wired, enrolment is refused.
+ * identity service (which only issues credentials). See adapters/sea-forge-enrolment.ts; without one, enrolment is refused.
  */
 export interface P3Authority {
   decide(input: { readonly tenant: string; readonly operator: string; readonly operationId: string; readonly operationDigest: string; readonly pendingId: string }): Promise<P3Decision>;
@@ -49,11 +49,11 @@ export type P3Decision =
   | { readonly decision: "approved"; readonly decisionId: string }
   | { readonly decision: "unavailable"; readonly reason: string };
 
-/** The production default: no P3 authority is wired, so every decision is unavailable and nothing is held or activated. */
+/** Without a SEA-Forge that can be verified, every decision is unavailable and nothing is held or activated. */
 export const UNAVAILABLE_P3_AUTHORITY: P3Authority = {
   decide: async () => ({
     decision: "unavailable",
-    reason: "The SEA-Forge P3 authority for device enrolment is not wired in this build, so no enrolment can be authorized.",
+    reason: "This Horizon has no SEA-Forge whose answers it can verify, so no enrolment can be authorized.",
   }),
 };
 /** The catalog's pending window for device.pair (pending_expiry 5m). */
@@ -96,7 +96,7 @@ export interface Waiting {
 
 export type RequestOutcome =
   | { readonly ok: true; readonly pendingId: string; readonly expiresAt: string }
-  | { readonly ok: false; readonly code: "authority_unavailable"; readonly message: string };
+  | { readonly ok: false; readonly code: "authority_unavailable"; readonly message: string; /** Why, for the desktop only: it can name files and rules. */ readonly reason: string };
 
 export type AuthorizeOutcome =
   | { readonly ok: true; readonly signCount: number }
@@ -141,9 +141,14 @@ export class EnrollmentAuthority {
       operationDigest: opened.operation_digest,
       pendingId: opened.pending_id,
     });
-    if (decided.decision !== "approved") {
-      await abandon(this.store, opened.pending_id, new Date(this.clock()), "no P3 authority decided it");
-      return { ok: false, code: "authority_unavailable", message: decided.reason };
+    // An answer that comes after the request has ended is about something that no longer waits.
+    const late = this.clock() > Date.parse(opened.expires_at);
+    if (decided.decision !== "approved" || late) {
+      const reason = decided.decision !== "approved" ? decided.reason : "the P3 authority answered too late";
+      await abandon(this.store, opened.pending_id, new Date(this.clock()), reason);
+      // The phone is not enrolled yet, so it is not told what the policy or the desktop's files say.
+      const message = decided.decision === "approved" ? "The answer came too late. Scan the QR code again." : "This phone was not allowed. Horizon's log on the computer says why.";
+      return { ok: false, code: "authority_unavailable", message, reason };
     }
     await this.store.commit({
       appends: [],

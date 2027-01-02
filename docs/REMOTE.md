@@ -22,6 +22,31 @@ Remote control is off until you turn it on from the cockpit. Turning it on is an
 
 The panel shows what the phone can reach: this machine only, or the public URL you configured. With no public URL the phone can reach this machine only, which is what you want for testing on one machine (`http://localhost:4320`).
 
+## Let SEA-Forge decide about phones
+
+Horizon enrols a phone only after two answers about that exact phone, and the default is no:
+
+1. SEA-Forge allows it under your policy.
+2. You confirm it with a passkey. The first phone is confirmed with the desk's operator passkey. A phone that replaces another is confirmed on the phone in use, with its passkey, from wherever you are; the desk passkey does not count then.
+
+Both are needed. A browser that joins with a headless bootstrap token is not a phone: the token, made on the host, lets it enrol an operator passkey, and SEA-Forge is not asked about that.
+
+To allow it, add this rule to the policy of the SEA-Forge that governs Horizon, with your own tenant and operator in `subjects`:
+
+```yaml
+  - name: my-phone
+    verdict: allow
+    actor_role: service
+    operation_kind: device_enrollment
+    subjects: ["actor:<tenant>/<operator>"]
+    resources: ["horizon:desk"]
+```
+
+- It needs SEA-Forge 0.15.0 or later. An older one refuses the whole policy file, and with it every decision, so update SEA-Forge first.
+- A rule that allows all capabilities does not allow a phone. `subjects` and `resources` cannot be left out.
+- Take the rule out again to refuse new phones. A phone that SEA-Forge allowed just before can still be confirmed with your passkey for five minutes, and a phone that is already enrolled stays until you remove it. **Stop** ends both at once.
+- When a phone is refused, the reason is in Horizon's log on the computer, in the line that begins with `REMOTE: phone not enrolled`. That line also names the exact `actor:<tenant>/<operator>` to put in the rule. The phone is not told.
+
 ## What the panel does
 
 | State | What you see | What you can do |
