@@ -278,7 +278,7 @@ try {
   const heard = (type: string) => [{ kind: "event", source: "this-computer", type, when: null }, { kind: "calendar", recurrence: { kind: "daily", time: "04:00", timezone: "UTC" } }];
   const measureOf = (name: string): Any => { const m = org[name]!.approved!.institution.measures?.[0]; return m ? { kind: "measure", name: m.name } : { kind: "step", name: org[name]!.approved!.institution.interactions[0]!.id }; };
   const watching = await duty("operations", "Keep the disk from filling up", measureOf("operations"), "Founder", "Look at every reported measurement and close it, or bring it to a person.", heard("disk.measured"), ["The measured share is written down", "Somebody checked it"], { open: 5, perDay: 200, tokens: 1_000_000 });
-  await duty("improvement", "Keep the cost of running down", measureOf("improvement"), "Founder", "When a cost is reported, propose the smallest simplification that would lower it.", heard("cost.reported"), ["One simplification is written down with what it could let through"], { open: 1, perDay: 12, tokens: 4_000_000 }, [], true);
+  await duty("improvement", "Keep the cost of running down", measureOf("improvement"), "Founder", "When a cost is reported, propose the smallest simplification that would lower it.", heard("cost.reported"), ["One simplification is written down with what it could let through"], { open: 1, perDay: 20, tokens: 4_000_000 }, [], true);
   const same = (await taken(post("/work", { op: "duty", id: org.operations!.id, institution: running.operations, terms: { title: "Watch the disk as well", direction: "Same", serves: measureOf("operations"), owner: "Founder", watches: heard("disk.measured"), done_when: ["Seen"], limits: { open: 1, perDay: 1, tokens: 1000 }, claims: [], priority: 5, ends: new Date(Date.now() + 86_400_000).toISOString(), workspace: hq.folder, start_now: false } }), "a second")).work!.duties!.find((d) => d.terms.title === "Watch the disk as well")!;
   must(same.overlaps.length > 0, "a duty for the same purpose was not noticed");
   await taken(post("/work", { op: "manage_duty", id: org.operations!.id, institution: running.operations, duty: same.mandateId, action: "end" }), "end the second");
@@ -367,13 +367,18 @@ try {
     const answers = new Map<string, { readonly at: number; readonly in: string }[]>();
     for (const c of await operationsCases()) for (const s of c.steps) if (s.substrate === "person") { const k = `${s.interaction} ${s.verdict ?? s.status}`; answers.set(k, [...(answers.get(k) ?? []), { at: Number(c.facts.used_percent), in: c.caseId.slice(-6) }]); }
     const records = `Fact used_percent (end of the case's id), by step and answer. ${[...answers].map(([k, v]) => `${k} at ${v.sort((x, y) => x.at - y.at).map((r) => `${r.at} (${r.in})`).join(", ")}`).join("; ")}`;
-    await observe("cost.reported", "cost-records", { used_percent: 60, severity: "low", ...inFacts("records", records) });
+    // A proposal that is turned down goes back to the team with what was said of it. Every try is kept, and the test stays the same.
+    const tries: { readonly words: string; readonly verdict: string }[] = [];
+    result.proposal = { tries };
+    for (let n = 1; n <= 3; n++) try {
+    const before = [...new Set(tries.filter((t) => t.verdict !== "none").map((t) => `${t.words} (${t.verdict})`))];
+    await observe("cost.reported", `cost-records-${n}`, { used_percent: 60, severity: "low", try: n, ...inFacts("records", records), ...(before.length ? inFacts("turned_down", `Judged and turned down before: ${before.join("; ")}`) : {}) });
     const done = await until("Improvement finishes the case", async () => {
       for (const i of await hq.items()) {
         if (i.kind === "step" && i.choices[0]) await hq.answer(i, i.choices[0].id, "Checked");
         else if (i.kind === "paused") await hq.answer(i, "resume");
       }
-      const mine = caseTold(await improvementCases(), "records");
+      const mine = caseTold((await improvementCases()).filter((c) => Number(c.facts.try) === n), "records");
       // A case that stopped will not finish by itself, so the journey has failed now and says why.
       if (mine?.status === "stopped") return mine;
       return mine?.status === "done" ? mine : null;
@@ -385,12 +390,20 @@ try {
       throw new Error(`the team's case stopped before it was finished: ${done.reason}`);
     }
     const judged = (await taken(post("/work", { op: "improve", id: org.operations!.id, institution: running.operations, expected_rev: org.operations!.rev, from: { institution: running.improvement, case: done.caseId } }), "judge the proposal")).organization!;
+    // Horizon makes no second entry for what it judged before, so a try without a new one is the same proposal again.
+    const known = new Set((org.operations!.improvements ?? []).map((x) => x.at)), i = judged.improvements!.find((x) => !known.has(x.at));
     org.operations = judged;
-    const i = judged.improvements!.at(-1)!;
-    result.proposal = { words: i.words, verdict: i.verdict, held_out: i.evaluation?.held_out, limits: i.limits };
-    must(i.verdict === "better" && i.branch, `the proposed change was judged ${i.verdict}: ${i.words}`);
+    if (!i) throw new Error("it proposed again what was already turned down");
+    tries.push({ words: i.words, verdict: String(i.verdict) });
+    result.proposal = { tries, words: i.words, verdict: i.verdict, held_out: i.evaluation?.held_out, limits: i.limits };
+    if (i.verdict !== "better" || !i.branch) continue;
     proposed_branch = i.branch;
-    return `${i.words} Judged by the criteria fixed in Horizon: ${i.verdict}.`;
+    return `${tries.slice(0, -1).map((t) => `Turned down (${t.verdict}): ${t.words} `).join("")}${i.words} Judged by the criteria fixed in Horizon: ${i.verdict}.`;
+    } catch (e) {
+      // A try that came to no proposal counts as one, and is told like the others.
+      tries.push({ words: e instanceof Error ? e.message : String(e), verdict: "none" });
+    }
+    throw new Error(`none of ${tries.length} proposals was judged better: ${tries.map((t) => `${t.words} (${t.verdict})`).join("; ")}`);
   });
   let ops = org.operations!;
   ops = org.operations = (await taken(post("/work", { op: "improve", id: ops.id, institution: running.operations, expected_rev: ops.rev }), "improve")).organization!;

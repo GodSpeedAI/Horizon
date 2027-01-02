@@ -7,7 +7,7 @@
 ## 2. How the work is done
 
 2.1 The Operations Partner shall inspect the running cost and record the measured value.
-2.2 After the running cost is inspected, the Improvement Analyst shall draft the simplification and record which finished cases it rests on.
+2.2 After the running cost is inspected, the Improvement Analyst shall draft the simplification and record which finished cases it rests on, or that none are finished yet.
 2.3 After the simplification is drafted, the Improvement Reviewer shall review the simplification and record what it could let through.
 2.4 After the simplification is reviewed, the Founder must personally release the simplification.
 
