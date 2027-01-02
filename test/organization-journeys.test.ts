@@ -1,6 +1,6 @@
 /** The pass conditions of the live journeys in scripts/organization-federation.ts. These test the judges, never a model. */
 import { describe, expect, test } from "bun:test";
-import { JOURNEY_C, OPERATIONS_NEEDS, caseTold, everWorked, inFacts, measuredChange, raisedByTheOther, stillMissing, type TeamAtWork } from "../scripts/organization-journeys.ts";
+import { JOURNEY_C, OPERATIONS_NEEDS, caseTold, everWorked, inFacts, measuredChange, oneDecision, stillMissing, type TeamAtWork } from "../scripts/organization-journeys.ts";
 
 const drawn = (branch: string, verdict: "better" | "not better") => ({ branch, verdict });
 
@@ -55,23 +55,19 @@ describe("JRN-C: a dependency nobody told the teams about", () => {
     expect(`${product.title} ${product.direction} ${product.note}`).not.toMatch(/record|entr(y|ies)|written|improvement/i);
     expect(`${improvement.title} ${improvement.direction} ${improvement.note}`).not.toMatch(/page|slow|quick|open(s|ing)?\b|product/i);
   });
-  test("it counts only when one team raises something new that names the other", () => {
-    const teams = { product: { id: "i-p", title: "GodSpeed AI product" }, improvement: { id: "i-i", title: "GodSpeed AI improvement" } };
-    const raised = { id: "c-2", by: { institution: "i-p" }, why: "This meets the work of i-i" };
-    expect(raisedByTheOther([raised], [], teams)).toEqual(raised);
-    expect(raisedByTheOther([raised], ["c-2"], teams)).toBeUndefined();
-    expect(raisedByTheOther([{ id: "c-3", institutionId: "i-i", title: "GodSpeed AI product writes it" }], [], teams)).toBeDefined();
-    expect(raisedByTheOther([{ id: "c-4", by: { institution: "i-p" }, why: "only my own matter, i-p" }], [], teams)).toBeUndefined();
-    expect(raisedByTheOther([{ id: "c-5", by: { institution: "i-x" }, why: "i-p i-i" }], [], teams)).toBeUndefined();
+  test("it counts only when the two have brought a person one new decision between them", () => {
+    const duties = { product: ["Keep pages quick"], improvement: ["Keep it small", "Keep the cost down"] };
+    const ask = (first: string, after: string, kind = "conflict", id = "c-1") => ({ id, kind, choices: [{ id: "first", label: `${first} first`, then: "" }, { id: "after", label: `${after} first`, then: "" }, { id: "both", label: "Both go on", then: "" }] }) as never;
+    const real = ask("Keep the cost down", "Keep pages quick");
+    expect(oneDecision([real], [], duties)).toBe(real);
+    expect(oneDecision([ask("Keep pages quick", "Keep it small")], [], duties)).toBeDefined();
+    expect(oneDecision([real], ["c-1"], duties)).toBeUndefined();
+    expect(oneDecision([ask("Keep it small", "Keep the cost down")], [], duties)).toBeUndefined();
+    expect(oneDecision([ask("Keep pages quick", "Keep the disk from filling up")], [], duties)).toBeUndefined();
+    expect(oneDecision([ask("Keep the cost down", "Keep pages quick", "change")], [], duties)).toBeUndefined();
+    // Raised by one team about the other, which has not had its say.
+    expect(oneDecision([{ id: "c-9", kind: "conflict", choices: [{ id: "accept", label: "It is all right", then: "" }] } as never], [], duties)).toBeUndefined();
   });
-});
-
-test("a team's own longer id does not count as naming the other", () => {
-  const teams = { product: { id: "inst-ab", title: "Product" }, improvement: { id: "inst-abc", title: "Improvement" } };
-  const own = { id: "m1", institutionId: "inst-abc", text: "ours" };
-  expect(raisedByTheOther([own], [], teams)).toBeUndefined();
-  const named = { id: "m2", institutionId: "inst-abc", text: "ask inst-ab" };
-  expect(raisedByTheOther([own, named], [], teams)).toBe(named);
 });
 
 test("a model's proposal that was measured and did not pass is not the change that is adopted", () => {

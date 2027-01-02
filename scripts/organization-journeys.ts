@@ -1,4 +1,5 @@
 /** What the live journeys in organization-federation.ts have to show. Kept apart from the script so it can be tested. */
+import type { AttentionItem } from "../src/capabilities/organization-work.ts";
 
 /** The change the journey adopts and measures, and whose it was. Only a proposal that passed is the model's. */
 export function measuredChange<T extends { readonly branch?: string | null | undefined; readonly verdict?: string | null | undefined }>(proposed: string | null, improvements: readonly T[]): { readonly found: T; readonly by: "model" | "computed" } {
@@ -51,15 +52,16 @@ export const JOURNEY_C = {
   },
 } as const;
 
-/** `name` on its own, not as part of a longer name. */
-const names = (text: string, name: string): boolean => new RegExp(`(?<![\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`).test(text);
-
-/** The first new matter one of the two raised that names the other; `before` are the ids that were already there. */
-export function raisedByTheOther<T extends { readonly id: string; readonly by?: { readonly institution?: string } | undefined; readonly institutionId?: string | undefined }>(
-  raised: readonly T[], before: readonly string[], teams: Readonly<Record<"product" | "improvement", { readonly id: string; readonly title: string }>>,
-): T | undefined {
-  const pairs = [[teams.product, teams.improvement], [teams.improvement, teams.product]] as const;
-  return raised.find((r) => !before.includes(r.id) && pairs.some(([from, other]) => (r.by?.institution ?? r.institutionId) === from.id && [other.id, other.title].some((x) => names(JSON.stringify(r), x))));
+/**
+ * The one decision a person is asked for after two teams have talked: who goes first, a duty of the one or a duty of the other.
+ * Workbench asks it once both have had their say or one gives way, so a matter that only one of them has raised is not it.
+ */
+export function oneDecision<T extends Pick<AttentionItem, "id" | "kind" | "choices">>(items: readonly T[], before: readonly string[], duties: Readonly<Record<"product" | "improvement", readonly string[]>>): T | undefined {
+  const goesFirst = (i: T, id: string) => i.choices.find((c) => c.id === id)?.label;
+  return items.find((i) => {
+    const [a, b] = [goesFirst(i, "first"), goesFirst(i, "after")], of = (team: readonly string[], label?: string) => team.some((title) => label === `${title} first`);
+    return i.kind === "conflict" && !before.includes(i.id) && ((of(duties.product, a) && of(duties.improvement, b)) || (of(duties.improvement, a) && of(duties.product, b)));
+  });
 }
 
 /** Workbench takes at most 200 characters in one fact. A longer report goes whole, in `name`, `name_2` and so on. */
